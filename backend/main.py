@@ -468,31 +468,50 @@ async def get_heatmaps(force: bool = False) -> Dict[str, Any]:
     quotes = await fetch_all_quotes(force=force)
     sectors_out = _build_sectors_summary(quotes)
     scanner_rows = _build_scanner_rows(quotes, sectors_out)
+    sectors_by_weight = sorted(sectors_out, key=lambda x: x["nifty50_weight"], reverse=True)
+
+    treemap_list = []
+    heavyweights_map = []
+    for s in sectors_by_weight:
+        stocks_by_share = sorted(s["stocks"], key=lambda x: x.get("sector_share", 0.0), reverse=True)
+        mapped_stocks = []
+        for idx, st in enumerate(stocks_by_share, start=1):
+            eff_w = round((s["nifty50_weight"] * float(st["sector_share"])) / 100.0, 2)
+            imp = round((eff_w * float(st["pct_change"])) / 100.0, 4)
+            item = {
+                "symbol": st["symbol"],
+                "short": st["symbol"].replace(".NS", ""),
+                "name": st["name"],
+                "price": st["price"],
+                "pct_change": st["pct_change"],
+                "sector_share": st["sector_share"],
+                "nifty_effective_weight": eff_w,
+                "nifty_impact_pct": imp,
+                "heavyweight_rank": idx,
+                "is_top3": idx <= 3,
+                "intraday_range_pct": st["intraday_range_pct"],
+                "nifty50": st["nifty50"],
+            }
+            mapped_stocks.append(item)
+            if s["id"] in CORE_SECTOR_IDS and idx <= 3:
+                heavyweights_map.append({**item, "sector_name": s["name"], "sector_weight": s["nifty50_weight"]})
+
+        treemap_list.append({
+            "id": s["id"],
+            "name": s["name"],
+            "is_core_sector": s["id"] in CORE_SECTOR_IDS,
+            "nifty50_weight": s["nifty50_weight"],
+            "equal_weight": s["equal_weight"],
+            "weighted_pct_change": s["weighted_pct_change"],
+            "nifty_contribution_pct": s["nifty_contribution_pct"],
+            "stocks": mapped_stocks,
+        })
+
+    heavyweights_map.sort(key=lambda x: x["nifty_effective_weight"], reverse=True)
     return {
         "market": get_nse_market_status(),
-        "treemap": [
-            {
-                "id": s["id"],
-                "name": s["name"],
-                "nifty50_weight": s["nifty50_weight"],
-                "weighted_pct_change": s["weighted_pct_change"],
-                "nifty_contribution_pct": s["nifty_contribution_pct"],
-                "stocks": [
-                    {
-                        "symbol": st["symbol"],
-                        "short": st["symbol"].replace(".NS", ""),
-                        "name": st["name"],
-                        "price": st["price"],
-                        "pct_change": st["pct_change"],
-                        "sector_share": st["sector_share"],
-                        "intraday_range_pct": st["intraday_range_pct"],
-                        "nifty50": st["nifty50"],
-                    }
-                    for st in s["stocks"]
-                ],
-            }
-            for s in sectors_out
-        ],
+        "treemap": treemap_list,
+        "video_heavyweights": heavyweights_map,
         "scatter_points": [
             {
                 "symbol": r["symbol"],

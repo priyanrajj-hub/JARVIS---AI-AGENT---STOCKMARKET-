@@ -3,29 +3,47 @@ import { Layers, ArrowUpRight, ArrowDownRight, RefreshCw } from "lucide-react";
 import Sparkline from "./Sparkline";
 
 export default function SectorHeatmap({ sectors = [], onSelectStock, onRefresh, loading }) {
-  const [selectedSectorId, setSelectedSectorId] = useState(sectors[0]?.id || "financial_services");
-  const activeSector = sectors.find((s) => s.id === selectedSectorId) || sectors[0];
+  const [sortBy, setSortBy] = useState("weight");
+  const [selectedSectorId, setSelectedSectorId] = useState("financial_services");
+
+  const sortedSectors = [...sectors].sort((a, b) =>
+    sortBy === "weight"
+      ? b.nifty50_weight - a.nifty50_weight
+      : b.weighted_pct_change - a.weighted_pct_change
+  );
+  const activeSector = sortedSectors.find((s) => s.id === selectedSectorId) || sortedSectors[0];
+  const activeStocksByWeight = activeSector
+    ? [...activeSector.stocks].sort((a, b) => (b.sector_share || 0) - (a.sector_share || 0))
+    : [];
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       <div className="card">
-        <div className="card-header">
+        <div className="card-header" style={{ flexWrap: "wrap" }}>
           <div>
             <div className="card-title">
               <Layers size={15} className="cyan" />
-              Index → Nifty → 15 Sectors → Stock (Top-Down Live Heatmap)
+              Index → Nifty → 15 Sectors → Stock (Weightage-Wise Heatmap)
             </div>
             <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 2 }}>
-              Trade with the strongest sectors for Longs and weakest sectors for Shorts. Click any sector to inspect its heavyweight leaders.
+              Ordered by Nifty 50 Weightage (Financial Services 37.13% → IT 8.80% → Oil & Gas 8.20%) per video 25YYLfgI0Kk. Focus on Top-3 heavyweights in each sector.
             </div>
           </div>
-          <button className="btn btn-sm" onClick={onRefresh} disabled={loading}>
-            <RefreshCw size={13} /> Refresh Sectors
-          </button>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            <button className={`chip ${sortBy === "weight" ? "active" : ""}`} onClick={() => setSortBy("weight")}>
+              Sort: Video Weightage %
+            </button>
+            <button className={`chip ${sortBy === "move" ? "active" : ""}`} onClick={() => setSortBy("move")}>
+              Sort: Live % Move
+            </button>
+            <button className="btn btn-sm" onClick={onRefresh} disabled={loading}>
+              <RefreshCw size={13} /> Refresh Sectors
+            </button>
+          </div>
         </div>
 
         <div className="sector-grid">
-          {sectors.map((sec) => {
+          {sortedSectors.map((sec) => {
             const pct = sec.weighted_pct_change;
             const isPos = pct >= 0;
             const intensity = Math.min(0.28, 0.06 + Math.abs(pct) * 0.07);
@@ -104,14 +122,19 @@ export default function SectorHeatmap({ sectors = [], onSelectStock, onRefresh, 
                 </tr>
               </thead>
               <tbody>
-                {activeSector.stocks.map((st) => {
+                {activeStocksByWeight.map((st, idx) => {
                   const isPos = st.pct_change >= 0;
+                  const isTop3 = idx < 3;
                   return (
                     <tr key={st.symbol}>
                       <td>
                         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                          <span className={`badge ${isTop3 ? "badge-amber" : "badge-muted"}`} style={{ fontSize: 9 }}>
+                            #{idx + 1}
+                          </span>
                           <span style={{ fontWeight: 700 }}>{st.symbol.replace(".NS", "")}</span>
                           {st.nifty50 && <span className="badge badge-cyan" style={{ fontSize: 9 }}>N50</span>}
+                          {isTop3 && <span style={{ fontSize: 9, color: "var(--amber)", fontWeight: 700 }}>HEAVYWEIGHT</span>}
                         </div>
                         <div style={{ fontSize: 11, color: "var(--text-muted)" }}>{st.name}</div>
                       </td>
