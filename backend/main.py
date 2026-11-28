@@ -1,0 +1,606 @@
+"""
+J.A.R.V.I.S. AI Agent — Live Trading & Stock Market Predictor API Server.
+Serves live NSE/Global market feeds, 15-sector top-down rotation, intraday
+scanner, walk-forward ML forecasts, paper trading desk, and WebSocket stream.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import os
+from typing import Any, Dict, List, Optional
+
+from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from .connectors import (
+    dispatch_alert_webhook,
+    get_connectors_overview,
+    get_setting,
+    log_webhook_event,
+    set_setting,
+)
+from .jarvis_agent import answer_jarvis_query
+from .market_data import (
+    fetch_all_quotes,
+    fetch_chart,
+    fetch_live_news,
+    get_nse_market_status,
+    search_symbols,
+)
+from .paper_trader import close_position, get_portfolio, place_order, reset_account
+from .predictor import generate_trade_blueprint, run_ml_prediction
+from .sectors import BENCHMARK_INDICES, CORE_SECTOR_IDS, GLOBAL_WATCHLIST, SECTORS, SYMBOL_LOOKUP
+from .technicals import compute_technicals
+from .video_logic import analyze_video_market_logic
+
+app = FastAPI(title="J.A.R.V.I.S. Live Trading & AI Predictor", version="2.0.0")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+class PaperOrderRequest(BaseModel):
+    symbol: str
+    side: str
+    qty: int
+    product: str = "MIS"
+    stop_loss: Optional[float] = None
+    target_price: Optional[float] = None
+    notes: str = ""
+
+
+class JarvisChatRequest(BaseModel):
+    message: str
+    active_symbol: str = "RELIANCE.NS"
+
+
+class ResetPortfolioRequest(BaseModel):
+    capital: float = 500000.0
+
+
+class ConnectorSettingsRequest(BaseModel):
+    gemini_api_key: Optional[str] = None
+    alert_webhook_url: Optional[str] = None
+    tradingview_secret: Optional[str] = None
+    broker_mode: Optional[str] = None
+
+
+class TradingViewWebhookRequest(BaseModel):
+    symbol: str
+    action: str
+    price: Optional[float] = None
+    qty: int = 2
+    secret: Optional[str] = None
+    auto_execute_paper: bool = False
+    strategy: str = "TradingView Alert"
+
+
+def _build_sectors_summary(quotes: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:
+    sectors_out: List[Dict[str, Any]] = []
+    for sec in SECTORS:
+        constituents = []
+        weighted_sum = 0.0
+        weight_total = 0.0
+        adv = 0
+        dec = 0
+        for st in sec["stocks"]:
+            q = quotes.get(st["symbol"])
+            if not q:
+                continue
+            pct = float(q["pct_change"])
+            if pct >= 0:
+                adv += 1
+            else:
+                dec += 1
+            w = max(float(st["sector_share"]), 1.0)
+            weighted_sum += pct * w
+            weight_total += w
+            constituents.append(q)
+
+        if not constituents:
+            continue
+
+        avg_pct = sum(c["pct_change"] for c in constituents) / len(constituents)
+        w_pct = (weighted_sum / weight_total) if weight_total else avg_pct
+        nifty_impact = (sec["nifty50_weight"] / 100.0) * w_pct
+        sorted_c = sorted(constituents, key=lambda x: x["pct_change"], reverse=True)
+
+        sectors_out.append({
+            "id": sec["id"],
+            "name": sec["name"],
+            "tagline": sec["tagline"],
+            "nifty50_weight": sec["nifty50_weight"],
+            "equal_weight": sec["equal_weight"],
+            "avg_pct_change": round(avg_pct, 2),
+            "weighted_pct_change": round(w_pct, 2),
+            "nifty_contribution_pct": round(nifty_impact, 3),
+            "advances": adv,
+            "declines": dec,
+            "top_mover": sorted_c[0],
+            "worst_mover": sorted_c[-1],
+            "stocks": sorted_c,
+        })
+
+    sectors_out.sort(key=lambda x: x["weighted_pct_change"], reverse=True)
+    for idx, s in enumerate(sectors_out, start=1):
+        s["rank"] = idx
+    return sectors_out
+
+
+def _build_scanner_rows(quotes: Dict[str, Dict[str, Any]], sectors_out: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    sector_pct_map = {s["id"]: s["weighted_pct_change"] for s in sectors_out}
+    sector_rank_map = {s["id"]: s["rank"] for s in sectors_out}
+    nifty_pct = quotes.get("^NSEI", {}).get("pct_change", 0.0)
+
+    rows: List[Dict[str, Any]] = []
+    for sym, q in quotes.items():
+        if sym not in SYMBOL_LOOKUP:
+            continue
+        pct = float(q["pct_change"])
+        rng = float(q["intraday_range_pct"])
+        day_open = float(q["day_open"])
+        day_high = float(q["day_high"])
+        day_low = float(q["day_low"])
+        sec_id = q["sector_id"]
+        sec_pct = sector_pct_map.get(sec_id, 0.0)
+        sec_rank = sector_rank_map.get(sec_id, 8)
+
+        open_eq_low = abs(day_open - day_low) / max(day_open, 1e-6) <= 0.0018
+        open_eq_high = abs(day_high - day_open) / max(day_open, 1e-6) <= 0.0018
+
+        # Intraday Momentum & Top-Down Alignment Score (0-100)
+        score = 40.0
+        score += min(25.0, abs(pct) * 7.5)
+        score += min(15.0, rng * 3.5)
+        if (pct > 0 and sec_pct > 0) or (pct < 0 and sec_pct < 0):
+            score += 12.0
+        if (pct > 0 and nifty_pct >= 0) or (pct < 0 and nifty_pct <= 0):
+            score += 5.0
+        if (pct > 0 and open_eq_low) or (pct < 0 and open_eq_high):
+            score += 8.0
+
+        tags = []
+        if open_eq_low and pct > 0:
+            tags.append("OPEN=LOW")
+        elif open_eq_high and pct < 0:
+            tags.append("OPEN=HIGH")
+        if rng >= 2.0:
+            tags.append("HIGH VOLATILITY")
+        if (pct > 0.8 and sec_pct > 0.3) or (pct < -0.8 and sec_pct < -0.3):
+            tags.append("SECTOR ALIGNED")
+        if not tags:
+            tags.append("MOMENTUM" if abs(pct) >= 1.0 else "WATCH")
+
+        rows.append({
+            **q,
+            "sector_pct_change": sec_pct,
+            "sector_rank": sec_rank,
+            "open_eq_low": open_eq_low,
+            "open_eq_high": open_eq_high,
+            "score": round(min(99.0, score), 1),
+            "bias": "BULLISH" if pct >= 0 else "BEARISH",
+            "tag": " • ".join(tags),
+        })
+
+    rows.sort(key=lambda x: x["score"], reverse=True)
+    return rows
+
+
+@app.get("/api/health")
+async def health() -> Dict[str, Any]:
+    return {"status": "ok", "market": get_nse_market_status()}
+
+
+@app.get("/api/market/overview")
+async def market_overview(force: bool = False) -> Dict[str, Any]:
+    quotes = await fetch_all_quotes(force=force)
+    benchmarks = []
+    for b in BENCHMARK_INDICES:
+        q = quotes.get(b["symbol"])
+        if q:
+            benchmarks.append({**q, "short": b["short"], "display_name": b["name"]})
+
+    global_list = []
+    for g in GLOBAL_WATCHLIST:
+        q = quotes.get(g["symbol"])
+        if q:
+            global_list.append({**q, "display_name": g["name"], "category": g["sector"]})
+
+    nse_stocks = [q for sym, q in quotes.items() if sym in SYMBOL_LOOKUP]
+    advances = sum(1 for q in nse_stocks if q["pct_change"] >= 0)
+    declines = len(nse_stocks) - advances
+    sectors_out = _build_sectors_summary(quotes)
+    video_logic = analyze_video_market_logic(quotes, sectors_out)
+
+    return {
+        "market": get_nse_market_status(),
+        "benchmarks": benchmarks,
+        "global": global_list,
+        "video_logic": video_logic,
+        "breadth": {
+            "advances": advances,
+            "declines": declines,
+            "total": len(nse_stocks),
+            "ad_ratio": round(advances / max(declines, 1), 2),
+        },
+    }
+
+
+@app.get("/api/sectors")
+async def get_sectors(force: bool = False) -> Dict[str, Any]:
+    quotes = await fetch_all_quotes(force=force)
+    sectors_out = _build_sectors_summary(quotes)
+    return {"market": get_nse_market_status(), "sectors": sectors_out}
+
+
+@app.get("/api/scanner")
+async def get_scanner(
+    filter_type: str = Query("all", alias="filter"),
+    sector_id: Optional[str] = None,
+    force: bool = False,
+) -> Dict[str, Any]:
+    quotes = await fetch_all_quotes(force=force)
+    sectors_out = _build_sectors_summary(quotes)
+    rows = _build_scanner_rows(quotes, sectors_out)
+
+    if sector_id:
+        rows = [r for r in rows if r["sector_id"] == sector_id]
+
+    if filter_type == "heavyweights":
+        core_hw_syms = set()
+        for sec in SECTORS:
+            if sec["id"] in CORE_SECTOR_IDS:
+                for st in sec["stocks"][:3]:
+                    core_hw_syms.add(st["symbol"])
+        rows = [r for r in rows if r["symbol"] in core_hw_syms]
+    elif filter_type == "gainers":
+        rows = sorted([r for r in rows if r["pct_change"] > 0], key=lambda x: x["pct_change"], reverse=True)
+    elif filter_type == "losers":
+        rows = sorted([r for r in rows if r["pct_change"] < 0], key=lambda x: x["pct_change"])
+    elif filter_type == "volatility":
+        rows = sorted([r for r in rows if r["intraday_range_pct"] >= 1.5], key=lambda x: x["intraday_range_pct"], reverse=True)
+    elif filter_type == "open_eq":
+        rows = [r for r in rows if r["open_eq_low"] or r["open_eq_high"]]
+    elif filter_type == "nifty50":
+        rows = [r for r in rows if r["nifty50"]]
+
+    return {"market": get_nse_market_status(), "count": len(rows), "items": rows[:60]}
+
+
+@app.get("/api/stock/{symbol}")
+async def get_stock_analysis(symbol: str, interval: str = "5m", force: bool = False) -> Dict[str, Any]:
+    try:
+        chart_task = fetch_chart(symbol, interval=interval, force=force)
+        quotes_task = fetch_all_quotes(force=False)
+        chart_data, quotes = await asyncio.gather(chart_task, quotes_task)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    tech = compute_technicals(chart_data["df"], interval=interval)
+    ml_pred = run_ml_prediction(tech["df"], interval=interval, steps_ahead=12)
+
+    nifty_pct = quotes.get("^NSEI", {}).get("pct_change", 0.0)
+    sectors_out = _build_sectors_summary(quotes)
+    video_logic = analyze_video_market_logic(quotes, sectors_out)
+    sec_id = chart_data["sector_id"]
+    sec_info = next((s for s in sectors_out if s["id"] == sec_id), None)
+    sector_pct = sec_info["weighted_pct_change"] if sec_info else 0.0
+    sector_rank = sec_info["rank"] if sec_info else None
+
+    core_hw_syms = set()
+    for sec in SECTORS:
+        if sec["id"] in CORE_SECTOR_IDS:
+            for st in sec["stocks"][:3]:
+                core_hw_syms.add(st["symbol"])
+
+    blueprint = generate_trade_blueprint(
+        snapshot=tech["snapshot"],
+        ml_pred=ml_pred,
+        nifty_pct=nifty_pct,
+        sector_pct=sector_pct,
+        sector_rank=sector_rank,
+        is_sideways_conflict=video_logic["is_sideways_conflict"],
+        is_top3_heavyweight=(chart_data["symbol"] in core_hw_syms),
+    )
+
+    return {
+        "market": get_nse_market_status(),
+        "symbol": chart_data["symbol"],
+        "name": chart_data["name"],
+        "currency": chart_data["currency"],
+        "exchange": chart_data["exchange"],
+        "sector_id": sec_id,
+        "sector_name": chart_data["sector_name"],
+        "sector_pct_change": sector_pct,
+        "sector_rank": sector_rank,
+        "interval": chart_data["interval"],
+        "price": chart_data["price"],
+        "prev_close": chart_data["prev_close"],
+        "change": chart_data["change"],
+        "pct_change": chart_data["pct_change"],
+        "day_open": chart_data["day_open"],
+        "day_high": chart_data["day_high"],
+        "day_low": chart_data["day_low"],
+        "day_volume": chart_data["day_volume"],
+        "week52_high": chart_data["week52_high"],
+        "week52_low": chart_data["week52_low"],
+        "last_trade_epoch": chart_data["last_trade_epoch"],
+        "last_trade_ist": chart_data["last_trade_ist"],
+        "snapshot": tech["snapshot"],
+        "series": tech["series"],
+        "prediction": ml_pred,
+        "blueprint": blueprint,
+    }
+
+
+@app.get("/api/search")
+async def search(q: str = Query(..., min_length=1)) -> Dict[str, Any]:
+    hits = await search_symbols(q)
+    return {"query": q, "results": hits}
+
+
+@app.get("/api/news/{symbol}")
+async def stock_news(symbol: str) -> Dict[str, Any]:
+    items = await fetch_live_news(symbol)
+    return {"symbol": symbol, "items": items}
+
+
+@app.get("/api/paper/portfolio")
+async def paper_portfolio() -> Dict[str, Any]:
+    quotes = await fetch_all_quotes(force=False)
+    live_prices = {sym: q["price"] for sym, q in quotes.items()}
+    return get_portfolio(live_prices)
+
+
+@app.post("/api/paper/order")
+async def paper_place_order(req: PaperOrderRequest) -> Dict[str, Any]:
+    quotes = await fetch_all_quotes(force=False)
+    live_price = quotes.get(req.symbol, {}).get("price")
+    if live_price is None:
+        chart = await fetch_chart(req.symbol, interval="5m", force=True)
+        live_price = chart["price"]
+    try:
+        res = place_order(
+            symbol=req.symbol,
+            side=req.side,
+            qty=req.qty,
+            live_price=live_price,
+            product=req.product,
+            stop_loss=req.stop_loss,
+            target_price=req.target_price,
+            notes=req.notes,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    live_prices = {sym: q["price"] for sym, q in quotes.items()}
+    live_prices[req.symbol] = live_price
+    return {"order": res, "portfolio": get_portfolio(live_prices)}
+
+
+@app.post("/api/paper/close/{position_id}")
+async def paper_close(position_id: int) -> Dict[str, Any]:
+    quotes = await fetch_all_quotes(force=False)
+    live_prices = {sym: q["price"] for sym, q in quotes.items()}
+    port = get_portfolio(live_prices)
+    pos = next((p for p in port["open_positions"] if p["id"] == position_id), None)
+    if not pos:
+        raise HTTPException(status_code=404, detail="Open position not found")
+
+    sym = pos["symbol"]
+    ltp = live_prices.get(sym)
+    if ltp is None:
+        chart = await fetch_chart(sym, interval="5m", force=True)
+        ltp = chart["price"]
+    res = close_position(position_id, ltp, "CLOSED")
+    live_prices[sym] = ltp
+    return {"closed": res, "portfolio": get_portfolio(live_prices)}
+
+
+@app.post("/api/paper/reset")
+async def paper_reset(req: ResetPortfolioRequest) -> Dict[str, Any]:
+    return reset_account(req.capital)
+
+
+@app.post("/api/jarvis/chat")
+async def jarvis_chat(req: JarvisChatRequest) -> Dict[str, Any]:
+    quotes = await fetch_all_quotes(force=False)
+    live_prices = {sym: q["price"] for sym, q in quotes.items()}
+    overview = await market_overview(force=False)
+    sectors_out = _build_sectors_summary(quotes)
+    scanner_rows = _build_scanner_rows(quotes, sectors_out)
+    portfolio_data = get_portfolio(live_prices)
+
+    return await answer_jarvis_query(
+        message=req.message,
+        active_symbol=req.active_symbol,
+        market_overview=overview,
+        sectors_data=sectors_out,
+        scanner_data=scanner_rows,
+        stock_detail_fn=get_stock_analysis,
+        portfolio_data=portfolio_data,
+    )
+
+
+@app.get("/api/heatmaps")
+async def get_heatmaps(force: bool = False) -> Dict[str, Any]:
+    quotes = await fetch_all_quotes(force=force)
+    sectors_out = _build_sectors_summary(quotes)
+    scanner_rows = _build_scanner_rows(quotes, sectors_out)
+    return {
+        "market": get_nse_market_status(),
+        "treemap": [
+            {
+                "id": s["id"],
+                "name": s["name"],
+                "nifty50_weight": s["nifty50_weight"],
+                "weighted_pct_change": s["weighted_pct_change"],
+                "nifty_contribution_pct": s["nifty_contribution_pct"],
+                "stocks": [
+                    {
+                        "symbol": st["symbol"],
+                        "short": st["symbol"].replace(".NS", ""),
+                        "name": st["name"],
+                        "price": st["price"],
+                        "pct_change": st["pct_change"],
+                        "sector_share": st["sector_share"],
+                        "intraday_range_pct": st["intraday_range_pct"],
+                        "nifty50": st["nifty50"],
+                    }
+                    for st in s["stocks"]
+                ],
+            }
+            for s in sectors_out
+        ],
+        "scatter_points": [
+            {
+                "symbol": r["symbol"],
+                "short": r["symbol"].replace(".NS", ""),
+                "sector_name": r["sector_name"],
+                "pct_change": r["pct_change"],
+                "volatility": r["intraday_range_pct"],
+                "score": r["score"],
+                "price": r["price"],
+            }
+            for r in scanner_rows[:65]
+        ],
+    }
+
+
+@app.get("/api/connectors")
+async def connectors_overview() -> Dict[str, Any]:
+    return get_connectors_overview()
+
+
+@app.post("/api/connectors/settings")
+async def update_connector_settings(req: ConnectorSettingsRequest) -> Dict[str, Any]:
+    if req.gemini_api_key is not None:
+        set_setting("gemini_api_key", req.gemini_api_key.strip())
+    if req.alert_webhook_url is not None:
+        set_setting("alert_webhook_url", req.alert_webhook_url.strip())
+    if req.tradingview_secret is not None:
+        set_setting("tradingview_secret", req.tradingview_secret.strip())
+    if req.broker_mode is not None:
+        set_setting("broker_mode", req.broker_mode.strip())
+    return get_connectors_overview()
+
+
+@app.post("/api/connectors/test-alert")
+async def test_alert_webhook() -> Dict[str, Any]:
+    try:
+        res = dispatch_alert_webhook(
+            "J.A.R.V.I.S. Live Alert Connected",
+            "Live trading & AI predictor webhook dispatch verified.",
+        )
+        return res
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/webhook/tradingview")
+async def tradingview_webhook(req: TradingViewWebhookRequest) -> Dict[str, Any]:
+    expected = get_setting("tradingview_secret", "jarvis-live-secret")
+    if expected and req.secret and req.secret != expected:
+        raise HTTPException(status_code=403, detail="Invalid TradingView webhook secret")
+
+    sym = req.symbol.upper().strip()
+    if not sym.endswith(".NS") and not sym.startswith("^") and sym not in ("NVDA", "AAPL", "TSLA", "BTC-USD", "GC=F"):
+        sym = f"{sym}.NS"
+
+    quotes = await fetch_all_quotes(force=False)
+    live_price = quotes.get(sym, {}).get("price") or req.price
+    executed = False
+
+    if req.auto_execute_paper and live_price:
+        side = "LONG" if req.action.upper() in ("BUY", "LONG") else "SHORT"
+        place_order(
+            symbol=sym,
+            side=side,
+            qty=max(1, req.qty),
+            live_price=float(live_price),
+            product="MIS",
+            notes=f"Webhook: {req.strategy}",
+        )
+        executed = True
+
+    event_id = log_webhook_event(
+        source="TradingView",
+        symbol=sym,
+        action=req.action.upper(),
+        price=float(live_price) if live_price else None,
+        payload=req.model_dump(exclude={"secret"}),
+        executed=executed,
+    )
+    return {"status": "received", "event_id": event_id, "symbol": sym, "live_price": live_price, "executed_paper": executed}
+
+
+@app.websocket("/ws/live/{symbol}")
+async def websocket_live(websocket: WebSocket, symbol: str, interval: str = "5m") -> None:
+    await websocket.accept()
+    try:
+        while True:
+            market = get_nse_market_status()
+            try:
+                chart_data, quotes = await asyncio.gather(
+                    fetch_chart(symbol, interval=interval, force=market["is_open"]),
+                    fetch_all_quotes(force=market["is_open"]),
+                )
+                live_prices = {s: q["price"] for s, q in quotes.items()}
+                live_prices[symbol] = chart_data["price"]
+                portfolio = get_portfolio(live_prices)
+
+                df = chart_data["df"]
+                last_row = df.iloc[-1]
+                benchmarks = [
+                    {**quotes[b["symbol"]], "short": b["short"]}
+                    for b in BENCHMARK_INDICES
+                    if b["symbol"] in quotes
+                ]
+                await websocket.send_json({
+                    "type": "tick",
+                    "market": market,
+                    "symbol": symbol,
+                    "price": chart_data["price"],
+                    "change": chart_data["change"],
+                    "pct_change": chart_data["pct_change"],
+                    "last_trade_ist": chart_data["last_trade_ist"],
+                    "latest_candle": {
+                        "time": int(last_row["time"]),
+                        "open": round(float(last_row["open"]), 2),
+                        "high": round(float(last_row["high"]), 2),
+                        "low": round(float(last_row["low"]), 2),
+                        "close": round(float(last_row["close"]), 2),
+                    },
+                    "benchmarks": benchmarks,
+                    "portfolio": portfolio,
+                })
+            except Exception as exc:
+                await websocket.send_json({"type": "error", "detail": str(exc)})
+
+            await asyncio.sleep(4.0 if market["is_open"] else 15.0)
+    except WebSocketDisconnect:
+        return
+
+
+# Serve compiled React frontend if available
+FRONTEND_DIST = os.path.join(os.path.dirname(os.path.dirname(__file__)), "frontend", "dist")
+if os.path.isdir(FRONTEND_DIST):
+    assets_dir = os.path.join(FRONTEND_DIST, "assets")
+    if os.path.isdir(assets_dir):
+        app.mount("/assets", StaticFiles(directory=assets_dir), name="assets")
+
+    @app.get("/{full_path:path}")
+    async def serve_spa(full_path: str):
+        target = os.path.join(FRONTEND_DIST, full_path)
+        if full_path and os.path.isfile(target):
+            return FileResponse(target)
+        return FileResponse(os.path.join(FRONTEND_DIST, "index.html"))

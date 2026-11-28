@@ -1,0 +1,148 @@
+import React, { useState } from "react";
+import { Layers, ArrowUpRight, ArrowDownRight, RefreshCw } from "lucide-react";
+import Sparkline from "./Sparkline";
+
+export default function SectorHeatmap({ sectors = [], onSelectStock, onRefresh, loading }) {
+  const [selectedSectorId, setSelectedSectorId] = useState(sectors[0]?.id || "financial_services");
+  const activeSector = sectors.find((s) => s.id === selectedSectorId) || sectors[0];
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      <div className="card">
+        <div className="card-header">
+          <div>
+            <div className="card-title">
+              <Layers size={15} className="cyan" />
+              Index → Nifty → 15 Sectors → Stock (Top-Down Live Heatmap)
+            </div>
+            <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 2 }}>
+              Trade with the strongest sectors for Longs and weakest sectors for Shorts. Click any sector to inspect its heavyweight leaders.
+            </div>
+          </div>
+          <button className="btn btn-sm" onClick={onRefresh} disabled={loading}>
+            <RefreshCw size={13} /> Refresh Sectors
+          </button>
+        </div>
+
+        <div className="sector-grid">
+          {sectors.map((sec) => {
+            const pct = sec.weighted_pct_change;
+            const isPos = pct >= 0;
+            const intensity = Math.min(0.28, 0.06 + Math.abs(pct) * 0.07);
+            const bg = isPos
+              ? `rgba(16, 185, 129, ${intensity})`
+              : `rgba(239, 68, 68, ${intensity})`;
+            const isSelected = activeSector?.id === sec.id;
+
+            return (
+              <div
+                key={sec.id}
+                className={`sector-card ${isSelected ? "selected" : ""}`}
+                style={{ background: bg }}
+                onClick={() => setSelectedSectorId(sec.id)}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 6 }}>
+                  <div>
+                    <div style={{ fontSize: 10, color: "var(--text-muted)", fontWeight: 700 }}>
+                      RANK #{sec.rank} · N50 WT {sec.nifty50_weight}% · EW {sec.equal_weight}%
+                    </div>
+                    <div style={{ fontWeight: 700, fontSize: 13, marginTop: 2 }}>{sec.name}</div>
+                  </div>
+                  <div className={`mono ${isPos ? "pos" : "neg"}`} style={{ fontWeight: 800, fontSize: 14 }}>
+                    {pct >= 0 ? "+" : ""}{pct.toFixed(2)}%
+                  </div>
+                </div>
+
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 8, fontSize: 11 }}>
+                  <span style={{ color: "var(--text-secondary)" }}>
+                    <span className="pos">{sec.advances}↑</span> / <span className="neg">{sec.declines}↓</span>
+                  </span>
+                  <span className="mono" style={{ color: "var(--text-muted)" }}>
+                    Nifty Impact: {sec.nifty_contribution_pct >= 0 ? "+" : ""}{sec.nifty_contribution_pct.toFixed(3)}%
+                  </span>
+                </div>
+
+                {sec.top_mover && (
+                  <div style={{ marginTop: 6, fontSize: 11, color: "var(--text-secondary)", display: "flex", justifyContent: "space-between" }}>
+                    <span>Top: <strong style={{ color: "var(--text-primary)" }}>{sec.top_mover.symbol.replace(".NS", "")}</strong></span>
+                    <span className={`mono ${sec.top_mover.pct_change >= 0 ? "pos" : "neg"}`}>
+                      {sec.top_mover.pct_change >= 0 ? "+" : ""}{sec.top_mover.pct_change.toFixed(2)}%
+                    </span>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {activeSector && (
+        <div className="card">
+          <div className="card-header">
+            <div>
+              <div className="card-title">
+                {activeSector.name} — Ranked Constituents ({activeSector.tagline})
+              </div>
+              <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 2 }}>
+                Nifty 50 Weight: {activeSector.nifty50_weight}% · Equal Weight: {activeSector.equal_weight}% · Weighted Move: {activeSector.weighted_pct_change >= 0 ? "+" : ""}{activeSector.weighted_pct_change}%
+              </div>
+            </div>
+          </div>
+
+          <div style={{ overflowX: "auto" }}>
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Stock</th>
+                  <th>Sector Share</th>
+                  <th>LTP (₹)</th>
+                  <th>Chg %</th>
+                  <th>Day Range</th>
+                  <th>Volatility %</th>
+                  <th>Intraday Trend</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {activeSector.stocks.map((st) => {
+                  const isPos = st.pct_change >= 0;
+                  return (
+                    <tr key={st.symbol}>
+                      <td>
+                        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                          <span style={{ fontWeight: 700 }}>{st.symbol.replace(".NS", "")}</span>
+                          {st.nifty50 && <span className="badge badge-cyan" style={{ fontSize: 9 }}>N50</span>}
+                        </div>
+                        <div style={{ fontSize: 11, color: "var(--text-muted)" }}>{st.name}</div>
+                      </td>
+                      <td className="mono">{st.sector_share}%</td>
+                      <td className="mono" style={{ fontWeight: 700 }}>₹{st.price.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</td>
+                      <td className={`mono ${isPos ? "pos" : "neg"}`} style={{ fontWeight: 700 }}>
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: 2 }}>
+                          {isPos ? <ArrowUpRight size={13} /> : <ArrowDownRight size={13} />}
+                          {isPos ? "+" : ""}{st.pct_change.toFixed(2)}%
+                        </span>
+                      </td>
+                      <td className="mono" style={{ fontSize: 11, color: "var(--text-secondary)" }}>
+                        {st.day_low} – {st.day_high}
+                      </td>
+                      <td className="mono">{st.intraday_range_pct.toFixed(2)}%</td>
+                      <td>
+                        <Sparkline data={st.sparkline} positive={isPos} />
+                      </td>
+                      <td>
+                        <button className="btn btn-primary btn-sm" onClick={() => onSelectStock(st.symbol)}>
+                          Analyze & Predict
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

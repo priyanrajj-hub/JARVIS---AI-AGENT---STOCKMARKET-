@@ -1,0 +1,211 @@
+"""
+J.A.R.V.I.S. AI Co-Pilot — Zero-Hallucination RAG Analyst.
+Orchestrates:
+  Stage 1: Entity & Symbol Resolution (refuses unknown/ungrounded symbols)
+  Stage 2: Hybrid RAG Retrieval over Strategy KB + Live Market Chunks
+  Stage 3: Grounded Synthesis (deterministic live-bound or strict-prompt Gemini)
+  Stage 4: Numeric & Citation Guardrail Verification
+"""
+
+from __future__ import annotations
+
+from typing import Any, Dict, List
+
+from .connectors import gemini_grounded_synthesis
+from .market_data import fetch_live_news
+from .rag_engine import (
+    _build_live_chunks,
+    extract_verified_symbol,
+    retrieve_rag_chunks,
+    verify_grounding,
+)
+
+
+async def answer_jarvis_query(
+    message: str,
+    active_symbol: str,
+    market_overview: Dict[str, Any],
+    sectors_data: List[Dict[str, Any]],
+    scanner_data: List[Dict[str, Any]],
+    stock_detail_fn,
+    portfolio_data: Dict[str, Any],
+) -> Dict[str, Any]:
+    q = message.lower().strip()
+    pipeline_trace: List[Dict[str, str]] = []
+
+    # Stage 1: Entity & Symbol Resolution
+    target_sym, err_msg = extract_verified_symbol(message, active_symbol)
+    pipeline_trace.append({
+        "stage": "1. Entity Resolution",
+        "status": "VERIFIED" if not err_msg else "REFUSED",
+        "detail": f"Resolved target symbol: {target_sym}" if not err_msg else err_msg,
+    })
+
+    # Fetch live stock + live news for target symbol when analyzing stock or general query
+    stock_detail = None
+    news_items: List[Dict[str, Any]] = []
+    try:
+        stock_detail = await stock_detail_fn(target_sym, "5m")
+        news_items = await fetch_live_news(target_sym)
+    except Exception as exc:
+        # Strict no-hallucination refusal if target symbol cannot be fetched live
+        if target_sym != active_symbol:
+            return {
+                "reply": f"**DATA UNAVAILABLE [GUARDRAIL]:** Could not fetch verified live market data for `{target_sym}` ({exc}). No numbers were generated.",
+                "suggested_symbol": active_symbol,
+                "citations": [],
+                "grounding": {"grounding_score": 100.0, "verified_numbers": 0, "total_numbers": 0, "unverified_numbers": [], "zero_hallucination_pass": True},
+                "pipeline_trace": pipeline_trace + [{"stage": "2. Live Fetch Guardrail", "status": "BLOCKED", "detail": str(exc)}],
+                "retrieved_chunks": [],
+            }
+
+    # Stage 2: Build Live Snapshot Chunks + Hybrid TF-IDF Retrieval
+    live_chunks = _build_live_chunks(
+        market_overview=market_overview,
+        sectors_data=sectors_data,
+        scanner_data=scanner_data,
+        stock_detail=stock_detail,
+        news_items=news_items,
+        portfolio_data=portfolio_data,
+    )
+    retrieved = retrieve_rag_chunks(message, live_chunks, top_k=5)
+    pipeline_trace.append({
+        "stage": "2. Hybrid RAG Retrieval",
+        "status": "PASS",
+        "detail": f"Retrieved {len(retrieved)} chunks: {', '.join(c['id'] for c in retrieved)}",
+    })
+
+    # Stage 3: Grounded Synthesis (try optional Gemini RAG synthesis first, else deterministic live-bound)
+    reply_text = ""
+    synthesis_mode = "Deterministic Live-Bound Engine"
+    suggested_sym = target_sym or active_symbol
+
+    llm_reply = gemini_grounded_synthesis(message, retrieved)
+    if llm_reply:
+        llm_check = verify_grounding(llm_reply, retrieved)
+        if llm_check["zero_hallucination_pass"]:
+            reply_text = llm_reply
+            synthesis_mode = "Gemini RAG (100% Guardrail Verified)"
+
+    if not reply_text:
+        nifty = next((b for b in market_overview.get("benchmarks", []) if b["symbol"] == "^NSEI"), None)
+        nifty_pct = nifty["pct_change"] if nifty else 0.0
+        nifty_price = nifty["price"] if nifty else 0.0
+        vlogic = market_overview.get("video_logic") or {}
+
+        if any(k in q for k in ("heavyweight", "sideways", "conflict", "regime", "nifty move", "expiry")):
+            lines = [
+                f"**Nifty 50 Regime (`{vlogic.get('market_regime', 'SELECTIVE')}`)** `[LIVE-HEAVYWEIGHTS]` — Nifty `{nifty_price:,.2f}` ({nifty_pct:+.2f}%, {vlogic.get('nifty_sentiment', {}).get('label', '')})",
+                f"- **Session Window:** {vlogic.get('session_phase', {}).get('title', '')} — {vlogic.get('session_phase', {}).get('guidance', '')} `[KB-VIDEO-05]`",
+                f"- **Deduction:** {vlogic.get('regime_reason', '')} `[KB-VIDEO-04]`",
+                "",
+                "**Top Nifty Heavyweight Tug-of-War:** `[LIVE-HEAVYWEIGHTS]`",
+            ]
+            for hw in vlogic.get("heavyweights", [])[:6]:
+                lines.append(f"- `{hw['short']}` ({hw['nifty_weight']}% wt): ₹{hw['price']:,.2f} (**{hw['pct_change']:+.2f}%** · {hw['sentiment']})")
+            reply_text = "\n".join(lines)
+
+        elif any(k in q for k in ("sector", "leading", "rotation", "heatmap", "strongest")):
+            top3 = sectors_data[:3]
+            bot3 = sectors_data[-3:][::-1]
+            lines = [
+                f"**Nifty 50** is at `{nifty_price:,.2f}` ({nifty_pct:+.2f}%) `[LIVE-MARKET]`.",
+                "",
+                "**Leading Sectors (Top-Down Longs):** `[LIVE-SECTORS]` `[KB-VIDEO-01]`",
+            ]
+            for s in top3:
+                leader = s["top_mover"]
+                lines.append(
+                    f"- **{s['name']}** ({s['weighted_pct_change']:+.2f}%, Nifty Wt {s['nifty50_weight']}%) — Leader: `{leader['symbol']}` ({leader['pct_change']:+.2f}%)"
+                )
+            lines.append("")
+            lines.append("**Weakest Sectors (Top-Down Shorts):** `[LIVE-SECTORS]`")
+            for s in bot3:
+                laggard = s["worst_mover"]
+                lines.append(
+                    f"- **{s['name']}** ({s['weighted_pct_change']:+.2f}%) — Laggard: `{laggard['symbol']}` ({laggard['pct_change']:+.2f}%)"
+                )
+            suggested_sym = top3[0]["top_mover"]["symbol"] if top3 else active_symbol
+            reply_text = "\n".join(lines)
+
+        elif any(k in q for k in ("scan", "best", "top pick", "long", "short", "buy", "sell", "setup", "opportunity")):
+            if "short" in q or "sell" in q or "bear" in q:
+                picks = sorted([s for s in scanner_data if s["pct_change"] < 0], key=lambda x: x["score"], reverse=True)[:5]
+                heading = "**Top Bearish / Short Intraday Candidates (Live):** `[LIVE-SCANNER]`"
+            else:
+                picks = sorted([s for s in scanner_data if s["pct_change"] > 0], key=lambda x: x["score"], reverse=True)[:5]
+                heading = "**Top Bullish / Long Intraday Candidates (Live):** `[LIVE-SCANNER]`"
+            if not picks:
+                picks = scanner_data[:5]
+            lines = [
+                f"Market Bias: **{'BULLISH' if nifty_pct >= 0 else 'BEARISH'}** (Nifty `{nifty_price:,.2f}`, {nifty_pct:+.2f}%) `[LIVE-MARKET]`",
+                "",
+                heading,
+            ]
+            for p in picks:
+                lines.append(
+                    f"- `{p['symbol']}` ({p['sector_name']}) — ₹{p['price']:,.2f} ({p['pct_change']:+.2f}%) | Score `{p['score']}` | {p['tag']}"
+                )
+            suggested_sym = picks[0]["symbol"] if picks else active_symbol
+            reply_text = "\n".join(lines)
+
+        elif any(k in q for k in ("portfolio", "pnl", "p&l", "position", "margin", "capital")):
+            reply_text = "\n".join([
+                "**Live Paper Trading Desk Summary:** `[LIVE-PORTFOLIO]`",
+                f"- Total Equity: `₹{portfolio_data['total_equity']:,.2f}`",
+                f"- Available Margin: `₹{portfolio_data['available_cash']:,.2f}` | Used: `₹{portfolio_data['used_margin']:,.2f}`",
+                f"- Open Positions: `{len(portfolio_data['open_positions'])}` | Unrealized MTM: `₹{portfolio_data['unrealized_pnl']:+,.2f}`",
+                f"- Realized P&L: `₹{portfolio_data['realized_pnl']:+,.2f}` | Win Rate: `{portfolio_data['win_rate']}%`",
+            ])
+
+        elif stock_detail:
+            snap = stock_detail["snapshot"]
+            bp = stock_detail["blueprint"]
+            pred = stock_detail["prediction"]
+            cpr = snap.get("cpr") or {}
+            sr = snap.get("sr_zones") or {}
+            sup = sr.get("support", [{}])[0] if sr.get("support") else {}
+            res = sr.get("resistance", [{}])[0] if sr.get("resistance") else {}
+            lines = [
+                f"**J.A.R.V.I.S. Grounded Analysis — `{target_sym}` ({stock_detail['name']})** `[LIVE-STOCK]`",
+                f"- **LTP:** `{snap['price']:,.2f}` ({stock_detail['pct_change']:+.2f}%) as of `{stock_detail['last_trade_ist']}`",
+                f"- **Verdict:** **{bp['action']}** | Conviction: `{bp['conviction']}%` | Regime: `{bp['regime']}`",
+                f"- **AI ML Forecast:** `{pred['expected_move_pct']:+.2f}%` ({pred['bias']}) | Walk-Forward Accuracy: `{pred['walk_forward_accuracy_pct']}%` `[KB-ML-01]`",
+                f"- **VWAP:** `{snap['vwap']:,.2f}` ({'Above' if snap['above_vwap'] else 'Below'}) | **RVOL:** `{snap['rvol']}x` | **RSI:** `{snap['rsi14']}` `[KB-TECH-01]`",
+            ]
+            if cpr:
+                lines.append(f"- **CPR:** BC `{cpr.get('bc')}` · Pivot `{cpr.get('pivot')}` · TC `{cpr.get('tc')}` ({cpr.get('type')})")
+            if sup or res:
+                lines.append(f"- **S/R Zones:** Support `{sup.get('low', '—')}–{sup.get('high', '—')}` | Resistance `{res.get('low', '—')}–{res.get('high', '—')}` `[KB-VIDEO-06]`")
+            lines.extend([
+                "",
+                f"**Actionable Intraday Plan ({bp['direction']}):**",
+                f"- Entry: `{bp['entry']}` | **Stop Loss:** `{bp['stop_loss']}` ({bp['sl_pct']}%)",
+                f"- **Target 1:** `{bp['target_1']}` | **Target 2:** `{bp['target_2']}` (R:R `1:{bp['risk_reward']}`)",
+            ])
+            reply_text = "\n".join(lines)
+        else:
+            reply_text = "**DATA UNAVAILABLE:** Unable to retrieve live snapshot for this query."
+
+    pipeline_trace.append({
+        "stage": "3. Grounded Synthesis",
+        "status": "PASS",
+        "detail": synthesis_mode,
+    })
+
+    # Stage 4: Anti-Hallucination Numeric & Citation Guardrail
+    grounding = verify_grounding(reply_text, live_chunks + retrieved)
+    pipeline_trace.append({
+        "stage": "4. Hallucination Guardrail",
+        "status": "VERIFIED" if grounding["zero_hallucination_pass"] else "WARN",
+        "detail": f"Grounding Score: {grounding['grounding_score']}% ({grounding['verified_numbers']}/{grounding['total_numbers']} live numbers verified)",
+    })
+
+    return {
+        "reply": reply_text,
+        "suggested_symbol": suggested_sym,
+        "citations": [{"id": c["id"], "title": c["title"], "category": c["category"], "relevance": c["relevance"]} for c in retrieved],
+        "grounding": grounding,
+        "pipeline_trace": pipeline_trace,
+        "retrieved_chunks": retrieved,
+    }

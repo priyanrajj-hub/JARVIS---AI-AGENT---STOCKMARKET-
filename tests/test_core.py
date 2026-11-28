@@ -1,0 +1,129 @@
+"""Deterministic unit & pipeline tests for J.A.R.V.I.S. core engines."""
+
+from datetime import datetime, timezone, timedelta
+import numpy as np
+import pandas as pd
+
+from backend.technicals import compute_technicals
+from backend.predictor import generate_trade_blueprint, run_ml_prediction
+from backend.video_logic import analyze_video_market_logic, classify_sentiment
+from backend.rag_engine import (
+    _build_live_chunks,
+    extract_verified_symbol,
+    retrieve_rag_chunks,
+    verify_grounding,
+)
+from backend.sectors import SECTORS
+
+
+IST = timezone(timedelta(hours=5, minutes=30))
+
+
+def _make_sample_ohlcv(n_bars: int = 120) -> pd.DataFrame:
+    rng = np.random.default_rng(7)
+    base_ts = int(datetime(2026, 11, 26, 9, 15, tzinfo=IST).timestamp())
+    times = []
+    # 60 bars day 1, 60 bars day 2
+    for i in range(60):
+        times.append(base_ts + i * 300)
+    day2_ts = int(datetime(2026, 11, 27, 9, 15, tzinfo=IST).timestamp())
+    for i in range(n_bars - 60):
+        times.append(day2_ts + i * 300)
+
+    closes = 1000.0 + np.cumsum(rng.normal(0.3, 2.2, size=len(times)))
+    opens = np.roll(closes, 1)
+    opens[0] = 1000.0
+    highs = np.maximum(opens, closes) + rng.uniform(0.5, 2.5, size=len(times))
+    lows = np.minimum(opens, closes) - rng.uniform(0.5, 2.5, size=len(times))
+    vols = rng.integers(10000, 90000, size=len(times)).astype(float)
+
+    df = pd.DataFrame({
+        "time": times,
+        "open": opens,
+        "high": highs,
+        "low": lows,
+        "close": closes,
+        "volume": vols,
+    })
+    df["dt_ist"] = pd.to_datetime(df["time"], unit="s", utc=True).dt.tz_convert(IST)
+    df["date_ist"] = df["dt_ist"].dt.date
+    return df
+
+
+def test_technicals_cpr_and_sr_zones():
+    df = _make_sample_ohlcv(120)
+    res = compute_technicals(df, interval="5m")
+    snap = res["snapshot"]
+
+    assert 0.0 <= snap["rsi14"] <= 100.0
+    assert snap["vwap"] > 0
+    assert snap["cpr"]["tc"] >= snap["cpr"]["bc"]
+    assert snap["cpr"]["pdh"] >= snap["cpr"]["pdl"]
+    assert "sr_zones" in snap
+    assert snap["orb"]["orb30_high"] >= snap["orb"]["orb30_low"]
+
+
+def test_ml_predictor_and_blueprint():
+    df = _make_sample_ohlcv(120)
+    tech = compute_technicals(df, interval="5m")
+    ml = run_ml_prediction(tech["df"], interval="5m", steps_ahead=12)
+
+    assert len(ml["cone"]) == 13
+    assert 0.0 <= ml["walk_forward_accuracy_pct"] <= 100.0
+    for pt in ml["cone"]:
+        assert pt["lower"] <= pt["median"] <= pt["upper"]
+
+    bp = generate_trade_blueprint(
+        tech["snapshot"], ml, nifty_pct=0.8, sector_pct=1.1, sector_rank=1, is_sideways_conflict=False
+    )
+    assert bp["risk_reward"] >= 1.5
+    if bp["direction"] == "LONG":
+        assert bp["stop_loss"] < bp["entry"] < bp["target_1"] < bp["target_2"]
+    else:
+        assert bp["stop_loss"] > bp["entry"] > bp["target_1"] > bp["target_2"]
+
+
+def test_video_sentiment_and_sideways_conflict():
+    assert classify_sentiment(1.75)["label"] == "SUPER POSITIVE"
+    assert classify_sentiment(-1.60)["label"] == "SUPER NEGATIVE"
+    assert classify_sentiment(0.25)["label"] == "SLIGHTLY POSITIVE"
+
+    quotes = {
+        "^NSEI": {"symbol": "^NSEI", "price": 25000.0, "pct_change": 0.10},
+        "^NSEBANK": {"symbol": "^NSEBANK", "price": 62000.0, "pct_change": -0.45},
+        "HDFCBANK.NS": {"symbol": "HDFCBANK.NS", "price": 900.0, "pct_change": -1.10},
+        "ICICIBANK.NS": {"symbol": "ICICIBANK.NS", "price": 1200.0, "pct_change": -0.80},
+        "RELIANCE.NS": {"symbol": "RELIANCE.NS", "price": 1400.0, "pct_change": 1.20},
+        "INFY.NS": {"symbol": "INFY.NS", "price": 1600.0, "pct_change": 0.95},
+        "BHARTIARTL.NS": {"symbol": "BHARTIARTL.NS", "price": 1700.0, "pct_change": 0.60},
+        "LT.NS": {"symbol": "LT.NS", "price": 3500.0, "pct_change": -0.50},
+        "TCS.NS": {"symbol": "TCS.NS", "price": 4000.0, "pct_change": 0.40},
+        "ITC.NS": {"symbol": "ITC.NS", "price": 480.0, "pct_change": -0.20},
+    }
+    res = analyze_video_market_logic(quotes, [])
+    assert res["is_sideways_conflict"] is True
+    assert res["market_regime"] == "SIDEWAYS / CONFLICT"
+
+
+def test_zero_hallucination_rag_grounding():
+    assert len(SECTORS) == 15
+    sym, err = extract_verified_symbol("Analyze Reliance right now", "INFY.NS")
+    assert sym == "RELIANCE.NS" and err is None
+
+    live_chunks = _build_live_chunks(
+        market_overview={"benchmarks": [{"short": "NIFTY 50", "price": 25607.2, "pct_change": -1.07}], "breadth": {"advances": 46, "declines": 85, "ad_ratio": 0.54}, "market": {"label": "CLOSED", "server_time_ist": "2026-11-28 IST"}},
+        sectors_data=[],
+        scanner_data=[],
+        stock_detail=None,
+        news_items=[],
+        portfolio_data={"total_equity": 500000.0, "available_cash": 500000.0, "used_margin": 0.0, "open_positions": [], "unrealized_pnl": 0.0, "realized_pnl": 0.0, "win_rate": 0.0},
+    )
+    retrieved = retrieve_rag_chunks("What is Nifty 50 price and heavyweight dominance?", live_chunks, top_k=4)
+    assert len(retrieved) == 4
+
+    grounded = verify_grounding("Nifty 50 is at 25607.2 (-1.07%) [LIVE-MARKET].", retrieved)
+    assert grounded["zero_hallucination_pass"] is True
+    assert grounded["grounding_score"] == 100.0
+
+    hallucinated = verify_grounding("Nifty 50 is at 99999.0 (+14.5%).", retrieved)
+    assert hallucinated["zero_hallucination_pass"] is False

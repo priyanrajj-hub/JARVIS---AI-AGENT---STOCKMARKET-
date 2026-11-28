@@ -1,0 +1,382 @@
+import React, { useEffect, useState } from "react";
+import { Bot, Send, Calculator, ShieldAlert } from "lucide-react";
+
+const QUICK_PROMPTS = [
+  "Heavyweight Conflict?",
+  "Best Longs now",
+  "Best Shorts now",
+  "Which sector is leading?",
+  "Analyze current stock",
+  "Portfolio P&L",
+];
+
+function renderLines(text) {
+  return text.split("\n").map((line, i) => {
+    const formatted = line
+      .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+      .replace(/`(.+?)`/g, '<code style="background:#172133;padding:1px 5px;border-radius:4px;color:#22d3ee;font-family:JetBrains Mono,monospace">$1</code>');
+    return <div key={i} style={{ marginBottom: 3 }} dangerouslySetInnerHTML={{ __html: formatted || "&nbsp;" }} />;
+  });
+}
+
+export default function JarvisCopilot({
+  activeSymbol,
+  stockData,
+  portfolio,
+  onSelectStock,
+  onPlaceOrder,
+  onAskJarvis,
+}) {
+  const [tab, setTab] = useState("copilot");
+  const [input, setInput] = useState("");
+  const [sending, setSending] = useState(false);
+  const [messages, setMessages] = useState([
+    {
+      role: "assistant",
+      text: "**J.A.R.V.I.S. Online.** Connected to live market feeds & 15-sector Nifty scanner. Ask me for top setups, sector rotation, or live AI forecasts.",
+    },
+  ]);
+
+  // Risk & Position Sizing State (1% Risk Rule)
+  const [capital, setCapital] = useState(portfolio?.starting_capital || 100000);
+  const [riskPct, setRiskPct] = useState(1.0);
+  const [product, setProduct] = useState("MIS");
+  const [side, setSide] = useState("LONG");
+  const [slInput, setSlInput] = useState("");
+  const [targetInput, setTargetInput] = useState("");
+  const [orderStatus, setOrderStatus] = useState("");
+
+  useEffect(() => {
+    if (stockData?.blueprint) {
+      setSide(stockData.blueprint.direction);
+      setSlInput(String(stockData.blueprint.stop_loss));
+      setTargetInput(String(stockData.blueprint.target_2));
+    }
+  }, [stockData?.symbol, stockData?.blueprint?.stop_loss, stockData?.blueprint?.target_2]);
+
+  const ltp = stockData?.price || 0;
+  const slNum = parseFloat(slInput) || 0;
+  const tgtNum = parseFloat(targetInput) || 0;
+  const riskRupees = (capital * riskPct) / 100;
+  const perShareRisk = Math.abs(ltp - slNum);
+  const suggestedQty = perShareRisk > 0 ? Math.max(1, Math.floor(riskRupees / perShareRisk)) : 1;
+  const [qty, setQty] = useState(1);
+
+  useEffect(() => {
+    setQty(suggestedQty);
+  }, [suggestedQty]);
+
+  const leverage = product === "MIS" ? 5 : 1;
+  const marginRequired = (qty * ltp) / leverage;
+  const maxLoss = qty * perShareRisk;
+  const estProfit = qty * Math.abs(tgtNum - ltp);
+
+  const sendMessage = async (promptText) => {
+    const q = (promptText ?? input).trim();
+    if (!q || sending) return;
+    setMessages((prev) => [...prev, { role: "user", text: q }]);
+    if (!promptText) setInput("");
+    setSending(true);
+    try {
+      const res = await onAskJarvis(q);
+      setMessages((prev) => [
+        ...prev,
+        {
+          role: "assistant",
+          text: res.reply,
+          suggested_symbol: res.suggested_symbol,
+          grounding: res.grounding,
+          citations: res.citations,
+          pipeline_trace: res.pipeline_trace,
+        },
+      ]);
+    } catch (err) {
+      setMessages((prev) => [...prev, { role: "assistant", text: `Error: ${err.message}` }]);
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const handleExecute = async () => {
+    setOrderStatus("Submitting...");
+    try {
+      await onPlaceOrder({
+        symbol: activeSymbol,
+        side,
+        qty: Number(qty),
+        product,
+        stop_loss: slNum || null,
+        target_price: tgtNum || null,
+        notes: `AI Blueprint (${stockData?.blueprint?.action || "MANUAL"})`,
+      });
+      setOrderStatus(`Filled ${side} ${qty} ${activeSymbol} @ ${ltp}`);
+      setTimeout(() => setOrderStatus(""), 4000);
+    } catch (err) {
+      setOrderStatus(`Rejected: ${err.message}`);
+    }
+  };
+
+  return (
+    <aside className="right-sidebar">
+      <div style={{ display: "flex", borderBottom: "1px solid var(--border)" }}>
+        <button
+          onClick={() => setTab("copilot")}
+          style={{
+            flex: 1,
+            padding: "10px 8px",
+            background: tab === "copilot" ? "var(--bg-elevated)" : "transparent",
+            border: "none",
+            borderBottom: tab === "copilot" ? "2px solid var(--cyan)" : "2px solid transparent",
+            color: tab === "copilot" ? "var(--cyan)" : "var(--text-secondary)",
+            fontWeight: 700,
+            fontSize: 12,
+            cursor: "pointer",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 6,
+          }}
+        >
+          <Bot size={14} /> J.A.R.V.I.S. AI
+        </button>
+        <button
+          onClick={() => setTab("order")}
+          style={{
+            flex: 1,
+            padding: "10px 8px",
+            background: tab === "order" ? "var(--bg-elevated)" : "transparent",
+            border: "none",
+            borderBottom: tab === "order" ? "2px solid var(--cyan)" : "2px solid transparent",
+            color: tab === "order" ? "var(--cyan)" : "var(--text-secondary)",
+            fontWeight: 700,
+            fontSize: 12,
+            cursor: "pointer",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 6,
+          }}
+        >
+          <Calculator size={14} /> Risk & Trade
+        </button>
+      </div>
+
+      {tab === "copilot" ? (
+        <div style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
+          <div style={{ padding: "8px 10px", display: "flex", gap: 5, flexWrap: "wrap", borderBottom: "1px solid var(--border)" }}>
+            {QUICK_PROMPTS.map((qp) => (
+              <button key={qp} className="chip" onClick={() => sendMessage(qp)}>
+                {qp}
+              </button>
+            ))}
+          </div>
+
+          <div style={{ flex: 1, overflowY: "auto", padding: 10, display: "flex", flexDirection: "column", gap: 10 }}>
+            {messages.map((m, idx) => (
+              <div
+                key={idx}
+                style={{
+                  alignSelf: m.role === "user" ? "flex-end" : "stretch",
+                  background: m.role === "user" ? "var(--cyan-soft)" : "var(--bg-root)",
+                  border: `1px solid ${m.role === "user" ? "rgba(6,182,212,0.35)" : "var(--border)"}`,
+                  borderRadius: 8,
+                  padding: "8px 10px",
+                  fontSize: 12,
+                }}
+              >
+                {renderLines(m.text)}
+                {m.grounding && (
+                  <div style={{ marginTop: 6, paddingTop: 6, borderTop: "1px solid var(--border)" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 10 }}>
+                      <span className={`badge ${m.grounding.zero_hallucination_pass ? "badge-green" : "badge-amber"}`} style={{ fontSize: 9 }}>
+                        {m.grounding.grounding_score}% Grounded · {m.grounding.verified_numbers}/{m.grounding.total_numbers} Facts Verified
+                      </span>
+                    </div>
+                    {m.citations?.length > 0 && (
+                      <details style={{ marginTop: 4, fontSize: 10, color: "var(--text-secondary)" }}>
+                        <summary style={{ cursor: "pointer", color: "var(--cyan)" }}>
+                          RAG Pipeline Trace & {m.citations.length} Sources
+                        </summary>
+                        <div style={{ marginTop: 4, display: "flex", flexDirection: "column", gap: 3 }}>
+                          {(m.pipeline_trace || []).map((st, sIdx) => (
+                            <div key={sIdx}>• <strong>{st.stage}</strong> [{st.status}]: {st.detail}</div>
+                          ))}
+                          {m.citations.map((c, cIdx) => (
+                            <div key={cIdx} style={{ color: "var(--text-muted)" }}>
+                              [{c.id}] {c.title} (rel: {c.relevance})
+                            </div>
+                          ))}
+                        </div>
+                      </details>
+                    )}
+                  </div>
+                )}
+                {m.suggested_symbol && m.suggested_symbol !== activeSymbol && (
+                  <button
+                    className="btn btn-primary btn-sm"
+                    style={{ marginTop: 6 }}
+                    onClick={() => onSelectStock(m.suggested_symbol)}
+                  >
+                    Open {m.suggested_symbol}
+                  </button>
+                )}
+              </div>
+            ))}
+            {sending && <div style={{ fontSize: 11, color: "var(--cyan)" }}>Analyzing live market feeds...</div>}
+          </div>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              sendMessage();
+            }}
+            style={{ padding: 10, borderTop: "1px solid var(--border)", display: "flex", gap: 6 }}
+          >
+            <input
+              className="input-field"
+              placeholder="Ask JARVIS (e.g. Analyze INFY)..."
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+            />
+            <button type="submit" className="btn btn-primary" disabled={sending}>
+              <Send size={13} />
+            </button>
+          </form>
+        </div>
+      ) : (
+        <div style={{ padding: 12, overflowY: "auto", display: "flex", flexDirection: "column", gap: 10 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <div>
+              <div style={{ fontWeight: 800, fontSize: 14 }}>{activeSymbol}</div>
+              <div style={{ fontSize: 11, color: "var(--text-muted)" }}>Live LTP: ₹{ltp.toLocaleString("en-IN")}</div>
+            </div>
+            <div style={{ display: "flex", gap: 4 }}>
+              <button className={`chip ${product === "MIS" ? "active" : ""}`} onClick={() => setProduct("MIS")}>
+                MIS (5x)
+              </button>
+              <button className={`chip ${product === "CNC" ? "active" : ""}`} onClick={() => setProduct("CNC")}>
+                CNC (1x)
+              </button>
+            </div>
+          </div>
+
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
+            <button
+              className={`btn ${side === "LONG" ? "btn-buy" : ""}`}
+              onClick={() => setSide("LONG")}
+            >
+              BUY / LONG
+            </button>
+            <button
+              className={`btn ${side === "SHORT" ? "btn-sell" : ""}`}
+              onClick={() => setSide("SHORT")}
+            >
+              SELL / SHORT
+            </button>
+          </div>
+
+          <div style={{ background: "var(--bg-root)", border: "1px solid var(--border)", borderRadius: 8, padding: 10 }}>
+            <div style={{ fontSize: 11, fontWeight: 700, color: "var(--cyan)", marginBottom: 8, display: "flex", alignItems: "center", gap: 5 }}>
+              <ShieldAlert size={13} /> 1% Capital Risk Position Sizer
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+              <div>
+                <div className="metric-label">Capital (₹)</div>
+                <input
+                  type="number"
+                  className="input-field mono"
+                  value={capital}
+                  onChange={(e) => setCapital(Number(e.target.value) || 0)}
+                />
+              </div>
+              <div>
+                <div className="metric-label">Risk % / Trade</div>
+                <input
+                  type="number"
+                  step="0.25"
+                  className="input-field mono"
+                  value={riskPct}
+                  onChange={(e) => setRiskPct(Number(e.target.value) || 0)}
+                />
+              </div>
+              <div>
+                <div className="metric-label">Stop Loss (₹)</div>
+                <input
+                  type="number"
+                  step="0.05"
+                  className="input-field mono"
+                  value={slInput}
+                  onChange={(e) => setSlInput(e.target.value)}
+                />
+              </div>
+              <div>
+                <div className="metric-label">Target (₹)</div>
+                <input
+                  type="number"
+                  step="0.05"
+                  className="input-field mono"
+                  value={targetInput}
+                  onChange={(e) => setTargetInput(e.target.value)}
+                />
+              </div>
+            </div>
+
+            <div style={{ marginTop: 8 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
+                <div className="metric-label" style={{ marginBottom: 0 }}>Quantity (Auto: {suggestedQty})</div>
+                <button
+                  type="button"
+                  className="chip"
+                  style={{ padding: "2px 6px", fontSize: 10 }}
+                  onClick={() => setQty(2)}
+                  title="Practice 50–100 cash trades with 2–3 shares first"
+                >
+                  Practice (2 Qty)
+                </button>
+              </div>
+              <input
+                type="number"
+                className="input-field mono"
+                value={qty}
+                onChange={(e) => setQty(Math.max(1, Number(e.target.value) || 1))}
+              />
+            </div>
+          </div>
+
+          <div className="metrics-grid">
+            <div className="metric-box">
+              <div className="metric-label">Margin Needed</div>
+              <div className="metric-val mono">₹{marginRequired.toLocaleString("en-IN", { maximumFractionDigits: 0 })}</div>
+            </div>
+            <div className="metric-box">
+              <div className="metric-label">Max Risk</div>
+              <div className="metric-val mono neg">-₹{maxLoss.toLocaleString("en-IN", { maximumFractionDigits: 0 })}</div>
+            </div>
+            <div className="metric-box">
+              <div className="metric-label">Target Profit</div>
+              <div className="metric-val mono pos">+₹{estProfit.toLocaleString("en-IN", { maximumFractionDigits: 0 })}</div>
+            </div>
+            <div className="metric-box">
+              <div className="metric-label">Avail. Cash</div>
+              <div className="metric-val mono">₹{(portfolio?.available_cash || 0).toLocaleString("en-IN", { maximumFractionDigits: 0 })}</div>
+            </div>
+          </div>
+
+          <button
+            className={`btn ${side === "LONG" ? "btn-buy" : "btn-sell"}`}
+            style={{ padding: "10px 14px", fontSize: 13 }}
+            onClick={handleExecute}
+          >
+            Execute Paper {side} ({qty} Qty @ Live ₹{ltp})
+          </button>
+
+          {orderStatus && (
+            <div style={{ fontSize: 11, textAlign: "center", color: orderStatus.startsWith("Rejected") ? "var(--red)" : "var(--green)" }}>
+              {orderStatus}
+            </div>
+          )}
+        </div>
+      )}
+    </aside>
+  );
+}

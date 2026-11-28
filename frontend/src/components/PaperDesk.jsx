@@ -1,0 +1,186 @@
+import React from "react";
+import { Briefcase, RotateCcw, XCircle } from "lucide-react";
+
+export default function PaperDesk({ portfolio, onClosePosition, onResetPortfolio, onSelectStock }) {
+  if (!portfolio) return null;
+  const totalPnlPos = portfolio.total_pnl >= 0;
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      <div className="card">
+        <div className="card-header">
+          <div className="card-title">
+            <Briefcase size={15} className="cyan" />
+            Live Paper Trading Account & MTM Performance
+          </div>
+          <button
+            className="btn btn-sm"
+            onClick={() => {
+              if (window.confirm("Reset paper portfolio back to ₹5,00,000?")) {
+                onResetPortfolio(500000);
+              }
+            }}
+          >
+            <RotateCcw size={12} /> Reset ₹5L Account
+          </button>
+        </div>
+
+        <div className="metrics-grid">
+          <div className="metric-box">
+            <div className="metric-label">Total Equity</div>
+            <div className="metric-val mono">₹{portfolio.total_equity.toLocaleString("en-IN")}</div>
+          </div>
+          <div className="metric-box">
+            <div className="metric-label">Available Margin</div>
+            <div className="metric-val mono">₹{portfolio.available_cash.toLocaleString("en-IN")}</div>
+          </div>
+          <div className="metric-box">
+            <div className="metric-label">Used Margin</div>
+            <div className="metric-val mono">₹{portfolio.used_margin.toLocaleString("en-IN")}</div>
+          </div>
+          <div className="metric-box">
+            <div className="metric-label">Unrealized MTM</div>
+            <div className={`metric-val mono ${portfolio.unrealized_pnl >= 0 ? "pos" : "neg"}`}>
+              {portfolio.unrealized_pnl >= 0 ? "+" : ""}₹{portfolio.unrealized_pnl.toLocaleString("en-IN")}
+            </div>
+          </div>
+          <div className="metric-box">
+            <div className="metric-label">Realized P&L</div>
+            <div className={`metric-val mono ${portfolio.realized_pnl >= 0 ? "pos" : "neg"}`}>
+              {portfolio.realized_pnl >= 0 ? "+" : ""}₹{portfolio.realized_pnl.toLocaleString("en-IN")}
+            </div>
+          </div>
+          <div className="metric-box">
+            <div className="metric-label">Win Rate / PF</div>
+            <div className="metric-val mono">
+              {portfolio.win_rate}% · PF {portfolio.profit_factor}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="card">
+        <div className="card-header">
+          <div className="card-title">
+            Open Live Positions ({portfolio.open_positions.length})
+          </div>
+          <span className={`badge ${totalPnlPos ? "badge-green" : "badge-red"}`}>
+            Net P&L: {totalPnlPos ? "+" : ""}₹{portfolio.total_pnl.toLocaleString("en-IN")}
+          </span>
+        </div>
+
+        {portfolio.open_positions.length === 0 ? (
+          <div style={{ padding: 20, textAlign: "center", color: "var(--text-muted)" }}>
+            No open positions. Use the Order Ticket on the right or click "Execute Paper Trade" from any AI Blueprint.
+          </div>
+        ) : (
+          <div style={{ overflowX: "auto" }}>
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Symbol</th>
+                  <th>Side / Prod</th>
+                  <th>Qty</th>
+                  <th>Entry</th>
+                  <th>Live LTP</th>
+                  <th>SL / Target</th>
+                  <th>MTM P&L</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {portfolio.open_positions.map((pos) => {
+                  const isPos = pos.unrealized_pnl >= 0;
+                  return (
+                    <tr key={pos.id}>
+                      <td>
+                        <span
+                          style={{ fontWeight: 700, cursor: "pointer", color: "var(--cyan)" }}
+                          onClick={() => onSelectStock(pos.symbol)}
+                        >
+                          {pos.symbol}
+                        </span>
+                      </td>
+                      <td>
+                        <span className={`badge ${pos.side === "LONG" ? "badge-green" : "badge-red"}`}>
+                          {pos.side}
+                        </span>{" "}
+                        <span className="badge badge-muted">{pos.product}</span>
+                      </td>
+                      <td className="mono">{pos.qty}</td>
+                      <td className="mono">{pos.entry_price}</td>
+                      <td className="mono" style={{ fontWeight: 700 }}>{pos.ltp}</td>
+                      <td className="mono" style={{ fontSize: 11 }}>
+                        <span className="neg">SL {pos.stop_loss ?? "—"}</span> /{" "}
+                        <span className="pos">T {pos.target_price ?? "—"}</span>
+                      </td>
+                      <td className={`mono ${isPos ? "pos" : "neg"}`} style={{ fontWeight: 800 }}>
+                        {isPos ? "+" : ""}₹{pos.unrealized_pnl.toLocaleString("en-IN")} ({pos.pnl_pct}%)
+                      </td>
+                      <td>
+                        <button className="btn btn-sell btn-sm" onClick={() => onClosePosition(pos.id)}>
+                          <XCircle size={12} /> Exit Market
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      <div className="card">
+        <div className="card-header">
+          <div className="card-title">Trade Journal History ({portfolio.closed_trades.length})</div>
+        </div>
+        {portfolio.closed_trades.length === 0 ? (
+          <div style={{ padding: 14, color: "var(--text-muted)", textAlign: "center" }}>
+            Closed trades and auto-triggered SL/Target executions appear here.
+          </div>
+        ) : (
+          <div style={{ overflowX: "auto" }}>
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Symbol</th>
+                  <th>Side</th>
+                  <th>Qty</th>
+                  <th>Entry → Exit</th>
+                  <th>Status</th>
+                  <th>Realized P&L</th>
+                  <th>Closed At</th>
+                </tr>
+              </thead>
+              <tbody>
+                {portfolio.closed_trades.map((tr) => {
+                  const isPos = tr.realized_pnl >= 0;
+                  return (
+                    <tr key={tr.id}>
+                      <td style={{ fontWeight: 700 }}>{tr.symbol}</td>
+                      <td>
+                        <span className={`badge ${tr.side === "LONG" ? "badge-green" : "badge-red"}`}>{tr.side}</span>
+                      </td>
+                      <td className="mono">{tr.qty}</td>
+                      <td className="mono">{tr.entry_price} → {tr.exit_price}</td>
+                      <td>
+                        <span className={`badge ${tr.status === "TARGET_HIT" ? "badge-green" : tr.status === "SL_HIT" ? "badge-red" : "badge-muted"}`}>
+                          {tr.status}
+                        </span>
+                      </td>
+                      <td className={`mono ${isPos ? "pos" : "neg"}`} style={{ fontWeight: 700 }}>
+                        {isPos ? "+" : ""}₹{tr.realized_pnl.toLocaleString("en-IN")}
+                      </td>
+                      <td style={{ fontSize: 11, color: "var(--text-muted)" }}>{tr.closed_at}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,922 @@
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import {
+  Activity,
+  BarChart3,
+  Brain,
+  Briefcase,
+  Flame,
+  Globe,
+  Layers,
+  Newspaper,
+  Plug,
+  Radar,
+  RefreshCw,
+  Search,
+  Sparkles,
+  TrendingDown,
+  TrendingUp,
+  Zap,
+} from "lucide-react";
+import TradingChart from "./components/TradingChart";
+import SectorHeatmap from "./components/SectorHeatmap";
+import ScannerView from "./components/ScannerView";
+import PaperDesk from "./components/PaperDesk";
+import JarvisCopilot from "./components/JarvisCopilot";
+import HeatmapsHub from "./components/HeatmapsHub";
+import KeyLevelsLadder from "./components/KeyLevelsLadder";
+import ConnectorsHub from "./components/ConnectorsHub";
+
+const INTERVALS = ["1m", "5m", "15m", "1h", "1d"];
+
+async function apiJson(url, opts) {
+  const res = await fetch(url, opts);
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.detail || "API request failed");
+  return data;
+}
+
+export default function App() {
+  const [activeTab, setActiveTab] = useState("terminal");
+  const [activeSymbol, setActiveSymbol] = useState("RELIANCE.NS");
+  const [interval, setIntervalVal] = useState("5m");
+
+  const [overview, setOverview] = useState(null);
+  const [sectors, setSectors] = useState([]);
+  const [scannerItems, setScannerItems] = useState([]);
+  const [scannerFilter, setScannerFilter] = useState("all");
+  const [stockData, setStockData] = useState(null);
+  const [liveCandle, setLiveCandle] = useState(null);
+  const [portfolio, setPortfolio] = useState(null);
+  const [newsItems, setNewsItems] = useState([]);
+  const [heatmapData, setHeatmapData] = useState(null);
+  const [connectorsData, setConnectorsData] = useState(null);
+  const [loadingStock, setLoadingStock] = useState(false);
+  const [loadingScanner, setLoadingScanner] = useState(false);
+  const [errorMsg, setErrorMsg] = useState("");
+  const [istClock, setIstClock] = useState("");
+
+  // Search state
+  const [searchQ, setSearchQ] = useState("");
+  const [searchResults, setSearchResults] = useState([]);
+  const [showDropdown, setShowDropdown] = useState(false);
+
+  // Chart overlays
+  const [overlays, setOverlays] = useState({
+    vwap: true,
+    ema: true,
+    cpr: true,
+    zones: true,
+    forecast: true,
+    levels: true,
+    bb: false,
+  });
+
+  const wsRef = useRef(null);
+
+  // Live IST clock
+  useEffect(() => {
+    const updateClock = () => {
+      setIstClock(
+        new Date().toLocaleString("en-IN", {
+          timeZone: "Asia/Kolkata",
+          hour: "2-digit",
+          minute: "2-digit",
+          second: "2-digit",
+          hour12: false,
+        }) + " IST"
+      );
+    };
+    updateClock();
+    const id = window.setInterval(updateClock, 1000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const loadOverviewAndSectors = useCallback(async (force = false) => {
+    try {
+      const [ov, sec, port, hm, conn] = await Promise.all([
+        apiJson(`/api/market/overview?force=${force}`),
+        apiJson(`/api/sectors?force=${force}`),
+        apiJson("/api/paper/portfolio"),
+        apiJson(`/api/heatmaps?force=${force}`).catch(() => null),
+        apiJson("/api/connectors").catch(() => null),
+      ]);
+      setOverview(ov);
+      setSectors(sec.sectors || []);
+      setPortfolio(port);
+      if (hm) setHeatmapData(hm);
+      if (conn) setConnectorsData(conn);
+    } catch (err) {
+      console.error("Overview load failed", err);
+    }
+  }, []);
+
+  const loadScanner = useCallback(async (filt, force = false) => {
+    setLoadingScanner(true);
+    try {
+      const data = await apiJson(`/api/scanner?filter=${filt}&force=${force}`);
+      setScannerItems(data.items || []);
+    } catch (err) {
+      console.error("Scanner load failed", err);
+    } finally {
+      setLoadingScanner(false);
+    }
+  }, []);
+
+  const loadStock = useCallback(async (sym, intv, force = false) => {
+    setLoadingStock(true);
+    setErrorMsg("");
+    setLiveCandle(null);
+    try {
+      const [detail, news] = await Promise.all([
+        apiJson(`/api/stock/${encodeURIComponent(sym)}?interval=${intv}&force=${force}`),
+        apiJson(`/api/news/${encodeURIComponent(sym)}`).catch(() => ({ items: [] })),
+      ]);
+      setStockData(detail);
+      setNewsItems(news.items || []);
+    } catch (err) {
+      setErrorMsg(err.message);
+    } finally {
+      setLoadingStock(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadOverviewAndSectors(false);
+    loadScanner("all", false);
+  }, [loadOverviewAndSectors, loadScanner]);
+
+  useEffect(() => {
+    loadStock(activeSymbol, interval, false);
+  }, [activeSymbol, interval, loadStock]);
+
+  // WebSocket live tick stream
+  useEffect(() => {
+    if (wsRef.current) {
+      wsRef.current.close();
+    }
+    const proto = window.location.protocol === "https:" ? "wss" : "ws";
+    const wsUrl = `${proto}://${window.location.host}/ws/live/${encodeURIComponent(activeSymbol)}?interval=${interval}`;
+    const ws = new WebSocket(wsUrl);
+    wsRef.current = ws;
+
+    ws.onmessage = (ev) => {
+      try {
+        const msg = JSON.parse(ev.data);
+        if (msg.type === "tick") {
+          setLiveCandle(msg.latest_candle);
+          setStockData((prev) =>
+            prev && prev.symbol === msg.symbol
+              ? {
+                  ...prev,
+                  price: msg.price,
+                  change: msg.change,
+                  pct_change: msg.pct_change,
+                  last_trade_ist: msg.last_trade_ist,
+                }
+              : prev
+          );
+          if (msg.benchmarks?.length) {
+            setOverview((prev) => (prev ? { ...prev, market: msg.market, benchmarks: msg.benchmarks } : prev));
+          }
+          if (msg.portfolio) {
+            setPortfolio(msg.portfolio);
+          }
+        }
+      } catch {
+        // ignore parse errors
+      }
+    };
+
+    return () => {
+      ws.close();
+    };
+  }, [activeSymbol, interval]);
+
+  // Live Symbol Search
+  useEffect(() => {
+    const q = searchQ.trim();
+    if (!q) {
+      setSearchResults([]);
+      return;
+    }
+    const t = window.setTimeout(async () => {
+      try {
+        const data = await apiJson(`/api/search?q=${encodeURIComponent(q)}`);
+        setSearchResults(data.results || []);
+        setShowDropdown(true);
+      } catch {
+        setSearchResults([]);
+      }
+    }, 240);
+    return () => window.clearTimeout(t);
+  }, [searchQ]);
+
+  const handleSelectSymbol = (sym) => {
+    setActiveSymbol(sym);
+    setActiveTab("terminal");
+    setShowDropdown(false);
+    setSearchQ("");
+  };
+
+  const handlePlaceOrder = async (orderReq) => {
+    const res = await apiJson("/api/paper/order", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(orderReq),
+    });
+    setPortfolio(res.portfolio);
+    return res;
+  };
+
+  const handleClosePosition = async (posId) => {
+    const res = await apiJson(`/api/paper/close/${posId}`, { method: "POST" });
+    setPortfolio(res.portfolio);
+  };
+
+  const handleResetPortfolio = async (capital) => {
+    const port = await apiJson("/api/paper/reset", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ capital }),
+    });
+    setPortfolio(port);
+  };
+
+  const handleAskJarvis = async (message) => {
+    return await apiJson("/api/jarvis/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message, active_symbol: activeSymbol }),
+    });
+  };
+
+  const market = overview?.market;
+  const bp = stockData?.blueprint;
+  const pred = stockData?.prediction;
+  const snap = stockData?.snapshot;
+
+  const quickExecuteBlueprint = async () => {
+    if (!bp || !stockData) return;
+    const riskAmt = ((portfolio?.available_cash || 100000) * 0.01);
+    const slDist = Math.max(Math.abs(bp.entry - bp.stop_loss), 1);
+    const qty = Math.max(1, Math.floor(riskAmt / slDist));
+    try {
+      await handlePlaceOrder({
+        symbol: stockData.symbol,
+        side: bp.direction,
+        qty,
+        product: "MIS",
+        stop_loss: bp.stop_loss,
+        target_price: bp.target_2,
+        notes: `AI ${bp.action} (Conv ${bp.conviction})`,
+      });
+      setActiveTab("paper");
+    } catch (err) {
+      alert(err.message);
+    }
+  };
+
+  return (
+    <div className="app-shell">
+      {/* Top Benchmark Ticker Bar */}
+      <header className="top-bar">
+        <div className="brand">
+          <span className="brand-badge">J.A.R.V.I.S.</span>
+          <span>LIVE TRADING & AI PREDICTOR</span>
+        </div>
+
+        <div className="ticker-strip">
+          {(overview?.benchmarks || []).map((b) => {
+            const isPos = b.pct_change >= 0;
+            return (
+              <div
+                key={b.symbol}
+                className="ticker-pill"
+                onClick={() => handleSelectSymbol(b.symbol)}
+                title={`Open ${b.display_name} live chart`}
+              >
+                <span style={{ fontWeight: 700, fontSize: 11, color: "var(--text-secondary)" }}>{b.short}</span>
+                <span className="mono" style={{ fontWeight: 700 }}>{b.price.toLocaleString("en-IN")}</span>
+                <span className={`mono ${isPos ? "pos" : "neg"}`} style={{ fontSize: 11, fontWeight: 700 }}>
+                  {isPos ? "+" : ""}{b.pct_change.toFixed(2)}%
+                </span>
+              </div>
+            );
+          })}
+          {overview?.breadth && (
+            <div className="ticker-pill" style={{ cursor: "default" }}>
+              <span style={{ fontSize: 11, color: "var(--text-muted)" }}>Breadth</span>
+              <span className="mono pos" style={{ fontWeight: 700 }}>{overview.breadth.advances}↑</span>
+              <span className="mono neg" style={{ fontWeight: 700 }}>{overview.breadth.declines}↓</span>
+            </div>
+          )}
+        </div>
+
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <span className={`market-badge ${market?.is_open ? "live" : "closed"}`}>
+            <span className="pulse-dot" />
+            {market?.label || "CONNECTING LIVE FEED..."}
+          </span>
+          <span className="mono" style={{ fontSize: 11, color: "var(--text-secondary)" }}>{istClock}</span>
+          {portfolio && (
+            <button className="btn btn-sm" onClick={() => setActiveTab("paper")}>
+              <Briefcase size={12} className="cyan" />
+              <span className="mono">₹{portfolio.total_equity.toLocaleString("en-IN")}</span>
+              <span className={`mono ${portfolio.total_pnl >= 0 ? "pos" : "neg"}`}>
+                ({portfolio.total_pnl >= 0 ? "+" : ""}₹{portfolio.total_pnl.toLocaleString("en-IN")})
+              </span>
+            </button>
+          )}
+        </div>
+      </header>
+
+      {/* Secondary Navigation & Search Bar */}
+      <nav className="nav-bar">
+        <div className="nav-tabs">
+          <button className={`nav-tab ${activeTab === "terminal" ? "active" : ""}`} onClick={() => setActiveTab("terminal")}>
+            <BarChart3 size={14} /> Terminal & AI Predictor
+          </button>
+          <button className={`nav-tab ${activeTab === "sectors" ? "active" : ""}`} onClick={() => setActiveTab("sectors")}>
+            <Layers size={14} /> 15 Sectors
+          </button>
+          <button className={`nav-tab ${activeTab === "heatmaps" ? "active" : ""}`} onClick={() => setActiveTab("heatmaps")}>
+            <Flame size={14} /> Heatmaps & Matrix
+          </button>
+          <button className={`nav-tab ${activeTab === "scanner" ? "active" : ""}`} onClick={() => setActiveTab("scanner")}>
+            <Radar size={14} /> Intraday Scanner
+          </button>
+          <button className={`nav-tab ${activeTab === "paper" ? "active" : ""}`} onClick={() => setActiveTab("paper")}>
+            <Briefcase size={14} /> Paper Desk ({portfolio?.open_positions?.length || 0})
+          </button>
+          <button className={`nav-tab ${activeTab === "news" ? "active" : ""}`} onClick={() => setActiveTab("news")}>
+            <Newspaper size={14} /> News & Global
+          </button>
+          <button className={`nav-tab ${activeTab === "connectors" ? "active" : ""}`} onClick={() => setActiveTab("connectors")}>
+            <Plug size={14} /> Plugins & CI
+          </button>
+        </div>
+
+        <div className="search-wrap">
+          <Search
+            size={14}
+            style={{ position: "absolute", left: 10, top: 8, color: "var(--text-muted)" }}
+          />
+          <input
+            className="search-input"
+            placeholder="Search any NSE / Global stock (e.g. HAL, INFY, NVDA)..."
+            value={searchQ}
+            onChange={(e) => setSearchQ(e.target.value)}
+            onFocus={() => searchResults.length && setShowDropdown(true)}
+            onBlur={() => window.setTimeout(() => setShowDropdown(false), 180)}
+          />
+          {showDropdown && searchResults.length > 0 && (
+            <div className="search-dropdown">
+              {searchResults.map((item) => (
+                <div key={item.symbol} className="search-item" onMouseDown={() => handleSelectSymbol(item.symbol)}>
+                  <div>
+                    <div style={{ fontWeight: 700 }}>{item.symbol}</div>
+                    <div style={{ fontSize: 11, color: "var(--text-muted)" }}>{item.name}</div>
+                  </div>
+                  <span className="badge badge-muted" style={{ fontSize: 10 }}>{item.exchange}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </nav>
+
+      {/* Workspace Content + Right Sidebar */}
+      <div className="workspace-grid">
+        <main className="main-pane">
+          {/* Video Heavyweight Tug-of-War & Sideways Conflict HUD */}
+          {overview?.video_logic && (activeTab === "terminal" || activeTab === "sectors") && (
+            <div className="card" style={{ padding: "8px 12px" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <span className={`badge ${overview.video_logic.is_sideways_conflict ? "badge-amber" : "badge-cyan"}`}>
+                    {overview.video_logic.market_regime}
+                  </span>
+                  <span style={{ fontSize: 11, fontWeight: 700, color: "var(--text-primary)" }}>
+                    {overview.video_logic.session_phase?.title}
+                  </span>
+                  <span style={{ fontSize: 11, color: "var(--text-secondary)" }}>
+                    {overview.video_logic.regime_reason}
+                  </span>
+                </div>
+                <span className="badge badge-muted" style={{ fontSize: 10 }}>
+                  Nifty: {overview.video_logic.nifty_sentiment?.label}
+                </span>
+              </div>
+
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 7 }}>
+                {(overview.video_logic.heavyweights || []).map((hw) => {
+                  const isPos = hw.pct_change >= 0;
+                  return (
+                    <button
+                      key={hw.symbol}
+                      className="chip"
+                      onClick={() => handleSelectSymbol(hw.symbol)}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 5,
+                        borderColor: hw.symbol === activeSymbol ? "var(--cyan)" : "var(--border)",
+                      }}
+                      title={`${hw.name} (${hw.nifty_weight}% Nifty Weight) — ${hw.sentiment}`}
+                    >
+                      <span style={{ fontWeight: 700, color: "var(--text-primary)" }}>{hw.short}</span>
+                      <span style={{ color: "var(--text-muted)", fontSize: 10 }}>{hw.nifty_weight}%</span>
+                      <span className={`mono ${isPos ? "pos" : "neg"}`} style={{ fontWeight: 700 }}>
+                        {isPos ? "+" : ""}{hw.pct_change.toFixed(2)}%
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {activeTab === "terminal" && (
+            <>
+              {/* Active Stock Header Bar */}
+              <div className="card" style={{ padding: "10px 14px" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
+                    <div>
+                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                        <span style={{ fontSize: 18, fontWeight: 800 }}>{stockData?.symbol || activeSymbol}</span>
+                        {stockData?.sector_name && (
+                          <span className="badge badge-cyan">
+                            {stockData.sector_name}
+                            {stockData.sector_rank ? ` · Rank #${stockData.sector_rank}/15` : ""}
+                          </span>
+                        )}
+                        <span className="badge badge-muted">{stockData?.exchange || "NSE"}</span>
+                      </div>
+                      <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
+                        {stockData?.name || "Loading live quote..."} · Exchange Tick:{" "}
+                        <span className="mono">{stockData?.last_trade_ist || "—"}</span>
+                      </div>
+                    </div>
+
+                    {stockData && (
+                      <div style={{ display: "flex", alignItems: "baseline", gap: 10 }}>
+                        <span className="mono" style={{ fontSize: 22, fontWeight: 800 }}>
+                          {stockData.currency === "INR" ? "₹" : "$"}
+                          {stockData.price.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                        </span>
+                        <span
+                          className={`mono ${stockData.pct_change >= 0 ? "pos" : "neg"}`}
+                          style={{ fontSize: 14, fontWeight: 700 }}
+                        >
+                          {stockData.change >= 0 ? "+" : ""}
+                          {stockData.change.toFixed(2)} ({stockData.pct_change >= 0 ? "+" : ""}
+                          {stockData.pct_change.toFixed(2)}%)
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                    {INTERVALS.map((iv) => (
+                      <button
+                        key={iv}
+                        className={`chip ${interval === iv ? "active" : ""}`}
+                        onClick={() => setIntervalVal(iv)}
+                      >
+                        {iv.toUpperCase()}
+                      </button>
+                    ))}
+                    <button
+                      className="btn btn-sm"
+                      onClick={() => loadStock(activeSymbol, interval, true)}
+                      disabled={loadingStock}
+                    >
+                      <RefreshCw size={12} /> Sync Live
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {errorMsg && (
+                <div className="card" style={{ borderColor: "var(--red)", color: "var(--red)" }}>
+                  Error loading live feed: {errorMsg}
+                </div>
+              )}
+
+              {/* Chart + AI Blueprint Grid */}
+              <div className="terminal-top-grid">
+                <div className="card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
+                    <div className="card-title">
+                      <Activity size={14} className="cyan" /> Live Price Action & AI Trajectory Cone
+                    </div>
+                    <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
+                      {[
+                        ["vwap", "VWAP"],
+                        ["ema", "EMA 9/21"],
+                        ["cpr", "CPR & PDH/L"],
+                        ["zones", "S/R Zones"],
+                        ["forecast", "AI Cone"],
+                        ["levels", "SL / Targets"],
+                        ["bb", "Bollinger"],
+                      ].map(([key, label]) => (
+                        <button
+                          key={key}
+                          className={`chip ${overlays[key] ? "active" : ""}`}
+                          onClick={() => setOverlays((o) => ({ ...o, [key]: !o[key] }))}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {loadingStock && !stockData ? (
+                    <div style={{ height: 410, display: "flex", alignItems: "center", justifyContent: "center", color: "var(--cyan)" }}>
+                      Fetching live market candles & running ML ensemble...
+                    </div>
+                  ) : (
+                    <TradingChart stockData={stockData} overlays={overlays} liveCandle={liveCandle} />
+                  )}
+
+                  {/* Technical Indicators Strip */}
+                  {snap && (
+                    <div className="metrics-grid">
+                      <div className="metric-box">
+                        <div className="metric-label">VWAP</div>
+                        <div className={`metric-val mono ${snap.above_vwap ? "pos" : "neg"}`}>
+                          {snap.vwap} ({snap.above_vwap ? "Above" : "Below"})
+                        </div>
+                      </div>
+                      <div className="metric-box">
+                        <div className="metric-label">RSI (14)</div>
+                        <div className="metric-val mono">{snap.rsi14}</div>
+                      </div>
+                      <div className="metric-box">
+                        <div className="metric-label">RVOL (Time-Matched)</div>
+                        <div className={`metric-val mono ${snap.rvol >= 1.3 ? "cyan" : ""}`}>{snap.rvol}x</div>
+                      </div>
+                      <div className="metric-box">
+                        <div className="metric-label">Supertrend (10,3)</div>
+                        <div className={`metric-val ${snap.supertrend_bias === "BULLISH" ? "pos" : "neg"}`}>
+                          {snap.supertrend_bias}
+                        </div>
+                      </div>
+                      <div className="metric-box">
+                        <div className="metric-label">CPR Width</div>
+                        <div className="metric-val" style={{ fontSize: 11 }}>
+                          {snap.cpr?.type || "—"} ({snap.cpr?.width_pct ?? "—"}%)
+                        </div>
+                      </div>
+                      <div className="metric-box">
+                        <div className="metric-label">30m ORB Status</div>
+                        <div className="metric-val" style={{ fontSize: 11 }}>
+                          {snap.orb?.status?.replaceAll("_", " ") || "—"}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {snap && <KeyLevelsLadder snapshot={snap} />}
+
+                  {snap?.patterns?.length > 0 && (
+                    <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+                      <span style={{ fontSize: 11, color: "var(--text-muted)" }}>Candlestick Patterns:</span>
+                      {snap.patterns.map((p, i) => (
+                        <span
+                          key={i}
+                          className={`badge ${p.bias === "BULLISH" ? "badge-green" : p.bias === "BEARISH" ? "badge-red" : "badge-amber"}`}
+                        >
+                          {p.name}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* AI Predictor & Stonkzz Trade Blueprint */}
+                <div className="card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                  <div className="card-header" style={{ marginBottom: 0 }}>
+                    <div className="card-title">
+                      <Brain size={15} className="cyan" /> AI Prediction & Trade Plan
+                    </div>
+                    {bp && (
+                      <span className={`badge ${bp.regime === "TRENDING" ? "badge-cyan" : "badge-amber"}`}>
+                        {bp.regime}
+                      </span>
+                    )}
+                  </div>
+
+                  {bp && pred && (
+                    <>
+                      <div
+                        style={{
+                          padding: "12px 14px",
+                          borderRadius: 8,
+                          background:
+                            bp.action.includes("BUY")
+                              ? "var(--green-soft)"
+                              : bp.action.includes("SELL")
+                              ? "var(--red-soft)"
+                              : "var(--amber-soft)",
+                          border: `1px solid ${
+                            bp.action.includes("BUY")
+                              ? "rgba(16,185,129,0.4)"
+                              : bp.action.includes("SELL")
+                              ? "rgba(239,68,68,0.4)"
+                              : "rgba(245,158,11,0.4)"
+                          }`,
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                        }}
+                      >
+                        <div>
+                          <div style={{ fontSize: 10, color: "var(--text-secondary)", fontWeight: 700 }}>
+                            TOP-DOWN SIGNAL VERDICT
+                          </div>
+                          <div style={{ fontSize: 20, fontWeight: 800, display: "flex", alignItems: "center", gap: 6 }}>
+                            {bp.direction === "LONG" ? <TrendingUp size={18} /> : <TrendingDown size={18} />}
+                            {bp.action}
+                          </div>
+                        </div>
+                        <div style={{ textAlign: "right" }}>
+                          <div style={{ fontSize: 10, color: "var(--text-secondary)" }}>CONVICTION</div>
+                          <div className="mono" style={{ fontSize: 22, fontWeight: 800 }}>{bp.conviction}%</div>
+                        </div>
+                      </div>
+
+                      {/* ML Walk-Forward Forecast */}
+                      <div style={{ background: "var(--bg-root)", border: "1px solid var(--border)", borderRadius: 8, padding: 10 }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, marginBottom: 8 }}>
+                          <span style={{ color: "var(--cyan)", fontWeight: 700, display: "flex", alignItems: "center", gap: 4 }}>
+                            <Sparkles size={12} /> {pred.model}
+                          </span>
+                          <span className="mono" style={{ color: "var(--text-secondary)" }}>
+                            WF Acc: <strong>{pred.walk_forward_accuracy_pct}%</strong>
+                          </span>
+                        </div>
+                        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6 }}>
+                          {pred.horizons.map((h) => (
+                            <div key={h.label} style={{ background: "var(--bg-panel)", padding: "7px 8px", borderRadius: 6, border: "1px solid var(--border)" }}>
+                              <div style={{ fontSize: 10, color: "var(--text-muted)" }}>{h.label} Forecast</div>
+                              <div className="mono" style={{ fontWeight: 700, fontSize: 13 }}>{h.price}</div>
+                              <div className={`mono ${h.pct >= 0 ? "pos" : "neg"}`} style={{ fontSize: 11, fontWeight: 700 }}>
+                                {h.pct >= 0 ? "+" : ""}{h.pct}%
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* Entry / Stop Loss / Targets */}
+                      <div className="metrics-grid">
+                        <div className="metric-box">
+                          <div className="metric-label">Entry Zone</div>
+                          <div className="metric-val mono">{bp.entry}</div>
+                        </div>
+                        <div className="metric-box">
+                          <div className="metric-label">Stop Loss ({bp.sl_pct}%)</div>
+                          <div className="metric-val mono neg">{bp.stop_loss}</div>
+                        </div>
+                        <div className="metric-box">
+                          <div className="metric-label">Target 1 (1:1.5)</div>
+                          <div className="metric-val mono pos">{bp.target_1}</div>
+                        </div>
+                        <div className="metric-box">
+                          <div className="metric-label">Target 2 (1:{bp.risk_reward})</div>
+                          <div className="metric-val mono pos">{bp.target_2}</div>
+                        </div>
+                      </div>
+
+                      <div style={{ fontSize: 11, color: "var(--text-secondary)", background: "var(--bg-root)", padding: "6px 9px", borderRadius: 6, border: "1px solid var(--border)" }}>
+                        <strong>Trailing Rule:</strong> {bp.trailing_rule}
+                      </div>
+
+                      <button
+                        className={`btn ${bp.direction === "LONG" ? "btn-buy" : "btn-sell"}`}
+                        style={{ padding: "9px 12px" }}
+                        onClick={quickExecuteBlueprint}
+                      >
+                        <Zap size={14} /> Execute Paper {bp.direction} (1% Risk Auto-Qty)
+                      </button>
+
+                      {/* 6-Factor Top-Down Breakdown */}
+                      <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+                        <div style={{ fontSize: 11, fontWeight: 700, color: "var(--text-muted)", textTransform: "uppercase" }}>
+                          6-Factor Top-Down Matrix
+                        </div>
+                        {bp.factors.map((f, idx) => (
+                          <div
+                            key={idx}
+                            style={{
+                              display: "flex",
+                              justifyContent: "space-between",
+                              alignItems: "center",
+                              gap: 8,
+                              padding: "5px 8px",
+                              background: "var(--bg-root)",
+                              borderRadius: 6,
+                              border: "1px solid var(--border)",
+                              fontSize: 11,
+                            }}
+                          >
+                            <div>
+                              <span style={{ fontWeight: 700 }}>{f.factor}: </span>
+                              <span style={{ color: "var(--text-secondary)" }}>{f.detail}</span>
+                            </div>
+                            <span
+                              className={`badge ${
+                                f.status === "BULLISH" ? "badge-green" : f.status === "BEARISH" ? "badge-red" : "badge-muted"
+                              }`}
+                              style={{ fontSize: 9 }}
+                            >
+                              {f.status}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                </div>
+              </div>
+            </>
+          )}
+
+          {activeTab === "sectors" && (
+            <SectorHeatmap
+              sectors={sectors}
+              onSelectStock={handleSelectSymbol}
+              onRefresh={() => loadOverviewAndSectors(true)}
+            />
+          )}
+
+          {activeTab === "heatmaps" && (
+            <HeatmapsHub
+              heatmapData={heatmapData}
+              onSelectStock={handleSelectSymbol}
+              onRefresh={() => loadOverviewAndSectors(true)}
+            />
+          )}
+
+          {activeTab === "connectors" && (
+            <ConnectorsHub
+              connectorsData={connectorsData}
+              onRefresh={async () => setConnectorsData(await apiJson("/api/connectors"))}
+              onSaveSettings={async (payload) => {
+                const updated = await apiJson("/api/connectors/settings", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify(payload),
+                });
+                setConnectorsData(updated);
+              }}
+              onTestAlert={async () => {
+                try {
+                  await apiJson("/api/connectors/test-alert", { method: "POST" });
+                  alert("Alert webhook dispatched!");
+                } catch (err) {
+                  alert(err.message);
+                }
+              }}
+              onSimulateWebhook={async (payload) => {
+                await apiJson("/api/webhook/tradingview", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify(payload),
+                });
+                setConnectorsData(await apiJson("/api/connectors"));
+              }}
+            />
+          )}
+
+          {activeTab === "scanner" && (
+            <ScannerView
+              items={scannerItems}
+              filter={scannerFilter}
+              loading={loadingScanner}
+              onFilterChange={(f) => {
+                setScannerFilter(f);
+                loadScanner(f, false);
+              }}
+              onRefresh={() => loadScanner(scannerFilter, true)}
+              onSelectStock={handleSelectSymbol}
+            />
+          )}
+
+          {activeTab === "paper" && (
+            <PaperDesk
+              portfolio={portfolio}
+              onClosePosition={handleClosePosition}
+              onResetPortfolio={handleResetPortfolio}
+              onSelectStock={handleSelectSymbol}
+            />
+          )}
+
+          {activeTab === "news" && (
+            <div style={{ display: "grid", gridTemplateColumns: "1.4fr 1fr", gap: 12 }}>
+              <div className="card">
+                <div className="card-header">
+                  <div className="card-title">
+                    <Newspaper size={15} className="cyan" /> Live Market & Stock News ({activeSymbol})
+                  </div>
+                </div>
+                {newsItems.length === 0 ? (
+                  <div style={{ color: "var(--text-muted)", padding: 14 }}>No recent headlines returned for {activeSymbol}.</div>
+                ) : (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                    {newsItems.map((n, i) => (
+                      <a
+                        key={i}
+                        href={n.link}
+                        target="_blank"
+                        rel="noreferrer"
+                        style={{
+                          textDecoration: "none",
+                          color: "inherit",
+                          background: "var(--bg-root)",
+                          border: "1px solid var(--border)",
+                          borderRadius: 8,
+                          padding: "10px 12px",
+                          display: "flex",
+                          justifyContent: "space-between",
+                          gap: 10,
+                        }}
+                      >
+                        <div>
+                          <div style={{ fontWeight: 600, fontSize: 13 }}>{n.title}</div>
+                          <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 3 }}>
+                            {n.source} · {n.published}
+                          </div>
+                        </div>
+                        <span
+                          className={`badge ${
+                            n.sentiment === "BULLISH" ? "badge-green" : n.sentiment === "BEARISH" ? "badge-red" : "badge-muted"
+                          }`}
+                          style={{ height: "fit-content" }}
+                        >
+                          {n.sentiment}
+                        </span>
+                      </a>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="card">
+                <div className="card-header">
+                  <div className="card-title">
+                    <Globe size={15} className="cyan" /> Global Equities, Crypto & Commodities
+                  </div>
+                </div>
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Asset</th>
+                      <th>Price</th>
+                      <th>Chg %</th>
+                      <th>Analyze</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(overview?.global || []).map((g) => {
+                      const isPos = g.pct_change >= 0;
+                      return (
+                        <tr key={g.symbol}>
+                          <td>
+                            <div style={{ fontWeight: 700 }}>{g.symbol}</div>
+                            <div style={{ fontSize: 11, color: "var(--text-muted)" }}>{g.display_name}</div>
+                          </td>
+                          <td className="mono">${g.price.toLocaleString("en-US")}</td>
+                          <td className={`mono ${isPos ? "pos" : "neg"}`}>
+                            {isPos ? "+" : ""}{g.pct_change.toFixed(2)}%
+                          </td>
+                          <td>
+                            <button className="btn btn-primary btn-sm" onClick={() => handleSelectSymbol(g.symbol)}>
+                              Chart & AI
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </main>
+
+        {/* Right Sidebar: J.A.R.V.I.S. AI Co-Pilot & Order Ticket */}
+        <JarvisCopilot
+          activeSymbol={activeSymbol}
+          stockData={stockData}
+          portfolio={portfolio}
+          onSelectStock={handleSelectSymbol}
+          onPlaceOrder={handlePlaceOrder}
+          onAskJarvis={handleAskJarvis}
+        />
+      </div>
+    </div>
+  );
+}

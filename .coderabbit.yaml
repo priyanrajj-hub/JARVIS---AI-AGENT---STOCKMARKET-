@@ -1,0 +1,30 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+language: "en-US"
+early_access: false
+reviews:
+  profile: "assertive"
+  request_changes_workflow: false
+  high_level_summary: true
+  poem: false
+  review_status: true
+  collapse_walkthrough: false
+  auto_review:
+    enabled: true
+    drafts: false
+    base_branches:
+      - main
+  path_instructions:
+    - path: "backend/**/*.py"
+      instructions: |
+        Verify strict zero-hallucination grounding in rag_engine.py and jarvis_agent.py,
+        ensure no mock/static market prices are ever injected, check numerical bounds
+        for CPR/VWAP/RSI/ATR calculations, and verify SQLite parameterized queries.
+    - path: "frontend/src/**/*.{js,jsx}"
+      instructions: |
+        Check React hook dependencies for fetch race conditions, ensure TradingView
+        Lightweight Charts instances are cleanly disposed on unmount, and verify XSS-safe rendering.
+    - path: "tests/**/*.py"
+      instructions: |
+        Ensure deterministic tests with no brittle external network flakiness in CI.
+chat:
+  auto_reply: true
