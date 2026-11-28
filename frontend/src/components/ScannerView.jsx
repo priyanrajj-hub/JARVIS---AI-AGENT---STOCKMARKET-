@@ -1,5 +1,5 @@
-import React from "react";
-import { Radar, RefreshCw } from "lucide-react";
+import React, { useState } from "react";
+import { Radar, RefreshCw, SlidersHorizontal } from "lucide-react";
 import Sparkline from "./Sparkline";
 
 const FILTERS = [
@@ -12,17 +12,30 @@ const FILTERS = [
   { id: "nifty50", label: "Nifty 50 Liquid" },
 ];
 
-export default function ScannerView({ items = [], filter, onFilterChange, onSelectStock, onRefresh, loading }) {
+export default function ScannerView({ items = [], filter, onFilterChange, onCustomScan, onSelectStock, onRefresh, loading }) {
+  const [minChg, setMinChg] = useState("");
+  const [minRange, setMinRange] = useState("");
+  const [bias, setBias] = useState("");
+
+  const applyCustom = (e) => {
+    e.preventDefault();
+    onCustomScan?.({
+      min_chg: minChg === "" ? null : Number(minChg),
+      min_range: minRange === "" ? null : Number(minRange),
+      bias: bias || null,
+    });
+  };
+
   return (
     <div className="card">
       <div className="card-header" style={{ flexWrap: "wrap" }}>
         <div>
           <div className="card-title">
             <Radar size={15} className="cyan" />
-            Live Intraday Stock Selection Screener (130+ NSE Stocks)
+            Live Intraday Screener & Custom Scanner (130+ NSE Stocks)
           </div>
           <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 2 }}>
-            Filters high-liquidity, sector-aligned momentum stocks using Open=Low/High, Volatility Range, and Nifty alignment.
+            Filter live stocks by Video Heavyweights, Open=Low/High, Volatility %, or build custom scan rules.
           </div>
         </div>
         <button className="btn btn-sm" onClick={onRefresh} disabled={loading}>
@@ -30,7 +43,7 @@ export default function ScannerView({ items = [], filter, onFilterChange, onSele
         </button>
       </div>
 
-      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 12 }}>
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 10 }}>
         {FILTERS.map((f) => (
           <button
             key={f.id}
@@ -41,6 +54,71 @@ export default function ScannerView({ items = [], filter, onFilterChange, onSele
           </button>
         ))}
       </div>
+
+      {/* Custom Screener Query Builder */}
+      <form
+        onSubmit={applyCustom}
+        style={{
+          display: "flex",
+          gap: 8,
+          flexWrap: "wrap",
+          alignItems: "flex-end",
+          background: "var(--bg-root)",
+          border: "1px solid var(--border)",
+          borderRadius: 8,
+          padding: "8px 10px",
+          marginBottom: 12,
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 11, fontWeight: 700, color: "var(--cyan)", alignSelf: "center" }}>
+          <SlidersHorizontal size={13} /> Custom Screener:
+        </div>
+        <div>
+          <div className="metric-label">Min |Move| %</div>
+          <input
+            type="number"
+            step="0.2"
+            placeholder="e.g. 1.0"
+            className="input-field mono"
+            style={{ width: 95 }}
+            value={minChg}
+            onChange={(e) => setMinChg(e.target.value)}
+          />
+        </div>
+        <div>
+          <div className="metric-label">Min Range %</div>
+          <input
+            type="number"
+            step="0.2"
+            placeholder="e.g. 2.0"
+            className="input-field mono"
+            style={{ width: 95 }}
+            value={minRange}
+            onChange={(e) => setMinRange(e.target.value)}
+          />
+        </div>
+        <div>
+          <div className="metric-label">Direction Bias</div>
+          <select className="input-field" style={{ width: 120 }} value={bias} onChange={(e) => setBias(e.target.value)}>
+            <option value="">All</option>
+            <option value="BULLISH">Bullish Only</option>
+            <option value="BEARISH">Bearish Only</option>
+          </select>
+        </div>
+        <button type="submit" className="btn btn-primary btn-sm">Run Custom Screener</button>
+        <button
+          type="button"
+          className="btn btn-sm"
+          onClick={() => {
+            setMinChg("");
+            setMinRange("");
+            setBias("");
+            onCustomScan?.({ min_chg: null, min_range: null, bias: null });
+          }}
+        >
+          Clear
+        </button>
+      </form>
 
       <div style={{ overflowX: "auto" }}>
         <table className="data-table">

@@ -19,6 +19,7 @@ from .rag_engine import (
     retrieve_rag_chunks,
     verify_grounding,
 )
+from .screener_tools import fetch_screener
 
 
 async def answer_jarvis_query(
@@ -42,12 +43,14 @@ async def answer_jarvis_query(
         "detail": f"Resolved target symbol: {target_sym}" if not err_msg else err_msg,
     })
 
-    # Fetch live stock + live news for target symbol when analyzing stock or general query
+    # Fetch live stock + live news + Screener.in fundamentals
     stock_detail = None
     news_items: List[Dict[str, Any]] = []
+    screener_data: Dict[str, Any] = {}
     try:
         stock_detail = await stock_detail_fn(target_sym, "5m")
         news_items = await fetch_live_news(target_sym)
+        screener_data = await fetch_screener(target_sym)
     except Exception as exc:
         # Strict no-hallucination refusal if target symbol cannot be fetched live
         if target_sym != active_symbol:
@@ -69,6 +72,7 @@ async def answer_jarvis_query(
         news_items=news_items,
         portfolio_data=portfolio_data,
         sharks_data=sharks_data,
+        screener_data=screener_data,
     )
     retrieved = retrieve_rag_chunks(message, live_chunks, top_k=5)
     pipeline_trace.append({
@@ -177,6 +181,20 @@ async def answer_jarvis_query(
                 )
             suggested_sym = picks[0]["symbol"] if picks else active_symbol
             reply_text = "\n".join(lines)
+
+        elif any(k in q for k in ("screener", "fundamental", "roe", "roce", "market cap", "promoter", "book value", "p/e", "pe ratio")):
+            if screener_data and screener_data.get("available"):
+                rat = screener_data.get("ratios", {})
+                sh = screener_data.get("shareholding", {})
+                lines = [
+                    f"**Live Screener.in Fundamentals — `{target_sym}`** `[LIVE-SCREENER]`",
+                    f"- **Market Cap:** `{rat.get('Market Cap', '—')}` | **P/E:** `{rat.get('Stock P/E', '—')}` | **Book Value:** `{rat.get('Book Value', '—')}`",
+                    f"- **ROCE:** `{rat.get('ROCE', '—')}` | **ROE:** `{rat.get('ROE', '—')}` | **52W H/L:** `{rat.get('High / Low', '—')}`",
+                    f"- **Shareholding:** Promoters `{sh.get('Promoters', '—')}` · FIIs `{sh.get('FIIs', '—')}` · DIIs `{sh.get('DIIs', '—')}` · Public `{sh.get('Public', '—')}`",
+                ]
+                reply_text = "\n".join(lines)
+            else:
+                reply_text = f"**DATA UNAVAILABLE:** No Screener.in fundamental profile available for `{target_sym}`."
 
         elif any(k in q for k in ("portfolio", "pnl", "p&l", "position", "margin", "capital")):
             reply_text = "\n".join([

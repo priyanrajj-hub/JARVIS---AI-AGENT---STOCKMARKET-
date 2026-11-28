@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Bot, Send, Calculator, ShieldAlert } from "lucide-react";
 
 const QUICK_PROMPTS = [
+  "Screener Fundamentals",
   "Big 3 & Sharks Intel?",
   "Heavyweight Conflict?",
   "Best Longs now",
@@ -38,8 +39,8 @@ export default function JarvisCopilot({
     },
   ]);
 
-  // Risk & Position Sizing State (1% Risk Rule)
-  const [capital, setCapital] = useState(portfolio?.starting_capital || 100000);
+  // Risk & Position Sizing State (1% Risk Rule, Min ₹10,000)
+  const [capital, setCapital] = useState(portfolio?.starting_capital || 10000);
   const [riskPct, setRiskPct] = useState(1.0);
   const [product, setProduct] = useState("MIS");
   const [side, setSide] = useState("LONG");

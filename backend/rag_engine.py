@@ -173,6 +173,7 @@ def _build_live_chunks(
     news_items: List[Dict[str, Any]],
     portfolio_data: Dict[str, Any],
     sharks_data: Optional[Dict[str, Any]] = None,
+    screener_data: Optional[Dict[str, Any]] = None,
 ) -> List[Dict[str, str]]:
     chunks: List[Dict[str, str]] = []
 
@@ -290,6 +291,18 @@ def _build_live_chunks(
             "title": f"Live Big 3, Quant & Shark News ({s_sum.get('overall', 'MIXED')})",
             "category": "Live Institutional News",
             "content": f"Institutional Sentiment: {s_sum.get('overall', 'MIXED')} ({s_sum.get('bullish_count', 0)} bullish vs {s_sum.get('bearish_count', 0)} bearish out of {s_sum.get('total', 0)}). Headlines: {s_heads}",
+        })
+
+    if screener_data and screener_data.get("available"):
+        rat = screener_data.get("ratios", {})
+        sh = screener_data.get("shareholding", {})
+        rat_txt = ", ".join(f"{k}: {v}" for k, v in rat.items())
+        sh_txt = ", ".join(f"{k}: {v}" for k, v in sh.items())
+        chunks.append({
+            "id": "LIVE-SCREENER",
+            "title": f"Live Screener.in Fundamentals ({screener_data.get('symbol')})",
+            "category": "Live Fundamentals",
+            "content": f"Ratios: {rat_txt}. Shareholding: {sh_txt}.",
         })
 
     chunks.append({

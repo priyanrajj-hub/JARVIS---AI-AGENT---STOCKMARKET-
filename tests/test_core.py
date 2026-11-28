@@ -7,6 +7,8 @@ import pandas as pd
 from backend.technicals import compute_technicals
 from backend.predictor import generate_trade_blueprint, run_ml_prediction
 from backend.quant_algos import compute_all_strategies
+from backend.screener_tools import compute_trading_tools
+from backend.paper_trader import DEFAULT_CAPITAL, MIN_CAPITAL
 from backend.video_logic import analyze_video_market_logic, classify_sentiment
 from backend.rag_engine import (
     _build_live_chunks,
@@ -145,3 +147,13 @@ def test_multi_strategy_engines():
     for key in ("jarvis_youtube", "jane_street_quant", "blackrock_aladdin", "jpmorgan_momentum", "ml_ensemble"):
         assert key in bundle["strategies"]
         assert bundle["strategies"][key]["risk_reward"] >= 1.2
+
+
+def test_min_10k_capital_and_trading_tools():
+    assert DEFAULT_CAPITAL == 10000.0
+    assert MIN_CAPITAL == 10000.0
+    tools = compute_trading_tools(price=1000.0, day_high=1020.0, day_low=990.0, capital=10000.0)
+    assert tools["mis_calculator"]["mis_exposure_5x"] == 50000.0
+    assert tools["mis_calculator"]["max_mis_qty"] == 50
+    assert len(tools["fibonacci"]) == 7
+    assert tools["capital_tiers"][0]["capital"] == 10000

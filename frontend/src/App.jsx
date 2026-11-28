@@ -27,6 +27,7 @@ import HeatmapsHub from "./components/HeatmapsHub";
 import KeyLevelsLadder from "./components/KeyLevelsLadder";
 import ConnectorsHub from "./components/ConnectorsHub";
 import SharksHub from "./components/SharksHub";
+import ScreenerToolsPanel from "./components/ScreenerToolsPanel";
 
 const INTERVALS = ["1m", "5m", "15m", "1h", "1d"];
 
@@ -53,6 +54,7 @@ export default function App() {
   const [heatmapData, setHeatmapData] = useState(null);
   const [connectorsData, setConnectorsData] = useState(null);
   const [sharksData, setSharksData] = useState(null);
+  const [screenerData, setScreenerData] = useState(null);
   const [selectedStrategy, setSelectedStrategy] = useState("jarvis_youtube");
   const [loadingStock, setLoadingStock] = useState(false);
   const [loadingScanner, setLoadingScanner] = useState(false);
@@ -116,10 +118,14 @@ export default function App() {
     }
   }, []);
 
-  const loadScanner = useCallback(async (filt, force = false) => {
+  const loadScanner = useCallback(async (filt, force = false, custom = {}) => {
     setLoadingScanner(true);
     try {
-      const data = await apiJson(`/api/scanner?filter=${filt}&force=${force}`);
+      const params = new URLSearchParams({ filter: filt, force: String(force) });
+      if (custom.min_chg != null) params.set("min_chg", String(custom.min_chg));
+      if (custom.min_range != null) params.set("min_range", String(custom.min_range));
+      if (custom.bias) params.set("bias", custom.bias);
+      const data = await apiJson(`/api/scanner?${params.toString()}`);
       setScannerItems(data.items || []);
     } catch (err) {
       console.error("Scanner load failed", err);
@@ -133,12 +139,14 @@ export default function App() {
     setErrorMsg("");
     setLiveCandle(null);
     try {
-      const [detail, news] = await Promise.all([
+      const [detail, news, sc] = await Promise.all([
         apiJson(`/api/stock/${encodeURIComponent(sym)}?interval=${intv}&force=${force}`),
         apiJson(`/api/news/${encodeURIComponent(sym)}`).catch(() => ({ items: [] })),
+        apiJson(`/api/screener/${encodeURIComponent(sym)}`).catch(() => null),
       ]);
       setStockData(detail);
       setNewsItems(news.items || []);
+      setScreenerData(sc?.screener || null);
     } catch (err) {
       setErrorMsg(err.message);
     } finally {
@@ -264,7 +272,7 @@ export default function App() {
 
   const quickExecuteBlueprint = async () => {
     if (!bp || !stockData) return;
-    const riskAmt = ((portfolio?.available_cash || 100000) * 0.01);
+    const riskAmt = ((portfolio?.available_cash || 10000) * 0.01);
     const slDist = Math.max(Math.abs(bp.entry - bp.stop_loss), 1);
     const qty = Math.max(1, Math.floor(riskAmt / slDist));
     try {
@@ -797,6 +805,13 @@ export default function App() {
                   )}
                 </div>
               </div>
+
+              {/* Screener.in Live Fundamentals & Pro Intraday Tools (₹10K 5x MIS, Fib, Fees) */}
+              <ScreenerToolsPanel
+                symbol={stockData?.symbol || activeSymbol}
+                screenerData={screenerData}
+                tools={stockData?.tools}
+              />
             </>
           )}
 
@@ -870,6 +885,7 @@ export default function App() {
                 setScannerFilter(f);
                 loadScanner(f, false);
               }}
+              onCustomScan={(custom) => loadScanner(scannerFilter, false, custom)}
               onRefresh={() => loadScanner(scannerFilter, true)}
               onSelectStock={handleSelectSymbol}
             />

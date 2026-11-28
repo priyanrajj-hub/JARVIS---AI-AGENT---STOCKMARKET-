@@ -13,7 +13,8 @@ from typing import Any, Dict, List, Optional
 
 IST = timezone(timedelta(hours=5, minutes=30))
 DB_PATH = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "jarvis_trading.db")
-DEFAULT_CAPITAL = 500000.0
+DEFAULT_CAPITAL = 10000.0
+MIN_CAPITAL = 10000.0
 
 
 def _get_conn() -> sqlite3.Connection:
@@ -54,13 +55,21 @@ def init_db() -> None:
                 notes TEXT
             )
         """)
-        row = cur.execute("SELECT id FROM account WHERE id = 1").fetchone()
+        row = cur.execute("SELECT id, starting_capital FROM account WHERE id = 1").fetchone()
         if not row:
             now = datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S IST")
             cur.execute(
                 "INSERT INTO account (id, starting_capital, cash_balance, updated_at) VALUES (1, ?, ?, ?)",
                 (DEFAULT_CAPITAL, DEFAULT_CAPITAL, now),
             )
+        else:
+            pos_count = cur.execute("SELECT COUNT(*) FROM positions").fetchone()[0]
+            if float(row["starting_capital"]) == 500000.0 and pos_count == 0:
+                now = datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S IST")
+                cur.execute(
+                    "UPDATE account SET starting_capital = ?, cash_balance = ?, updated_at = ? WHERE id = 1",
+                    (DEFAULT_CAPITAL, DEFAULT_CAPITAL, now),
+                )
         conn.commit()
     finally:
         conn.close()
@@ -70,6 +79,7 @@ init_db()
 
 
 def reset_account(capital: float = DEFAULT_CAPITAL) -> Dict[str, Any]:
+    capital = max(MIN_CAPITAL, float(capital))
     conn = _get_conn()
     try:
         now = datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S IST")
@@ -259,7 +269,9 @@ def get_portfolio(live_prices: Dict[str, float]) -> Dict[str, Any]:
 
     return {
         "starting_capital": round(acc["starting_capital"], 2),
+        "minimum_capital": MIN_CAPITAL,
         "available_cash": round(acc["cash_balance"], 2),
+        "mis_buying_power": round(acc["cash_balance"] * 5.0, 2),
         "used_margin": round(used_margin, 2),
         "total_equity": total_equity,
         "unrealized_pnl": round(unrealized_pnl, 2),

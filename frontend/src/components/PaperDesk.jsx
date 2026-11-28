@@ -13,31 +13,38 @@ export default function PaperDesk({ portfolio, onClosePosition, onResetPortfolio
             <Briefcase size={15} className="cyan" />
             Live Paper Trading Account & MTM Performance
           </div>
-          <div style={{ display: "flex", gap: 6 }}>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
             <a className="btn btn-sm" href="/api/paper/export.csv" download="jarvis_trade_journal.csv" style={{ textDecoration: "none" }}>
               <Download size={12} /> Export CSV
             </a>
-            <button
-              className="btn btn-sm"
-              onClick={() => {
-                if (window.confirm("Reset paper portfolio back to ₹5,00,000?")) {
-                  onResetPortfolio(500000);
-                }
-              }}
-            >
-              <RotateCcw size={12} /> Reset ₹5L Account
-            </button>
+            {[10000, 20000, 50000, 100000].map((cap) => (
+              <button
+                key={cap}
+                className="btn btn-sm"
+                onClick={() => {
+                  if (window.confirm(`Reset paper portfolio to ₹${cap.toLocaleString("en-IN")}?`)) {
+                    onResetPortfolio(cap);
+                  }
+                }}
+              >
+                <RotateCcw size={11} /> ₹{cap >= 100000 ? "1L" : `${cap / 1000}K`}{cap === 10000 ? " (Min)" : ""}
+              </button>
+            ))}
           </div>
         </div>
 
         <div className="metrics-grid">
           <div className="metric-box">
-            <div className="metric-label">Total Equity</div>
+            <div className="metric-label">Total Equity (Min ₹10K)</div>
             <div className="metric-val mono">₹{portfolio.total_equity.toLocaleString("en-IN")}</div>
           </div>
           <div className="metric-box">
             <div className="metric-label">Available Margin</div>
             <div className="metric-val mono">₹{portfolio.available_cash.toLocaleString("en-IN")}</div>
+          </div>
+          <div className="metric-box">
+            <div className="metric-label">5x MIS Buying Power</div>
+            <div className="metric-val mono cyan">₹{(portfolio.mis_buying_power || portfolio.available_cash * 5).toLocaleString("en-IN")}</div>
           </div>
           <div className="metric-box">
             <div className="metric-label">Used Margin</div>

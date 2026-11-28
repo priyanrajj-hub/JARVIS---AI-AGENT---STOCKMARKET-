@@ -36,6 +36,7 @@ from .market_data import (
 from .paper_trader import close_position, get_portfolio, place_order, reset_account
 from .predictor import run_ml_prediction
 from .quant_algos import compute_all_strategies
+from .screener_tools import compute_trading_tools, fetch_screener
 from .sectors import BENCHMARK_INDICES, CORE_SECTOR_IDS, GLOBAL_WATCHLIST, SECTORS, SYMBOL_LOOKUP
 from .sharks_intel import fetch_sharks_intel
 from .technicals import compute_technicals
@@ -68,7 +69,7 @@ class JarvisChatRequest(BaseModel):
 
 
 class ResetPortfolioRequest(BaseModel):
-    capital: float = 500000.0
+    capital: float = 10000.0
 
 
 class ConnectorSettingsRequest(BaseModel):
@@ -268,6 +269,9 @@ async def get_sectors(force: bool = False) -> Dict[str, Any]:
 async def get_scanner(
     filter_type: str = Query("all", alias="filter"),
     sector_id: Optional[str] = None,
+    min_chg: Optional[float] = None,
+    min_range: Optional[float] = None,
+    bias: Optional[str] = None,
     force: bool = False,
 ) -> Dict[str, Any]:
     quotes = await fetch_all_quotes(force=force)
@@ -276,6 +280,12 @@ async def get_scanner(
 
     if sector_id:
         rows = [r for r in rows if r["sector_id"] == sector_id]
+    if min_chg is not None:
+        rows = [r for r in rows if abs(r["pct_change"]) >= min_chg]
+    if min_range is not None:
+        rows = [r for r in rows if r["intraday_range_pct"] >= min_range]
+    if bias and bias.upper() in ("BULLISH", "BEARISH"):
+        rows = [r for r in rows if r["bias"] == bias.upper()]
 
     if filter_type == "heavyweights":
         core_hw_syms = set()
@@ -337,6 +347,15 @@ async def get_stock_analysis(symbol: str, interval: str = "5m", force: bool = Fa
     )
     blueprint = strategy_bundle["strategies"]["jarvis_youtube"]
 
+    tools = compute_trading_tools(
+        price=chart_data["price"],
+        day_high=chart_data["day_high"],
+        day_low=chart_data["day_low"],
+        pdh=(tech["snapshot"].get("cpr") or {}).get("pdh"),
+        pdl=(tech["snapshot"].get("cpr") or {}).get("pdl"),
+        capital=10000.0,
+    )
+
     return {
         "market": get_nse_market_status(),
         "symbol": chart_data["symbol"],
@@ -365,6 +384,7 @@ async def get_stock_analysis(symbol: str, interval: str = "5m", force: bool = Fa
         "prediction": ml_pred,
         "blueprint": blueprint,
         "strategy_options": strategy_bundle,
+        "tools": tools,
     }
 
 
@@ -435,6 +455,22 @@ async def paper_close(position_id: int) -> Dict[str, Any]:
 @app.post("/api/paper/reset")
 async def paper_reset(req: ResetPortfolioRequest) -> Dict[str, Any]:
     return reset_account(req.capital)
+
+
+@app.get("/api/screener/{symbol}")
+async def get_screener_data(symbol: str, capital: float = 10000.0) -> Dict[str, Any]:
+    screener = await fetch_screener(symbol)
+    quotes = await fetch_all_quotes(force=False)
+    q = quotes.get(symbol)
+    tools = None
+    if q:
+        tools = compute_trading_tools(
+            price=q["price"],
+            day_high=q["day_high"],
+            day_low=q["day_low"],
+            capital=capital,
+        )
+    return {"screener": screener, "tools": tools}
 
 
 @app.get("/api/sharks")
