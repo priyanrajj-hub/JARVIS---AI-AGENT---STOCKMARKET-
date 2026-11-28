@@ -7,12 +7,14 @@ scanner, walk-forward ML forecasts, paper trading desk, and WebSocket stream.
 from __future__ import annotations
 
 import asyncio
+import csv
+import io
 import os
 from typing import Any, Dict, List, Optional
 
 from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -69,9 +71,27 @@ class ResetPortfolioRequest(BaseModel):
 
 class ConnectorSettingsRequest(BaseModel):
     gemini_api_key: Optional[str] = None
+    openai_api_key: Optional[str] = None
+    openai_base_url: Optional[str] = None
     alert_webhook_url: Optional[str] = None
+    telegram_bot_token: Optional[str] = None
+    telegram_chat_id: Optional[str] = None
     tradingview_secret: Optional[str] = None
+    kite_api_key: Optional[str] = None
+    dhan_client_id: Optional[str] = None
+    alpaca_key_id: Optional[str] = None
+    alpaca_secret_key: Optional[str] = None
     broker_mode: Optional[str] = None
+
+
+class BroadcastSignalRequest(BaseModel):
+    symbol: str
+    action: str
+    entry: float
+    stop_loss: float
+    target_1: float
+    target_2: float
+    conviction: float
 
 
 class TradingViewWebhookRequest(BaseModel):
@@ -483,14 +503,16 @@ async def connectors_overview() -> Dict[str, Any]:
 
 @app.post("/api/connectors/settings")
 async def update_connector_settings(req: ConnectorSettingsRequest) -> Dict[str, Any]:
-    if req.gemini_api_key is not None:
-        set_setting("gemini_api_key", req.gemini_api_key.strip())
-    if req.alert_webhook_url is not None:
-        set_setting("alert_webhook_url", req.alert_webhook_url.strip())
-    if req.tradingview_secret is not None:
-        set_setting("tradingview_secret", req.tradingview_secret.strip())
-    if req.broker_mode is not None:
-        set_setting("broker_mode", req.broker_mode.strip())
+    fields = [
+        "gemini_api_key", "openai_api_key", "openai_base_url",
+        "alert_webhook_url", "telegram_bot_token", "telegram_chat_id",
+        "tradingview_secret", "kite_api_key", "dhan_client_id",
+        "alpaca_key_id", "alpaca_secret_key", "broker_mode",
+    ]
+    for f in fields:
+        val = getattr(req, f)
+        if val is not None:
+            set_setting(f, val.strip())
     return get_connectors_overview()
 
 
@@ -499,11 +521,47 @@ async def test_alert_webhook() -> Dict[str, Any]:
     try:
         res = dispatch_alert_webhook(
             "J.A.R.V.I.S. Live Alert Connected",
-            "Live trading & AI predictor webhook dispatch verified.",
+            "Live trading & AI predictor webhook/Telegram dispatch verified.",
         )
         return res
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/connectors/broadcast-signal")
+async def broadcast_signal(req: BroadcastSignalRequest) -> Dict[str, Any]:
+    try:
+        msg = (
+            f"Signal: {req.action} (Conviction {req.conviction}%)\n"
+            f"Entry: {req.entry} | Stop Loss: {req.stop_loss}\n"
+            f"Target 1: {req.target_1} | Target 2: {req.target_2}"
+        )
+        return dispatch_alert_webhook(f"J.A.R.V.I.S. Setup — {req.symbol}", msg)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/paper/export.csv")
+async def export_paper_csv() -> Response:
+    quotes = await fetch_all_quotes(force=False)
+    live_prices = {sym: q["price"] for sym, q in quotes.items()}
+    port = get_portfolio(live_prices)
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(["ID", "Symbol", "Side", "Product", "Qty", "Entry", "Exit/LTP", "SL", "Target", "Status", "PnL", "Opened At", "Closed At", "Notes"])
+    for p in port["open_positions"] + port["closed_trades"]:
+        writer.writerow([
+            p["id"], p["symbol"], p["side"], p["product"], p["qty"],
+            p["entry_price"], p.get("exit_price") or p.get("ltp"),
+            p.get("stop_loss"), p.get("target_price"), p["status"],
+            p.get("unrealized_pnl") if p["status"] == "OPEN" else p.get("realized_pnl"),
+            p["opened_at"], p.get("closed_at") or "", p.get("notes") or "",
+        ])
+    return Response(
+        content=buf.getvalue(),
+        media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=jarvis_trade_journal.csv"},
+    )
 
 
 @app.post("/api/webhook/tradingview")

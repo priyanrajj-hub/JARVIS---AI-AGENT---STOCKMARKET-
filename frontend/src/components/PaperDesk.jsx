@@ -1,5 +1,5 @@
 import React from "react";
-import { Briefcase, RotateCcw, XCircle } from "lucide-react";
+import { Briefcase, Download, RotateCcw, XCircle } from "lucide-react";
 
 export default function PaperDesk({ portfolio, onClosePosition, onResetPortfolio, onSelectStock }) {
   if (!portfolio) return null;
@@ -13,16 +13,21 @@ export default function PaperDesk({ portfolio, onClosePosition, onResetPortfolio
             <Briefcase size={15} className="cyan" />
             Live Paper Trading Account & MTM Performance
           </div>
-          <button
-            className="btn btn-sm"
-            onClick={() => {
-              if (window.confirm("Reset paper portfolio back to ₹5,00,000?")) {
-                onResetPortfolio(500000);
-              }
-            }}
-          >
-            <RotateCcw size={12} /> Reset ₹5L Account
-          </button>
+          <div style={{ display: "flex", gap: 6 }}>
+            <a className="btn btn-sm" href="/api/paper/export.csv" download="jarvis_trade_journal.csv" style={{ textDecoration: "none" }}>
+              <Download size={12} /> Export CSV
+            </a>
+            <button
+              className="btn btn-sm"
+              onClick={() => {
+                if (window.confirm("Reset paper portfolio back to ₹5,00,000?")) {
+                  onResetPortfolio(500000);
+                }
+              }}
+            >
+              <RotateCcw size={12} /> Reset ₹5L Account
+            </button>
+          </div>
         </div>
 
         <div className="metrics-grid">

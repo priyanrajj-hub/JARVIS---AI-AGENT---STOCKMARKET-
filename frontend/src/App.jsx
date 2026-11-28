@@ -694,13 +694,41 @@ export default function App() {
                         <strong>Trailing Rule:</strong> {bp.trailing_rule}
                       </div>
 
-                      <button
-                        className={`btn ${bp.direction === "LONG" ? "btn-buy" : "btn-sell"}`}
-                        style={{ padding: "9px 12px" }}
-                        onClick={quickExecuteBlueprint}
-                      >
-                        <Zap size={14} /> Execute Paper {bp.direction} (1% Risk Auto-Qty)
-                      </button>
+                      <div style={{ display: "grid", gridTemplateColumns: "1.4fr 1fr", gap: 6 }}>
+                        <button
+                          className={`btn ${bp.direction === "LONG" ? "btn-buy" : "btn-sell"}`}
+                          style={{ padding: "9px 10px" }}
+                          onClick={quickExecuteBlueprint}
+                        >
+                          <Zap size={14} /> Execute {bp.direction} (1% Risk)
+                        </button>
+                        <button
+                          className="btn"
+                          style={{ padding: "9px 10px" }}
+                          onClick={async () => {
+                            try {
+                              await apiJson("/api/connectors/broadcast-signal", {
+                                method: "POST",
+                                headers: { "Content-Type": "application/json" },
+                                body: JSON.stringify({
+                                  symbol: stockData.symbol,
+                                  action: bp.action,
+                                  entry: bp.entry,
+                                  stop_loss: bp.stop_loss,
+                                  target_1: bp.target_1,
+                                  target_2: bp.target_2,
+                                  conviction: bp.conviction,
+                                }),
+                              });
+                              alert("Signal broadcasted to configured Telegram / Webhook channels!");
+                            } catch (err) {
+                              alert(err.message);
+                            }
+                          }}
+                        >
+                          Broadcast Alert
+                        </button>
+                      </div>
 
                       {/* 6-Factor Top-Down Breakdown */}
                       <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
@@ -763,6 +791,7 @@ export default function App() {
           {activeTab === "connectors" && (
             <ConnectorsHub
               connectorsData={connectorsData}
+              onSelectStock={handleSelectSymbol}
               onRefresh={async () => setConnectorsData(await apiJson("/api/connectors"))}
               onSaveSettings={async (payload) => {
                 const updated = await apiJson("/api/connectors/settings", {
