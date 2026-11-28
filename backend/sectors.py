@@ -31,19 +31,33 @@ BENCHMARK_INDICES = [
     {"symbol": "^INDIAVIX", "name": "INDIA VIX", "short": "INDIA VIX"},
 ]
 
+US_BENCHMARK_INDICES = [
+    {"symbol": "^GSPC", "name": "S&P 500", "short": "S&P 500"},
+    {"symbol": "^IXIC", "name": "NASDAQ Composite", "short": "NASDAQ"},
+    {"symbol": "^DJI", "name": "Dow Jones", "short": "DOW 30"},
+]
+
 GLOBAL_WATCHLIST = [
     {"symbol": "USDINR=X", "name": "USD / INR Forex", "sector": "Forex"},
     {"symbol": "CL=F", "name": "WTI Crude Oil", "sector": "Commodities"},
     {"symbol": "BZ=F", "name": "Brent Crude Oil", "sector": "Commodities"},
     {"symbol": "GC=F", "name": "Gold Futures ($/oz)", "sector": "Commodities"},
     {"symbol": "GOLDBEES.NS", "name": "Nippon Gold ETF (NSE)", "sector": "Commodities"},
+    {"symbol": "SI=F", "name": "Silver Futures ($/oz)", "sector": "Commodities"},
+    {"symbol": "SILVERBEES.NS", "name": "Nippon Silver ETF (NSE)", "sector": "Commodities"},
     {"symbol": "^GSPC", "name": "S&P 500", "sector": "US Index"},
     {"symbol": "^IXIC", "name": "NASDAQ Composite", "sector": "US Index"},
+    {"symbol": "^DJI", "name": "Dow Jones Industrial", "sector": "US Index"},
     {"symbol": "^N225", "name": "Nikkei 225", "sector": "Asia Index"},
     {"symbol": "^TNX", "name": "US 10Y Bond Yield", "sector": "Rates"},
-    {"symbol": "NVDA", "name": "NVIDIA Corp", "sector": "Global Tech"},
-    {"symbol": "AAPL", "name": "Apple Inc", "sector": "Global Tech"},
-    {"symbol": "TSLA", "name": "Tesla Inc", "sector": "Global Auto"},
+    {"symbol": "NVDA", "name": "NVIDIA Corp", "sector": "US Mega-Cap"},
+    {"symbol": "AAPL", "name": "Apple Inc", "sector": "US Mega-Cap"},
+    {"symbol": "MSFT", "name": "Microsoft Corp", "sector": "US Mega-Cap"},
+    {"symbol": "GOOGL", "name": "Alphabet Inc", "sector": "US Mega-Cap"},
+    {"symbol": "AMZN", "name": "Amazon.com Inc", "sector": "US Mega-Cap"},
+    {"symbol": "META", "name": "Meta Platforms", "sector": "US Mega-Cap"},
+    {"symbol": "TSLA", "name": "Tesla Inc", "sector": "US Mega-Cap"},
+    {"symbol": "AMD", "name": "AMD Inc", "sector": "US Mega-Cap"},
     {"symbol": "BTC-USD", "name": "Bitcoin USD", "sector": "Crypto"},
 ]
 

@@ -126,6 +126,30 @@ async def answer_jarvis_query(
                     lines.append(f"- `[{n['category']} · {n['sentiment']}]` {n['title']}")
             reply_text = "\n".join(lines)
 
+        elif any(k in q for k in ("gold", "silver", "metal", "gram", "us market", "nasdaq", "s&p", "dow", "fear", "greed")):
+            gold = market_overview.get("gold_live") or {}
+            silver = market_overview.get("silver_live") or {}
+            us_idx = market_overview.get("us_indices") or []
+            fg = market_overview.get("fear_greed") or {}
+            lines = ["**Live Precious Metals (Per Gram) & US Markets** `[LIVE-MARKET]`"]
+            if gold:
+                lines.append(
+                    f"- **Gold (`GC=F`):** `₹{gold.get('inr_24k_1g')}/g` (24K) · `₹{gold.get('inr_22k_1g')}/g` (22K) | Global `${gold.get('usd_per_oz')}/oz` ({gold.get('pct_change', 0):+.2f}%) | GOLDBEES `₹{gold.get('goldbees_price')}`"
+                )
+            if silver:
+                lines.append(
+                    f"- **Silver (`SI=F`):** `₹{silver.get('inr_1g')}/g` (`₹{silver.get('inr_1kg', 0):,.0f}/kg`) | Global `${silver.get('usd_per_oz')}/oz` ({silver.get('pct_change', 0):+.2f}%) | SILVERBEES `₹{silver.get('silverbees_price')}`"
+                )
+            if us_idx:
+                lines.append("")
+                lines.append("**US Benchmark Markets:**")
+                for u in us_idx:
+                    lines.append(f"- **{u['short']} (`{u['symbol']}`):** `{u['price']:,.2f}` ({u['pct_change']:+.2f}%)")
+            if fg:
+                lines.append(f"- **Global Fear & Greed Index:** `{fg.get('value')}` (**{fg.get('classification')}**)")
+            suggested_sym = "GC=F" if "gold" in q else ("SI=F" if "silver" in q else "^GSPC")
+            reply_text = "\n".join(lines)
+
         elif any(k in q for k in ("heavyweight", "sideways", "conflict", "regime", "nifty move", "expiry")):
             lines = [
                 f"**Nifty 50 Regime (`{vlogic.get('market_regime', 'SELECTIVE')}`)** `[LIVE-HEAVYWEIGHTS]` — Nifty `{nifty_price:,.2f}` ({nifty_pct:+.2f}%, {vlogic.get('nifty_sentiment', {}).get('label', '')})",

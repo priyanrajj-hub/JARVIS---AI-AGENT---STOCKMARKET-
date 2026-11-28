@@ -1,8 +1,20 @@
 import React from "react";
-import { RefreshCw, Radio } from "lucide-react";
+import { RefreshCw, Radio, Globe } from "lucide-react";
 import Sparkline from "./Sparkline";
 
-export default function LiveHomePulse({ benchmarks = [], goldLive, activeSymbol, onSelectSymbol, onRefresh }) {
+const US_MEGA_CAPS = ["NVDA", "AAPL", "MSFT", "GOOGL", "AMZN", "META", "TSLA", "AMD"];
+
+export default function LiveHomePulse({
+  benchmarks = [],
+  usIndices = [],
+  usMarket,
+  goldLive,
+  silverLive,
+  fearGreed,
+  activeSymbol,
+  onSelectSymbol,
+  onRefresh,
+}) {
   const nifty = benchmarks.find((b) => b.symbol === "^NSEI");
   const sensex = benchmarks.find((b) => b.symbol === "^BSESN");
   const banknifty = benchmarks.find((b) => b.symbol === "^NSEBANK");
@@ -14,126 +26,244 @@ export default function LiveHomePulse({ benchmarks = [], goldLive, activeSymbol,
   ].filter(Boolean);
 
   return (
-    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 10 }}>
-      {indexCards.map((idx) => {
-        const isPos = idx.pct_change >= 0;
-        const isActive = activeSymbol === idx.symbol;
-        return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      {/* Row 1: India Benchmarks + Gold Per Gram + Silver Per Gram */}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(205px, 1fr))", gap: 10 }}>
+        {indexCards.map((idx) => {
+          const isPos = idx.pct_change >= 0;
+          const isActive = activeSymbol === idx.symbol;
+          return (
+            <div
+              key={idx.symbol}
+              className="card"
+              onClick={() => onSelectSymbol(idx.symbol)}
+              style={{
+                padding: "10px 12px",
+                cursor: "pointer",
+                borderColor: isActive ? idx.accent : "var(--border)",
+                background: isActive ? "var(--bg-elevated)" : "var(--bg-panel)",
+                display: "flex",
+                flexDirection: "column",
+                gap: 5,
+              }}
+              title={`Click to open ${idx.short} live chart & AI prediction`}
+            >
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
+                    <span style={{ fontWeight: 800, fontSize: 13 }}>{idx.short}</span>
+                    <span className="badge badge-cyan" style={{ fontSize: 8.5, padding: "1px 5px" }}>
+                      <Radio size={8} /> LIVE
+                    </span>
+                  </div>
+                  <div style={{ fontSize: 10, color: "var(--text-muted)" }}>{idx.subtitle}</div>
+                </div>
+                <Sparkline data={idx.sparkline} positive={isPos} width={60} height={22} />
+              </div>
+
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 4 }}>
+                <span className="mono" style={{ fontSize: 17, fontWeight: 800 }}>
+                  {idx.price.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                </span>
+                <span className={`mono ${isPos ? "pos" : "neg"}`} style={{ fontSize: 11.5, fontWeight: 700 }}>
+                  {isPos ? "+" : ""}{idx.pct_change.toFixed(2)}%
+                </span>
+              </div>
+
+              <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, color: "var(--text-muted)" }}>
+                <span className="mono">Rng: {idx.day_low}–{idx.day_high}</span>
+                <span>{idx.last_trade_ist?.slice(11, 16) || "IST"}</span>
+              </div>
+            </div>
+          );
+        })}
+
+        {/* Gold Live Rate Per Gram */}
+        {goldLive && (
           <div
-            key={idx.symbol}
             className="card"
-            onClick={() => onSelectSymbol(idx.symbol)}
+            onClick={() => onSelectSymbol("GC=F")}
             style={{
               padding: "10px 12px",
               cursor: "pointer",
-              borderColor: isActive ? idx.accent : "var(--border)",
-              background: isActive ? "var(--bg-elevated)" : "var(--bg-panel)",
+              borderColor: activeSymbol === "GC=F" || activeSymbol === "GOLDBEES.NS" ? "#f59e0b" : "rgba(245, 158, 11, 0.35)",
+              background: "linear-gradient(135deg, rgba(245,158,11,0.09), var(--bg-panel))",
               display: "flex",
               flexDirection: "column",
-              gap: 6,
+              gap: 5,
             }}
-            title={`Click to open ${idx.short} live intraday chart & AI prediction`}
+            title="Click to open Live Gold Futures (GC=F) chart"
           >
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <div>
                 <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
-                  <span style={{ fontWeight: 800, fontSize: 13 }}>{idx.short}</span>
-                  <span className="badge badge-cyan" style={{ fontSize: 8.5, padding: "1px 5px" }}>
-                    <Radio size={8} /> LIVE
-                  </span>
+                  <span style={{ fontWeight: 800, fontSize: 13, color: "#fbbf24" }}>GOLD / GRAM</span>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onRefresh?.();
+                    }}
+                    style={{ background: "transparent", border: "none", color: "var(--text-muted)", cursor: "pointer", padding: 0, display: "inline-flex" }}
+                    title="Sync Live Gold, Silver, Nifty, Sensex & US"
+                  >
+                    <RefreshCw size={10} />
+                  </button>
                 </div>
-                <div style={{ fontSize: 10, color: "var(--text-muted)" }}>{idx.subtitle}</div>
+                <div style={{ fontSize: 10, color: "var(--text-muted)" }}>
+                  ${goldLive.usd_per_oz.toLocaleString("en-US")}/oz · FX ₹{goldLive.usdinr}
+                </div>
               </div>
-              <Sparkline data={idx.sparkline} positive={isPos} width={68} height={22} />
+              <Sparkline data={goldLive.sparkline} positive={goldLive.pct_change >= 0} width={60} height={22} />
             </div>
 
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
-              <span className="mono" style={{ fontSize: 18, fontWeight: 800 }}>
-                {idx.price.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+              <span className="mono" style={{ fontSize: 17, fontWeight: 800, color: "#fde68a" }}>
+                ₹{goldLive.inr_24k_1g.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                <span style={{ fontSize: 10, fontWeight: 600, color: "var(--text-secondary)" }}> /g 24K</span>
               </span>
-              <span className={`mono ${isPos ? "pos" : "neg"}`} style={{ fontSize: 12, fontWeight: 700 }}>
-                {idx.change >= 0 ? "+" : ""}{idx.change.toFixed(2)} ({isPos ? "+" : ""}{idx.pct_change.toFixed(2)}%)
+              <span className={`mono ${goldLive.pct_change >= 0 ? "pos" : "neg"}`} style={{ fontSize: 11.5, fontWeight: 700 }}>
+                {goldLive.pct_change >= 0 ? "+" : ""}{goldLive.pct_change.toFixed(2)}%
               </span>
             </div>
 
-            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, color: "var(--text-muted)" }}>
-              <span className="mono">Rng: {idx.day_low}–{idx.day_high}</span>
-              <span>{idx.last_trade_ist?.slice(11, 16) || "IST"}</span>
-            </div>
-          </div>
-        );
-      })}
-
-      {/* Live Gold Rate Card (24K/22K INR 10g + Global $/oz + GOLDBEES) */}
-      {goldLive && (
-        <div
-          className="card"
-          onClick={() => onSelectSymbol("GC=F")}
-          style={{
-            padding: "10px 12px",
-            cursor: "pointer",
-            borderColor: activeSymbol === "GC=F" || activeSymbol === "GOLDBEES.NS" ? "#f59e0b" : "rgba(245, 158, 11, 0.35)",
-            background: "linear-gradient(135deg, rgba(245,158,11,0.08), var(--bg-panel))",
-            display: "flex",
-            flexDirection: "column",
-            gap: 6,
-          }}
-          title="Click to open Live Gold Futures (GC=F) chart"
-        >
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <div>
-              <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
-                <span style={{ fontWeight: 800, fontSize: 13, color: "#fbbf24" }}>GOLD LIVE RATE</span>
-                <button
-                  type="button"
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, color: "var(--text-secondary)" }}>
+              <span className="mono">22K: ₹{goldLive.inr_22k_1g.toLocaleString("en-IN")}/g</span>
+              {goldLive.goldbees_price && (
+                <span
+                  className="mono"
+                  style={{ color: "var(--cyan)", textDecoration: "underline" }}
                   onClick={(e) => {
                     e.stopPropagation();
-                    onRefresh?.();
+                    onSelectSymbol("GOLDBEES.NS");
                   }}
-                  style={{
-                    background: "transparent",
-                    border: "none",
-                    color: "var(--text-muted)",
-                    cursor: "pointer",
-                    padding: 0,
-                    display: "inline-flex",
-                  }}
-                  title="Sync Live Gold, Nifty & Sensex"
                 >
-                  <RefreshCw size={11} />
-                </button>
-              </div>
-              <div style={{ fontSize: 10, color: "var(--text-muted)" }}>
-                Global ${goldLive.usd_per_oz.toLocaleString("en-US")}/oz · FX ₹{goldLive.usdinr}
-              </div>
+                  GOLDBEES ₹{goldLive.goldbees_price}
+                </span>
+              )}
             </div>
-            <Sparkline data={goldLive.sparkline} positive={goldLive.pct_change >= 0} width={68} height={22} />
           </div>
+        )}
 
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
-            <span className="mono" style={{ fontSize: 17, fontWeight: 800, color: "#fde68a" }}>
-              ₹{goldLive.inr_24k_10g.toLocaleString("en-IN", { maximumFractionDigits: 0 })}
-              <span style={{ fontSize: 10, fontWeight: 600, color: "var(--text-secondary)" }}> /10g 24K</span>
-            </span>
-            <span className={`mono ${goldLive.pct_change >= 0 ? "pos" : "neg"}`} style={{ fontSize: 12, fontWeight: 700 }}>
-              {goldLive.pct_change >= 0 ? "+" : ""}{goldLive.pct_change.toFixed(2)}%
-            </span>
+        {/* Silver Live Rate Per Gram */}
+        {silverLive && (
+          <div
+            className="card"
+            onClick={() => onSelectSymbol("SI=F")}
+            style={{
+              padding: "10px 12px",
+              cursor: "pointer",
+              borderColor: activeSymbol === "SI=F" || activeSymbol === "SILVERBEES.NS" ? "#cbd5e1" : "rgba(148, 163, 184, 0.32)",
+              background: "linear-gradient(135deg, rgba(148,163,184,0.09), var(--bg-panel))",
+              display: "flex",
+              flexDirection: "column",
+              gap: 5,
+            }}
+            title="Click to open Live Silver Futures (SI=F) chart"
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <div>
+                <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
+                  <span style={{ fontWeight: 800, fontSize: 13, color: "#e2e8f0" }}>SILVER / GRAM</span>
+                  <span className="badge badge-muted" style={{ fontSize: 8.5, padding: "1px 5px" }}>LIVE</span>
+                </div>
+                <div style={{ fontSize: 10, color: "var(--text-muted)" }}>
+                  ${silverLive.usd_per_oz.toLocaleString("en-US")}/oz · FX ₹{silverLive.usdinr}
+                </div>
+              </div>
+              <Sparkline data={silverLive.sparkline} positive={silverLive.pct_change >= 0} width={60} height={22} />
+            </div>
+
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
+              <span className="mono" style={{ fontSize: 17, fontWeight: 800, color: "#f8fafc" }}>
+                ₹{silverLive.inr_1g.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                <span style={{ fontSize: 10, fontWeight: 600, color: "var(--text-secondary)" }}> /g</span>
+              </span>
+              <span className={`mono ${silverLive.pct_change >= 0 ? "pos" : "neg"}`} style={{ fontSize: 11.5, fontWeight: 700 }}>
+                {silverLive.pct_change >= 0 ? "+" : ""}{silverLive.pct_change.toFixed(2)}%
+              </span>
+            </div>
+
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, color: "var(--text-secondary)" }}>
+              <span className="mono">1kg: ₹{silverLive.inr_1kg.toLocaleString("en-IN", { maximumFractionDigits: 0 })}</span>
+              {silverLive.silverbees_price && (
+                <span
+                  className="mono"
+                  style={{ color: "var(--cyan)", textDecoration: "underline" }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onSelectSymbol("SILVERBEES.NS");
+                  }}
+                >
+                  SILVERBEES ₹{silverLive.silverbees_price}
+                </span>
+              )}
+            </div>
           </div>
+        )}
+      </div>
 
-          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, color: "var(--text-secondary)" }}>
-            <span className="mono">22K: ₹{goldLive.inr_22k_10g.toLocaleString("en-IN", { maximumFractionDigits: 0 })}</span>
-            {goldLive.goldbees_price && (
-              <span
-                className="mono"
-                style={{ color: "var(--cyan)", textDecoration: "underline" }}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onSelectSymbol("GOLDBEES.NS");
-                }}
-              >
-                GOLDBEES ₹{goldLive.goldbees_price}
+      {/* Row 2: Live US Markets, Fear & Greed + Mega-Cap Quick Watchlist */}
+      {(usIndices.length > 0 || fearGreed) && (
+        <div
+          className="card"
+          style={{
+            padding: "8px 12px",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            flexWrap: "wrap",
+            gap: 8,
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <span style={{ fontSize: 11, fontWeight: 800, color: "var(--cyan)", display: "inline-flex", alignItems: "center", gap: 4 }}>
+              <Globe size={13} /> US MARKETS
+            </span>
+            {usMarket && (
+              <span className={`badge ${usMarket.is_open ? "badge-green" : "badge-muted"}`} style={{ fontSize: 9 }}>
+                {usMarket.label}
               </span>
             )}
+            {usIndices.map((u) => {
+              const isPos = u.pct_change >= 0;
+              return (
+                <button
+                  key={u.symbol}
+                  className={`chip ${activeSymbol === u.symbol ? "active" : ""}`}
+                  onClick={() => onSelectSymbol(u.symbol)}
+                  style={{ display: "inline-flex", alignItems: "center", gap: 5 }}
+                >
+                  <strong style={{ color: "var(--text-primary)" }}>{u.short}</strong>
+                  <span className="mono">{u.price.toLocaleString("en-US")}</span>
+                  <span className={`mono ${isPos ? "pos" : "neg"}`}>
+                    {isPos ? "+" : ""}{u.pct_change.toFixed(2)}%
+                  </span>
+                </button>
+              );
+            })}
+            {fearGreed && (
+              <span
+                className={`badge ${fearGreed.value >= 55 ? "badge-green" : fearGreed.value <= 30 ? "badge-red" : "badge-amber"}`}
+                style={{ fontSize: 10 }}
+              >
+                Fear & Greed: {fearGreed.value} ({fearGreed.classification})
+              </span>
+            )}
+          </div>
+
+          <div style={{ display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}>
+            <span style={{ fontSize: 10, color: "var(--text-muted)", marginRight: 2 }}>US Tech:</span>
+            {US_MEGA_CAPS.map((sym) => (
+              <button
+                key={sym}
+                className={`chip ${activeSymbol === sym ? "active" : ""}`}
+                onClick={() => onSelectSymbol(sym)}
+                style={{ fontSize: 10, padding: "2px 7px" }}
+              >
+                {sym}
+              </button>
+            ))}
           </div>
         </div>
       )}

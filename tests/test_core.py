@@ -157,3 +157,31 @@ def test_min_10k_capital_and_trading_tools():
     assert tools["mis_calculator"]["max_mis_qty"] == 50
     assert len(tools["fibonacci"]) == 7
     assert tools["capital_tiers"][0]["capital"] == 10000
+
+
+def test_gold_silver_per_gram_and_us_market_status():
+    from backend.main import _build_gold_live, _build_silver_live
+    from backend.market_data import get_us_market_status
+
+    quotes = {
+        "GC=F": {"price": 3110.34768, "change": 15.0, "pct_change": 0.48, "sparkline": [3100.0, 3110.35], "last_trade_ist": "15:00 IST"},
+        "SI=F": {"price": 31.1034768, "change": 0.5, "pct_change": 1.63, "sparkline": [30.6, 31.1], "last_trade_ist": "15:00 IST"},
+        "USDINR=X": {"price": 85.0},
+        "GOLDBEES.NS": {"price": 75.5, "pct_change": 0.4},
+        "SILVERBEES.NS": {"price": 147.49, "pct_change": 1.2},
+    }
+    gold = _build_gold_live(quotes)
+    assert gold is not None
+    assert gold["inr_24k_1g"] == 8500.0
+    assert gold["inr_22k_1g"] == round(8500.0 * (22.0 / 24.0), 2)
+    assert gold["inr_24k_10g"] == 85000.0
+
+    silver = _build_silver_live(quotes)
+    assert silver is not None
+    assert silver["inr_1g"] == 85.0
+    assert silver["inr_1kg"] == 85000.0
+    assert silver["silverbees_price"] == 147.49
+
+    us_status = get_us_market_status()
+    assert us_status["status"] in ("LIVE", "PRE_MARKET", "CLOSED")
+    assert "time_et" in us_status

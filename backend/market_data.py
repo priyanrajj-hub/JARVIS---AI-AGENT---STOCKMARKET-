@@ -72,6 +72,31 @@ def get_nse_market_status(now_ist: Optional[datetime] = None) -> Dict[str, Any]:
     }
 
 
+def get_us_market_status() -> Dict[str, Any]:
+    """Return US NYSE/NASDAQ session status in US Eastern Time."""
+    try:
+        from zoneinfo import ZoneInfo
+        now_et = datetime.now(ZoneInfo("America/New_York"))
+    except Exception:
+        now_et = datetime.now(timezone(timedelta(hours=-5)))
+    weekday = now_et.weekday()
+    hhmm = now_et.hour * 100 + now_et.minute
+    if weekday >= 5:
+        status, label, is_open = "CLOSED", "US WEEKEND • LAST CLOSE", False
+    elif 400 <= hhmm < 930:
+        status, label, is_open = "PRE_MARKET", "US PRE-MARKET (ET)", True
+    elif 930 <= hhmm <= 1600:
+        status, label, is_open = "LIVE", "NYSE / NASDAQ LIVE", True
+    else:
+        status, label, is_open = "CLOSED", "US AFTER-HOURS / CLOSED", False
+    return {
+        "status": status,
+        "label": label,
+        "is_open": is_open,
+        "time_et": now_et.strftime("%Y-%m-%d %H:%M ET"),
+    }
+
+
 def _cache_get(key: str, ttl: float) -> Optional[Any]:
     item = _CACHE.get(key)
     if item and (time.time() - item[0]) < ttl:

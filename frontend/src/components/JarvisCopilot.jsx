@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from "react";
-import { Bot, Send, Calculator, ShieldAlert } from "lucide-react";
+import { Bot, Send, Calculator, ShieldAlert, Mic, MicOff, Volume2, VolumeX, X } from "lucide-react";
 
 const QUICK_PROMPTS = [
+  "Gold & Silver /g",
+  "US Markets",
   "Screener Fundamentals",
   "Big 3 & Sharks Intel?",
   "Heavyweight Conflict?",
@@ -28,14 +30,18 @@ export default function JarvisCopilot({
   onSelectStock,
   onPlaceOrder,
   onAskJarvis,
+  mobileOpen = false,
+  onCloseMobile,
 }) {
   const [tab, setTab] = useState("copilot");
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
+  const [listening, setListening] = useState(false);
+  const [voiceReply, setVoiceReply] = useState(false);
   const [messages, setMessages] = useState([
     {
       role: "assistant",
-      text: "**J.A.R.V.I.S. Online.** Connected to live market feeds & 15-sector Nifty scanner. Ask me for top setups, sector rotation, or live AI forecasts.",
+      text: "**J.A.R.V.I.S. AI Assistant Online.** Connected to Nifty/Sensex, Gold & Silver `/g`, US Markets, Screener & Big 3 RAG feeds. Type or tap the mic to ask anything.",
     },
   ]);
 
@@ -73,6 +79,19 @@ export default function JarvisCopilot({
   const maxLoss = qty * perShareRisk;
   const estProfit = qty * Math.abs(tgtNum - ltp);
 
+  const speakText = (rawText) => {
+    if (!voiceReply || typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    try {
+      window.speechSynthesis.cancel();
+      const cleaned = rawText.replace(/[*`#_]/g, "").slice(0, 280);
+      const utt = new SpeechSynthesisUtterance(cleaned);
+      utt.rate = 1.05;
+      window.speechSynthesis.speak(utt);
+    } catch {
+      // ignore speech synthesis issues on unsupported devices
+    }
+  };
+
   const sendMessage = async (promptText) => {
     const q = (promptText ?? input).trim();
     if (!q || sending) return;
@@ -92,10 +111,46 @@ export default function JarvisCopilot({
           pipeline_trace: res.pipeline_trace,
         },
       ]);
+      speakText(res.reply);
     } catch (err) {
       setMessages((prev) => [...prev, { role: "assistant", text: `Error: ${err.message}` }]);
     } finally {
       setSending(false);
+    }
+  };
+
+  const toggleVoiceInput = () => {
+    if (typeof window === "undefined") return;
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRec) {
+      setMessages((prev) => [
+        ...prev,
+        { role: "assistant", text: "Voice recognition is not supported in this browser. Please type your query or use Chrome/Edge/Safari." },
+      ]);
+      return;
+    }
+    if (listening) {
+      setListening(false);
+      return;
+    }
+    try {
+      const rec = new SpeechRec();
+      rec.lang = "en-IN";
+      rec.interimResults = false;
+      rec.maxAlternatives = 1;
+      setListening(true);
+      rec.onresult = (event) => {
+        const transcript = event?.results?.[0]?.[0]?.transcript || "";
+        setListening(false);
+        if (transcript.trim()) {
+          sendMessage(transcript.trim());
+        }
+      };
+      rec.onerror = () => setListening(false);
+      rec.onend = () => setListening(false);
+      rec.start();
+    } catch {
+      setListening(false);
     }
   };
 
@@ -119,8 +174,8 @@ export default function JarvisCopilot({
   };
 
   return (
-    <aside className="right-sidebar">
-      <div style={{ display: "flex", borderBottom: "1px solid var(--border)" }}>
+    <aside className={`right-sidebar ${mobileOpen ? "mobile-open" : ""}`}>
+      <div style={{ display: "flex", alignItems: "center", borderBottom: "1px solid var(--border)" }}>
         <button
           onClick={() => setTab("copilot")}
           style={{
@@ -161,6 +216,30 @@ export default function JarvisCopilot({
         >
           <Calculator size={14} /> Risk & Trade
         </button>
+        <button
+          type="button"
+          onClick={() => setVoiceReply((v) => !v)}
+          title={voiceReply ? "Voice Readout ON" : "Voice Readout OFF"}
+          style={{
+            background: "transparent",
+            border: "none",
+            color: voiceReply ? "var(--cyan)" : "var(--text-muted)",
+            cursor: "pointer",
+            padding: "8px 8px",
+          }}
+        >
+          {voiceReply ? <Volume2 size={14} /> : <VolumeX size={14} />}
+        </button>
+        {onCloseMobile && (
+          <button
+            type="button"
+            className="mobile-close-ai"
+            onClick={onCloseMobile}
+            title="Close AI Drawer"
+          >
+            <X size={16} />
+          </button>
+        )}
       </div>
 
       {tab === "copilot" ? (
@@ -236,10 +315,18 @@ export default function JarvisCopilot({
           >
             <input
               className="input-field"
-              placeholder="Ask JARVIS (e.g. Analyze INFY)..."
+              placeholder="Ask JARVIS (Gold /g, US, INFY)..."
               value={input}
               onChange={(e) => setInput(e.target.value)}
             />
+            <button
+              type="button"
+              className={`btn ${listening ? "btn-danger" : ""}`}
+              onClick={toggleVoiceInput}
+              title="Voice Assistant Input"
+            >
+              {listening ? <MicOff size={13} /> : <Mic size={13} />}
+            </button>
             <button type="submit" className="btn btn-primary" disabled={sending}>
               <Send size={13} />
             </button>

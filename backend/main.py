@@ -20,6 +20,8 @@ from pydantic import BaseModel
 
 from .connectors import (
     dispatch_alert_webhook,
+    fetch_fear_greed_sync,
+    fetch_live_forex_sync,
     get_connectors_overview,
     get_setting,
     log_webhook_event,
@@ -31,13 +33,14 @@ from .market_data import (
     fetch_chart,
     fetch_live_news,
     get_nse_market_status,
+    get_us_market_status,
     search_symbols,
 )
 from .paper_trader import close_position, get_portfolio, place_order, reset_account
 from .predictor import run_ml_prediction
 from .quant_algos import compute_all_strategies
 from .screener_tools import compute_trading_tools, fetch_screener
-from .sectors import BENCHMARK_INDICES, CORE_SECTOR_IDS, GLOBAL_WATCHLIST, SECTORS, SYMBOL_LOOKUP
+from .sectors import BENCHMARK_INDICES, CORE_SECTOR_IDS, GLOBAL_WATCHLIST, SECTORS, SYMBOL_LOOKUP, US_BENCHMARK_INDICES
 from .sharks_intel import fetch_sharks_intel
 from .technicals import compute_technicals
 from .video_logic import analyze_video_market_logic
@@ -84,6 +87,13 @@ class ConnectorSettingsRequest(BaseModel):
     dhan_client_id: Optional[str] = None
     alpaca_key_id: Optional[str] = None
     alpaca_secret_key: Optional[str] = None
+    finnhub_api_key: Optional[str] = None
+    alpha_vantage_api_key: Optional[str] = None
+    news_api_key: Optional[str] = None
+    fred_api_key: Optional[str] = None
+    huggingface_api_token: Optional[str] = None
+    ollama_url: Optional[str] = None
+    ollama_model: Optional[str] = None
     broker_mode: Optional[str] = None
 
 
@@ -231,14 +241,18 @@ def _build_gold_live(quotes: Dict[str, Dict[str, Any]]) -> Optional[Dict[str, An
         return None
     usd_oz = float(gc["price"])
     usdinr = float(fx["price"]) if fx else 85.0
-    inr_24k_10g = round((usd_oz * usdinr / 31.1034768) * 10.0, 2)
-    inr_22k_10g = round(inr_24k_10g * (22.0 / 24.0), 2)
+    inr_24k_1g = round((usd_oz * usdinr / 31.1034768), 2)
+    inr_22k_1g = round(inr_24k_1g * (22.0 / 24.0), 2)
+    inr_24k_10g = round(inr_24k_1g * 10.0, 2)
+    inr_22k_10g = round(inr_22k_1g * 10.0, 2)
     return {
         "symbol": "GC=F",
         "usd_per_oz": usd_oz,
         "change": gc["change"],
         "pct_change": gc["pct_change"],
         "usdinr": round(usdinr, 2),
+        "inr_24k_1g": inr_24k_1g,
+        "inr_22k_1g": inr_22k_1g,
         "inr_24k_10g": inr_24k_10g,
         "inr_22k_10g": inr_22k_10g,
         "goldbees_price": bees["price"] if bees else None,
@@ -246,6 +260,40 @@ def _build_gold_live(quotes: Dict[str, Dict[str, Any]]) -> Optional[Dict[str, An
         "sparkline": gc.get("sparkline", []),
         "last_trade_ist": gc.get("last_trade_ist", ""),
     }
+
+
+def _build_silver_live(quotes: Dict[str, Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    si = quotes.get("SI=F")
+    fx = quotes.get("USDINR=X")
+    bees = quotes.get("SILVERBEES.NS")
+    if not si:
+        return None
+    usd_oz = float(si["price"])
+    usdinr = float(fx["price"]) if fx else 85.0
+    inr_1g = round((usd_oz * usdinr / 31.1034768), 2)
+    inr_1kg = round(inr_1g * 1000.0, 2)
+    return {
+        "symbol": "SI=F",
+        "usd_per_oz": usd_oz,
+        "change": si["change"],
+        "pct_change": si["pct_change"],
+        "usdinr": round(usdinr, 2),
+        "inr_1g": inr_1g,
+        "inr_1kg": inr_1kg,
+        "silverbees_price": bees["price"] if bees else None,
+        "silverbees_pct_change": bees["pct_change"] if bees else None,
+        "sparkline": si.get("sparkline", []),
+        "last_trade_ist": si.get("last_trade_ist", ""),
+    }
+
+
+def _build_us_indices(quotes: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:
+    out = []
+    for u in US_BENCHMARK_INDICES:
+        q = quotes.get(u["symbol"])
+        if q:
+            out.append({**q, "short": u["short"], "display_name": u["name"]})
+    return out
 
 
 @app.get("/api/market/overview")
@@ -271,8 +319,13 @@ async def market_overview(force: bool = False) -> Dict[str, Any]:
 
     return {
         "market": get_nse_market_status(),
+        "us_market": get_us_market_status(),
         "benchmarks": benchmarks,
+        "us_indices": _build_us_indices(quotes),
         "gold_live": _build_gold_live(quotes),
+        "silver_live": _build_silver_live(quotes),
+        "fear_greed": fetch_fear_greed_sync(),
+        "forex_live": fetch_live_forex_sync(),
         "global": global_list,
         "video_logic": video_logic,
         "breadth": {
@@ -600,7 +653,9 @@ async def update_connector_settings(req: ConnectorSettingsRequest) -> Dict[str, 
         "gemini_api_key", "openai_api_key", "openai_base_url",
         "alert_webhook_url", "telegram_bot_token", "telegram_chat_id",
         "tradingview_secret", "kite_api_key", "dhan_client_id",
-        "alpaca_key_id", "alpaca_secret_key", "broker_mode",
+        "alpaca_key_id", "alpaca_secret_key", "finnhub_api_key",
+        "alpha_vantage_api_key", "news_api_key", "fred_api_key",
+        "huggingface_api_token", "ollama_url", "ollama_model", "broker_mode",
     ]
     for f in fields:
         val = getattr(req, f)
@@ -732,7 +787,9 @@ async def websocket_live(websocket: WebSocket, symbol: str, interval: str = "5m"
                         "close": round(float(last_row["close"]), 2),
                     },
                     "benchmarks": benchmarks,
+                    "us_indices": _build_us_indices(quotes),
                     "gold_live": _build_gold_live(quotes),
+                    "silver_live": _build_silver_live(quotes),
                     "portfolio": portfolio,
                 })
             except Exception as exc:

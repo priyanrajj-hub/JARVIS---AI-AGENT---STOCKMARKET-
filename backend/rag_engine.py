@@ -182,19 +182,27 @@ def _build_live_chunks(
     breadth = market_overview.get("breadth", {})
     mkt = market_overview.get("market", {})
     gold = market_overview.get("gold_live") or {}
+    silver = market_overview.get("silver_live") or {}
+    us_idx = market_overview.get("us_indices") or []
+    fg = market_overview.get("fear_greed") or {}
     gold_txt = (
-        f" Live Gold Rate: ${gold.get('usd_per_oz')}/oz ({gold.get('pct_change', 0):+.2f}%), "
-        f"24K India Spot ₹{gold.get('inr_24k_10g', 0):,.2f}/10g, 22K ₹{gold.get('inr_22k_10g', 0):,.2f}/10g, "
-        f"GOLDBEES ₹{gold.get('goldbees_price')}."
-        if gold
-        else ""
+        f" Live Gold Rate: ₹{gold.get('inr_24k_1g')}/g 24K, ₹{gold.get('inr_22k_1g')}/g 22K "
+        f"(${gold.get('usd_per_oz')}/oz, {gold.get('pct_change', 0):+.2f}%, GOLDBEES ₹{gold.get('goldbees_price')})."
+        if gold else ""
     )
+    silver_txt = (
+        f" Live Silver Rate: ₹{silver.get('inr_1g')}/g (₹{silver.get('inr_1kg', 0):,.0f}/kg, "
+        f"${silver.get('usd_per_oz')}/oz, {silver.get('pct_change', 0):+.2f}%, SILVERBEES ₹{silver.get('silverbees_price')})."
+        if silver else ""
+    )
+    us_txt = (" US Markets: " + "; ".join(f"{u['short']}: {u['price']} ({u['pct_change']:+.2f}%)" for u in us_idx) + ".") if us_idx else ""
+    fg_txt = f" Fear & Greed Index: {fg.get('value')} ({fg.get('classification')})." if fg else ""
     chunks.append({
         "id": "LIVE-MARKET",
         "title": f"Live Market Snapshot ({mkt.get('server_time_ist', 'IST')})",
         "category": "Live Feed",
         "content": (
-            f"Market Status: {mkt.get('label', 'UNKNOWN')}. Benchmarks: {bm_txt}.{gold_txt} "
+            f"Market Status: {mkt.get('label', 'UNKNOWN')}. Benchmarks: {bm_txt}.{gold_txt}{silver_txt}{us_txt}{fg_txt} "
             f"NSE Breadth: {breadth.get('advances', 0)} advances vs {breadth.get('declines', 0)} declines "
             f"(A/D ratio {breadth.get('ad_ratio', 0)})."
         ),
@@ -421,6 +429,7 @@ def extract_verified_symbol(message: str, active_symbol: str) -> Tuple[Optional[
         "SCAN", "TOP", "BUY", "SELL", "PREDICT", "FOR", "THE", "AND", "WITH", "WHAT", "HOW",
         "MARKET", "NIFTY", "TODAY", "SETUP", "SETUPS", "EXPLAIN", "TRADE", "RISK", "STOP", "LOSS",
         "TARGET", "ENTRY", "PRICE", "LIVE", "RAG", "NEWS", "GIVE", "ME", "SHOW", "CHECK", "ARE",
+        "GOLD", "SILVER", "GRAM", "PER", "US", "MARKETS", "NASDAQ", "DOW", "S&P", "FEAR", "GREED",
         "BLACKROCK", "JANE", "STREET", "JPMORGAN", "MORGAN", "CITADEL", "ALADDIN", "BUFFETT",
         "WARREN", "DALIO", "BURRY", "CATHIE", "WOOD", "SHARK", "SHARKS", "QUANT", "QUANTS",
         "ALGO", "ALGOS", "FII", "DII", "KEDIA", "DAMANI", "JHUNJHUNWALA", "ACKMAN", "BIG",

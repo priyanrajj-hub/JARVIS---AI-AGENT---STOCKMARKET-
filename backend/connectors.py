@@ -26,6 +26,50 @@ ROOT_DIR = os.path.dirname(os.path.dirname(__file__))
 DB_PATH = os.path.join(ROOT_DIR, "data", "jarvis_trading.db")
 
 _CRYPTO_CACHE: Tuple[float, List[Dict[str, Any]]] | None = None
+_FG_CACHE: Tuple[float, Dict[str, Any]] | None = None
+_FX_CACHE: Tuple[float, Dict[str, Any]] | None = None
+
+
+def fetch_fear_greed_sync() -> Dict[str, Any]:
+    """Fetch live Global Market Fear & Greed Index from Alternative.me (no key required)."""
+    global _FG_CACHE
+    if _FG_CACHE and (time.time() - _FG_CACHE[0]) < 300.0:
+        return _FG_CACHE[1]
+    try:
+        r = cffi_requests.get("https://api.alternative.me/fng/?limit=1", impersonate="chrome", timeout=6)
+        if r.status_code == 200:
+            row = r.json().get("data", [{}])[0]
+            out = {
+                "value": int(row.get("value", 50)),
+                "classification": row.get("value_classification", "Neutral"),
+            }
+            _FG_CACHE = (time.time(), out)
+            return out
+    except Exception:
+        pass
+    return _FG_CACHE[1] if _FG_CACHE else {"value": 50, "classification": "Neutral"}
+
+
+def fetch_live_forex_sync() -> Dict[str, Any]:
+    """Fetch live USD exchange rates (INR, EUR, GBP, JPY) from Open ER API (no key required)."""
+    global _FX_CACHE
+    if _FX_CACHE and (time.time() - _FX_CACHE[0]) < 300.0:
+        return _FX_CACHE[1]
+    try:
+        r = cffi_requests.get("https://open.er-api.com/v6/latest/USD", impersonate="chrome", timeout=6)
+        if r.status_code == 200:
+            rates = r.json().get("rates", {})
+            out = {
+                "INR": round(float(rates.get("INR", 0)), 3),
+                "EUR": round(float(rates.get("EUR", 0)), 4),
+                "GBP": round(float(rates.get("GBP", 0)), 4),
+                "JPY": round(float(rates.get("JPY", 0)), 2),
+            }
+            _FX_CACHE = (time.time(), out)
+            return out
+    except Exception:
+        pass
+    return _FX_CACHE[1] if _FX_CACHE else {}
 
 
 def _get_conn() -> sqlite3.Connection:
@@ -183,23 +227,41 @@ def get_connectors_overview() -> Dict[str, Any]:
     tg_token = get_setting("telegram_bot_token")
     tg_chat = get_setting("telegram_chat_id")
     tv_secret = get_setting("tradingview_secret", "jarvis-live-secret")
-    kite_key = get_setting("kite_api_key")
+    kite_key = get_setting("kite_api_key") or os.environ.get("ZERODHA_API_KEY", "")
     dhan_id = get_setting("dhan_client_id")
-    alpaca_key = get_setting("alpaca_key_id")
+    alpaca_key = get_setting("alpaca_key_id") or os.environ.get("ALPACA_API_KEY", "")
+    finnhub_key = get_setting("finnhub_api_key") or os.environ.get("FINNHUB_API_KEY", "")
+    av_key = get_setting("alpha_vantage_api_key") or os.environ.get("ALPHA_VANTAGE_API_KEY", "")
+    newsapi_key = get_setting("news_api_key") or os.environ.get("NEWS_API_KEY", "")
+    fred_key = get_setting("fred_api_key") or os.environ.get("FRED_API_KEY", "")
+    hf_token = get_setting("huggingface_api_token") or os.environ.get("HUGGINGFACE_API_TOKEN", "")
+    ollama_url = get_setting("ollama_url") or os.environ.get("OLLAMA_URL", "http://localhost:11434")
+    ollama_model = get_setting("ollama_model") or os.environ.get("OLLAMA_MODEL", "qwen2.5:3b")
     broker_mode = get_setting("broker_mode", "PAPER_LIVE")
 
     crypto_live = fetch_live_crypto_sync()
+    fg_live = fetch_fear_greed_sync()
+    fx_live = fetch_live_forex_sync()
 
     return {
         "github_coderabbit": _get_git_status(),
         "crypto_live": crypto_live,
+        "fear_greed": fg_live,
+        "forex_live": fx_live,
         "connectors": [
             {
                 "id": "yahoo_live_feed",
-                "name": "Live NSE & Global Market Feed",
+                "name": "Live NSE, US Markets & Metals Feed",
                 "category": "Market Data",
                 "status": "CONNECTED",
-                "detail": "Real-time 1m/5m/15m OHLCV, WebSocket tick streaming & RSS news",
+                "detail": "Real-time NSE, US (S&P/NASDAQ/DOW), Gold/Silver & WebSocket stream",
+            },
+            {
+                "id": "screener_in",
+                "name": "Screener.in Live Fundamentals",
+                "category": "Market Data",
+                "status": "CONNECTED",
+                "detail": "Live P/E, ROE, ROCE, Market Cap & Promoter/FII/DII shareholding",
             },
             {
                 "id": "coingecko_crypto",
@@ -207,6 +269,20 @@ def get_connectors_overview() -> Dict[str, Any]:
                 "category": "Market Data",
                 "status": "CONNECTED" if crypto_live else "STANDBY",
                 "detail": f"Live BTC/ETH/SOL USD & INR streaming ({len(crypto_live)} assets live)",
+            },
+            {
+                "id": "fear_greed_online",
+                "name": "Alternative.me Fear & Greed API",
+                "category": "Online Sentiment",
+                "status": "CONNECTED",
+                "detail": f"Live Index: {fg_live.get('value')} ({fg_live.get('classification')})",
+            },
+            {
+                "id": "open_er_forex",
+                "name": "Open Exchange Rates Forex API",
+                "category": "Online Forex",
+                "status": "CONNECTED" if fx_live else "STANDBY",
+                "detail": f"Live USD/INR {fx_live.get('INR', '—')} · EUR {fx_live.get('EUR', '—')} · JPY {fx_live.get('JPY', '—')}",
             },
             {
                 "id": "rag_verifier",
@@ -235,6 +311,34 @@ def get_connectors_overview() -> Dict[str, Any]:
                 "category": "AI & Verification",
                 "status": "CONNECTED" if openai_key else "OPTIONAL",
                 "detail": f"OpenAI-compatible endpoint ({openai_base})" if openai_key else "Optional fallback LLM endpoint strictly verified by RAG guardrail",
+            },
+            {
+                "id": "ollama_local",
+                "name": "Local Ollama LLM (MarketMind)",
+                "category": "AI & Verification",
+                "status": "READY",
+                "detail": f"Configured endpoint {ollama_url} (model: {ollama_model})",
+            },
+            {
+                "id": "finnhub_api",
+                "name": "Finnhub US Real-Time API",
+                "category": "Market Data (MarketMind)",
+                "status": "CONNECTED" if finnhub_key else "OPTIONAL",
+                "detail": "Finnhub key active for US quotes & earnings" if finnhub_key else "Add FINNHUB_API_KEY from MarketMind stack if desired",
+            },
+            {
+                "id": "alpha_vantage_api",
+                "name": "Alpha Vantage Global & Forex",
+                "category": "Market Data (MarketMind)",
+                "status": "CONNECTED" if av_key else "OPTIONAL",
+                "detail": "Alpha Vantage key active" if av_key else "Add ALPHA_VANTAGE_API_KEY from MarketMind stack",
+            },
+            {
+                "id": "newsapi_fred",
+                "name": "NewsAPI + FRED US Macro + FinBERT",
+                "category": "Macro & NLP (MarketMind)",
+                "status": "CONNECTED" if (newsapi_key or fred_key or hf_token) else "OPTIONAL",
+                "detail": "Macro/NLP keys active" if (newsapi_key or fred_key or hf_token) else "Optional NewsAPI / FRED / HuggingFace FinBERT integration",
             },
             {
                 "id": "telegram_bot",
@@ -283,6 +387,13 @@ def get_connectors_overview() -> Dict[str, Any]:
             "has_gemini_key": bool(gemini_key),
             "has_openai_key": bool(openai_key),
             "openai_base_url": openai_base,
+            "ollama_url": ollama_url,
+            "ollama_model": ollama_model,
+            "has_finnhub_key": bool(finnhub_key),
+            "has_alpha_vantage_key": bool(av_key),
+            "has_news_api_key": bool(newsapi_key),
+            "has_fred_key": bool(fred_key),
+            "has_hf_token": bool(hf_token),
             "alert_webhook_url": alert_webhook,
             "telegram_chat_id": tg_chat,
             "has_telegram_token": bool(tg_token),
@@ -369,6 +480,22 @@ def gemini_grounded_synthesis(query: str, retrieved_chunks: List[Dict[str, Any]]
             if resp.status_code == 200:
                 data = resp.json()
                 return data["choices"][0]["message"]["content"].strip()
+        except Exception:
+            pass
+
+    ollama_url = (get_setting("ollama_url") or os.environ.get("OLLAMA_URL", "")).rstrip("/")
+    ollama_model = get_setting("ollama_model") or os.environ.get("OLLAMA_MODEL", "qwen2.5:3b")
+    if ollama_url:
+        try:
+            resp = cffi_requests.post(
+                f"{ollama_url}/api/generate",
+                json={"model": ollama_model, "prompt": prompt, "stream": False, "options": {"temperature": 0.1}},
+                timeout=8,
+            )
+            if resp.status_code == 200:
+                txt = resp.json().get("response", "").strip()
+                if txt:
+                    return txt
         except Exception:
             pass
 

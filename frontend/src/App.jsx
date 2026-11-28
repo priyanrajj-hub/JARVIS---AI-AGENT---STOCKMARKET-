@@ -61,6 +61,7 @@ export default function App() {
   const [loadingScanner, setLoadingScanner] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
   const [istClock, setIstClock] = useState("");
+  const [mobileAiOpen, setMobileAiOpen] = useState(false);
 
   // Search state
   const [searchQ, setSearchQ] = useState("");
@@ -196,8 +197,11 @@ export default function App() {
                 ? {
                     ...prev,
                     market: msg.market,
+                    us_market: msg.us_market || prev.us_market,
                     benchmarks: msg.benchmarks,
+                    us_indices: msg.us_indices || prev.us_indices,
                     gold_live: msg.gold_live || prev.gold_live,
+                    silver_live: msg.silver_live || prev.silver_live,
                   }
                 : prev
             );
@@ -466,10 +470,14 @@ export default function App() {
 
           {activeTab === "terminal" && (
             <>
-              {/* Live Home Page Tracker: NIFTY 50, SENSEX, BANKNIFTY & LIVE GOLD RATE */}
+              {/* Live Home Page Tracker: NIFTY 50, SENSEX, GOLD/SILV PER GRAM & US MARKETS */}
               <LiveHomePulse
                 benchmarks={overview?.benchmarks || []}
+                usIndices={overview?.us_indices || []}
+                usMarket={overview?.us_market}
                 goldLive={overview?.gold_live}
+                silverLive={overview?.silver_live}
+                fearGreed={overview?.fear_greed}
                 activeSymbol={activeSymbol}
                 onSelectSymbol={handleSelectSymbol}
                 onRefresh={() => loadOverviewAndSectors(true)}
@@ -1020,7 +1028,20 @@ export default function App() {
           onSelectStock={handleSelectSymbol}
           onPlaceOrder={handlePlaceOrder}
           onAskJarvis={handleAskJarvis}
+          mobileOpen={mobileAiOpen}
+          onCloseMobile={() => setMobileAiOpen(false)}
         />
+
+        {!mobileAiOpen && (
+          <button
+            type="button"
+            className="mobile-ai-fab"
+            onClick={() => setMobileAiOpen(true)}
+            title="Open J.A.R.V.I.S. AI Assistant"
+          >
+            🤖 J.A.R.V.I.S. AI
+          </button>
+        )}
       </div>
     </div>
   );

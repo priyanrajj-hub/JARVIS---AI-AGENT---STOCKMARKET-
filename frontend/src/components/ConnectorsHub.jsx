@@ -1,10 +1,17 @@
 import React, { useEffect, useState } from "react";
-import { Plug, GitBranch, Webhook, Send, Save, Coins } from "lucide-react";
+import { Plug, GitBranch, Webhook, Send, Save, Coins, Globe } from "lucide-react";
 
 export default function ConnectorsHub({ connectorsData, onSaveSettings, onTestAlert, onSimulateWebhook, onSelectStock, onRefresh }) {
   const [geminiKey, setGeminiKey] = useState("");
   const [openaiKey, setOpenaiKey] = useState("");
   const [openaiBase, setOpenaiBase] = useState("https://api.openai.com/v1");
+  const [ollamaUrl, setOllamaUrl] = useState("http://127.0.0.1:11434");
+  const [ollamaModel, setOllamaModel] = useState("llama3.2:3b");
+  const [finnhubKey, setFinnhubKey] = useState("");
+  const [alphaKey, setAlphaKey] = useState("");
+  const [newsKey, setNewsKey] = useState("");
+  const [fredKey, setFredKey] = useState("");
+  const [hfToken, setHfToken] = useState("");
   const [alertUrl, setAlertUrl] = useState("");
   const [tgToken, setTgToken] = useState("");
   const [tgChat, setTgChat] = useState("");
@@ -19,6 +26,8 @@ export default function ConnectorsHub({ connectorsData, onSaveSettings, onTestAl
       const s = connectorsData.settings;
       setAlertUrl(s.alert_webhook_url || "");
       setOpenaiBase(s.openai_base_url || "https://api.openai.com/v1");
+      setOllamaUrl(s.ollama_url || "http://127.0.0.1:11434");
+      setOllamaModel(s.ollama_model || "llama3.2:3b");
       setTgChat(s.telegram_chat_id || "");
       setTvSecret(s.tradingview_secret || "jarvis-live-secret");
       setDhanId(s.dhan_client_id || "");
@@ -28,6 +37,8 @@ export default function ConnectorsHub({ connectorsData, onSaveSettings, onTestAl
   if (!connectorsData) return null;
   const gh = connectorsData.github_coderabbit || {};
   const cryptoLive = connectorsData.crypto_live || [];
+  const fearGreed = connectorsData.fear_greed;
+  const forexLive = connectorsData.forex_live || {};
 
   const handleSave = async (e) => {
     e.preventDefault();
@@ -37,6 +48,13 @@ export default function ConnectorsHub({ connectorsData, onSaveSettings, onTestAl
         ...(geminiKey ? { gemini_api_key: geminiKey } : {}),
         ...(openaiKey ? { openai_api_key: openaiKey } : {}),
         openai_base_url: openaiBase,
+        ollama_url: ollamaUrl,
+        ollama_model: ollamaModel,
+        ...(finnhubKey ? { finnhub_api_key: finnhubKey } : {}),
+        ...(alphaKey ? { alpha_vantage_api_key: alphaKey } : {}),
+        ...(newsKey ? { news_api_key: newsKey } : {}),
+        ...(fredKey ? { fred_api_key: fredKey } : {}),
+        ...(hfToken ? { huggingface_api_token: hfToken } : {}),
         alert_webhook_url: alertUrl,
         ...(tgToken ? { telegram_bot_token: tgToken } : {}),
         telegram_chat_id: tgChat,
@@ -47,10 +65,15 @@ export default function ConnectorsHub({ connectorsData, onSaveSettings, onTestAl
       });
       setGeminiKey("");
       setOpenaiKey("");
+      setFinnhubKey("");
+      setAlphaKey("");
+      setNewsKey("");
+      setFredKey("");
+      setHfToken("");
       setTgToken("");
       setKiteKey("");
       setAlpacaKey("");
-      setStatusMsg("All connector credentials saved securely in local SQLite.");
+      setStatusMsg("All MarketMind & JARVIS connector credentials saved securely in local SQLite.");
     } catch (err) {
       setStatusMsg(`Error: ${err.message}`);
     }
@@ -122,7 +145,46 @@ export default function ConnectorsHub({ connectorsData, onSaveSettings, onTestAl
         </div>
       )}
 
-      {/* 12 Active Connectors Grid */}
+      {/* Global Macro Online APIs: Fear & Greed + Open ER Live Forex */}
+      {(fearGreed || forexLive?.INR) && (
+        <div className="card">
+          <div className="card-header">
+            <div className="card-title">
+              <Globe size={15} className="cyan" /> Zero-Key Online APIs: Alternative.me Fear & Greed + Open ER-API Forex
+            </div>
+          </div>
+          <div className="metrics-grid">
+            {fearGreed && (
+              <div className="metric-box">
+                <div className="metric-label">Global Market Sentiment</div>
+                <div className={`metric-val mono ${fearGreed.value >= 50 ? "pos" : "neg"}`}>
+                  {fearGreed.value}/100 · {fearGreed.classification}
+                </div>
+              </div>
+            )}
+            {forexLive?.INR && (
+              <div className="metric-box">
+                <div className="metric-label">USD / INR (Spot)</div>
+                <div className="metric-val mono">₹{Number(forexLive.INR).toFixed(3)}</div>
+              </div>
+            )}
+            {forexLive?.EUR && (
+              <div className="metric-box">
+                <div className="metric-label">USD / EUR</div>
+                <div className="metric-val mono">€{Number(forexLive.EUR).toFixed(4)}</div>
+              </div>
+            )}
+            {forexLive?.JPY && (
+              <div className="metric-box">
+                <div className="metric-label">USD / JPY</div>
+                <div className="metric-val mono">¥{Number(forexLive.JPY).toFixed(2)}</div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* 19 Active Connectors Grid */}
       <div className="card">
         <div className="card-header">
           <div className="card-title">
@@ -245,6 +307,74 @@ export default function ConnectorsHub({ connectorsData, onSaveSettings, onTestAl
                 value={tvSecret}
                 onChange={(e) => setTvSecret(e.target.value)}
               />
+            </div>
+            <div>
+              <div className="metric-label">Finnhub API Key (US Quotes/News)</div>
+              <input
+                type="password"
+                className="input-field mono"
+                placeholder={connectorsData.settings?.has_finnhub_key ? "•••• Saved" : "MarketMind Finnhub key"}
+                value={finnhubKey}
+                onChange={(e) => setFinnhubKey(e.target.value)}
+              />
+            </div>
+            <div>
+              <div className="metric-label">Alpha Vantage API Key</div>
+              <input
+                type="password"
+                className="input-field mono"
+                placeholder={connectorsData.settings?.has_alpha_vantage_key ? "•••• Saved" : "Optional AV key"}
+                value={alphaKey}
+                onChange={(e) => setAlphaKey(e.target.value)}
+              />
+            </div>
+            <div>
+              <div className="metric-label">NewsAPI Key (Global Headlines)</div>
+              <input
+                type="password"
+                className="input-field mono"
+                placeholder={connectorsData.settings?.has_news_api_key ? "•••• Saved" : "Optional NewsAPI key"}
+                value={newsKey}
+                onChange={(e) => setNewsKey(e.target.value)}
+              />
+            </div>
+            <div>
+              <div className="metric-label">FRED API Key (Fed Rates & CPI)</div>
+              <input
+                type="password"
+                className="input-field mono"
+                placeholder={connectorsData.settings?.has_fred_key ? "•••• Saved" : "Optional FRED key"}
+                value={fredKey}
+                onChange={(e) => setFredKey(e.target.value)}
+              />
+            </div>
+            <div>
+              <div className="metric-label">HuggingFace FinBERT Token</div>
+              <input
+                type="password"
+                className="input-field mono"
+                placeholder={connectorsData.settings?.has_hf_token ? "•••• Saved" : "hf_... (FinBERT)"}
+                value={hfToken}
+                onChange={(e) => setHfToken(e.target.value)}
+              />
+            </div>
+            <div>
+              <div className="metric-label">Local Ollama URL & Model</div>
+              <div style={{ display: "flex", gap: 4 }}>
+                <input
+                  className="input-field mono"
+                  value={ollamaUrl}
+                  onChange={(e) => setOllamaUrl(e.target.value)}
+                  placeholder="http://127.0.0.1:11434"
+                />
+                <input
+                  className="input-field mono"
+                  value={ollamaModel}
+                  onChange={(e) => setOllamaModel(e.target.value)}
+                  placeholder="llama3.2:3b"
+                  style={{ maxWidth: 110 }}
+                />
+              </div>
             </div>
           </div>
           <div style={{ display: "flex", gap: 8, marginTop: 4 }}>
