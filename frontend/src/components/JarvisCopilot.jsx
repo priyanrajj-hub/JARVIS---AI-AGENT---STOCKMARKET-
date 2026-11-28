@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Bot, Send, Calculator, ShieldAlert } from "lucide-react";
 
 const QUICK_PROMPTS = [
+  "Big 3 & Sharks Intel?",
   "Heavyweight Conflict?",
   "Best Longs now",
   "Best Shorts now",

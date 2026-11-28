@@ -34,8 +34,10 @@ from .market_data import (
     search_symbols,
 )
 from .paper_trader import close_position, get_portfolio, place_order, reset_account
-from .predictor import generate_trade_blueprint, run_ml_prediction
+from .predictor import run_ml_prediction
+from .quant_algos import compute_all_strategies
 from .sectors import BENCHMARK_INDICES, CORE_SECTOR_IDS, GLOBAL_WATCHLIST, SECTORS, SYMBOL_LOOKUP
+from .sharks_intel import fetch_sharks_intel
 from .technicals import compute_technicals
 from .video_logic import analyze_video_market_logic
 
@@ -322,15 +324,18 @@ async def get_stock_analysis(symbol: str, interval: str = "5m", force: bool = Fa
             for st in sec["stocks"][:3]:
                 core_hw_syms.add(st["symbol"])
 
-    blueprint = generate_trade_blueprint(
+    strategy_bundle = compute_all_strategies(
+        df=tech["df"],
         snapshot=tech["snapshot"],
         ml_pred=ml_pred,
+        quotes=quotes,
         nifty_pct=nifty_pct,
         sector_pct=sector_pct,
         sector_rank=sector_rank,
         is_sideways_conflict=video_logic["is_sideways_conflict"],
         is_top3_heavyweight=(chart_data["symbol"] in core_hw_syms),
     )
+    blueprint = strategy_bundle["strategies"]["jarvis_youtube"]
 
     return {
         "market": get_nse_market_status(),
@@ -359,6 +364,7 @@ async def get_stock_analysis(symbol: str, interval: str = "5m", force: bool = Fa
         "series": tech["series"],
         "prediction": ml_pred,
         "blueprint": blueprint,
+        "strategy_options": strategy_bundle,
     }
 
 
@@ -431,11 +437,16 @@ async def paper_reset(req: ResetPortfolioRequest) -> Dict[str, Any]:
     return reset_account(req.capital)
 
 
+@app.get("/api/sharks")
+async def get_sharks(force: bool = False) -> Dict[str, Any]:
+    return await fetch_sharks_intel(force=force)
+
+
 @app.post("/api/jarvis/chat")
 async def jarvis_chat(req: JarvisChatRequest) -> Dict[str, Any]:
     quotes = await fetch_all_quotes(force=False)
     live_prices = {sym: q["price"] for sym, q in quotes.items()}
-    overview = await market_overview(force=False)
+    overview, sharks_data = await asyncio.gather(market_overview(force=False), fetch_sharks_intel(force=False))
     sectors_out = _build_sectors_summary(quotes)
     scanner_rows = _build_scanner_rows(quotes, sectors_out)
     portfolio_data = get_portfolio(live_prices)
@@ -448,6 +459,7 @@ async def jarvis_chat(req: JarvisChatRequest) -> Dict[str, Any]:
         scanner_data=scanner_rows,
         stock_detail_fn=get_stock_analysis,
         portfolio_data=portfolio_data,
+        sharks_data=sharks_data,
     )
 
 

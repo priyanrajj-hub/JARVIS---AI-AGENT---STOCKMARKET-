@@ -6,6 +6,7 @@ import pandas as pd
 
 from backend.technicals import compute_technicals
 from backend.predictor import generate_trade_blueprint, run_ml_prediction
+from backend.quant_algos import compute_all_strategies
 from backend.video_logic import analyze_video_market_logic, classify_sentiment
 from backend.rag_engine import (
     _build_live_chunks,
@@ -127,3 +128,20 @@ def test_zero_hallucination_rag_grounding():
 
     hallucinated = verify_grounding("Nifty 50 is at 99999.0 (+14.5%).", retrieved)
     assert hallucinated["zero_hallucination_pass"] is False
+
+
+def test_multi_strategy_engines():
+    df = _make_sample_ohlcv(120)
+    tech = compute_technicals(df, interval="5m")
+    ml = run_ml_prediction(tech["df"], interval="5m", steps_ahead=12)
+    quotes = {
+        "^INDIAVIX": {"price": 16.5, "pct_change": -1.2},
+        "GC=F": {"price": 2650.0, "pct_change": 0.2},
+        "NVDA": {"price": 140.0, "pct_change": 1.5},
+        "BTC-USD": {"price": 59000.0, "pct_change": -2.0},
+    }
+    bundle = compute_all_strategies(tech["df"], tech["snapshot"], ml, quotes, nifty_pct=0.6, sector_pct=0.9, sector_rank=2)
+    assert bundle["default_strategy"] == "jarvis_youtube"
+    for key in ("jarvis_youtube", "jane_street_quant", "blackrock_aladdin", "jpmorgan_momentum", "ml_ensemble"):
+        assert key in bundle["strategies"]
+        assert bundle["strategies"][key]["risk_reward"] >= 1.2

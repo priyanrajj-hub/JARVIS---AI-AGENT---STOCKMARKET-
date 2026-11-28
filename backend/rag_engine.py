@@ -106,6 +106,43 @@ def _build_static_kb() -> List[Dict[str, str]]:
                 "Monte Carlo volatility paths to form P15/P50/P85 forecast bands."
             ),
         },
+        {
+            "id": "KB-QUANT-JANESTREET",
+            "title": "Jane Street Quant Methodology (OFI & Stat-Arb)",
+            "category": "Quant Algo",
+            "content": (
+                "Jane Street quantitative market making focuses on Order-Flow Imbalance (OFI), ETF/index "
+                "arbitrage, VWAP Z-score mean reversion when Variance Ratio < 1.0, and tight liquidity sweep execution."
+            ),
+        },
+        {
+            "id": "KB-QUANT-BLACKROCK",
+            "title": "BlackRock Aladdin Risk-Parity & Macro Regime",
+            "category": "Big 3 Algo",
+            "content": (
+                "BlackRock Aladdin evaluates cross-asset macro regime (India VIX, Nifty breadth, Gold, global tech), "
+                "95% Historical Value-at-Risk (VaR), Sharpe proxy, and inverse-volatility position scaling."
+            ),
+        },
+        {
+            "id": "KB-QUANT-JPMORGAN",
+            "title": "J.P. Morgan Institutional VWAP & Block Flow",
+            "category": "Big 3 Algo",
+            "content": (
+                "J.P. Morgan institutional execution desks track session VWAP benchmarks, block volume Z-score "
+                "accumulation spikes, ADX trend strength (>=23), and multi-EMA alignment."
+            ),
+        },
+        {
+            "id": "KB-SHARK-LEGENDS",
+            "title": "Famous Global & Indian Shark Frameworks",
+            "category": "Sharks KB",
+            "content": (
+                "Legendary investors (Warren Buffett moat value, Ray Dalio All-Weather risk parity, Michael Burry "
+                "contrarian, Cathie Wood AI innovation) and Indian market sharks (Rare Enterprises, Vijay Kedia, "
+                "Ashish Kacholia, Radhakishan Damani) focus on institutional accumulation, bulk deals, and sector leaders."
+            ),
+        },
     ]
 
     for sec in SECTORS:
@@ -135,6 +172,7 @@ def _build_live_chunks(
     stock_detail: Optional[Dict[str, Any]],
     news_items: List[Dict[str, Any]],
     portfolio_data: Dict[str, Any],
+    sharks_data: Optional[Dict[str, Any]] = None,
 ) -> List[Dict[str, str]]:
     chunks: List[Dict[str, str]] = []
 
@@ -218,6 +256,23 @@ def _build_live_chunks(
             ),
         })
 
+        if stock_detail.get("strategy_options"):
+            strats = stock_detail["strategy_options"]["strategies"]
+            js = strats.get("jane_street_quant", {})
+            br = strats.get("blackrock_aladdin", {})
+            jpm = strats.get("jpmorgan_momentum", {})
+            chunks.append({
+                "id": "LIVE-ALGOS",
+                "title": f"Live Multi-Algo Signals ({stock_detail['symbol']})",
+                "category": "Live Quant Algos",
+                "content": (
+                    f"J.A.R.V.I.S. YouTube Default: {strats['jarvis_youtube']['action']} ({strats['jarvis_youtube']['conviction']}%). "
+                    f"Jane Street Quant: {js.get('action')} ({js.get('conviction')}%) OFI {js.get('quant_metrics', {}).get('ofi')}, VWAP Z {js.get('quant_metrics', {}).get('vwap_z')}. "
+                    f"BlackRock Aladdin: {br.get('action')} ({br.get('conviction')}%) VaR95 {br.get('quant_metrics', {}).get('var_95_pct')}%, Scale {br.get('quant_metrics', {}).get('risk_parity_scale')}x. "
+                    f"J.P. Morgan Institutional: {jpm.get('action')} ({jpm.get('conviction')}%) Block Vol Z {jpm.get('quant_metrics', {}).get('block_vol_z')}."
+                ),
+            })
+
     if news_items:
         headlines = " | ".join(f"[{n['sentiment']}] {n['title']}" for n in news_items[:4])
         chunks.append({
@@ -225,6 +280,16 @@ def _build_live_chunks(
             "title": "Live Financial News Headlines",
             "category": "Live News",
             "content": headlines,
+        })
+
+    if sharks_data and sharks_data.get("live_news"):
+        s_sum = sharks_data.get("sentiment_summary", {})
+        s_heads = " | ".join(f"[{n['category']} - {n['sentiment']}] {n['title']}" for n in sharks_data["live_news"][:6])
+        chunks.append({
+            "id": "LIVE-SHARKS",
+            "title": f"Live Big 3, Quant & Shark News ({s_sum.get('overall', 'MIXED')})",
+            "category": "Live Institutional News",
+            "content": f"Institutional Sentiment: {s_sum.get('overall', 'MIXED')} ({s_sum.get('bullish_count', 0)} bullish vs {s_sum.get('bearish_count', 0)} bearish out of {s_sum.get('total', 0)}). Headlines: {s_heads}",
         })
 
     chunks.append({
@@ -335,6 +400,9 @@ def extract_verified_symbol(message: str, active_symbol: str) -> Tuple[Optional[
         "SCAN", "TOP", "BUY", "SELL", "PREDICT", "FOR", "THE", "AND", "WITH", "WHAT", "HOW",
         "MARKET", "NIFTY", "TODAY", "SETUP", "SETUPS", "EXPLAIN", "TRADE", "RISK", "STOP", "LOSS",
         "TARGET", "ENTRY", "PRICE", "LIVE", "RAG", "NEWS", "GIVE", "ME", "SHOW", "CHECK", "ARE",
+        "BLACKROCK", "JANE", "STREET", "JPMORGAN", "MORGAN", "CITADEL", "ALADDIN", "BUFFETT",
+        "WARREN", "DALIO", "BURRY", "CATHIE", "WOOD", "SHARK", "SHARKS", "QUANT", "QUANTS",
+        "ALGO", "ALGOS", "FII", "DII", "KEDIA", "DAMANI", "JHUNJHUNWALA", "ACKMAN", "BIG",
     }
     for tok in tokens:
         if tok in stop_words:

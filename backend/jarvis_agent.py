@@ -29,6 +29,7 @@ async def answer_jarvis_query(
     scanner_data: List[Dict[str, Any]],
     stock_detail_fn,
     portfolio_data: Dict[str, Any],
+    sharks_data: Dict[str, Any] | None = None,
 ) -> Dict[str, Any]:
     q = message.lower().strip()
     pipeline_trace: List[Dict[str, str]] = []
@@ -67,6 +68,7 @@ async def answer_jarvis_query(
         stock_detail=stock_detail,
         news_items=news_items,
         portfolio_data=portfolio_data,
+        sharks_data=sharks_data,
     )
     retrieved = retrieve_rag_chunks(message, live_chunks, top_k=5)
     pipeline_trace.append({
@@ -93,7 +95,34 @@ async def answer_jarvis_query(
         nifty_price = nifty["price"] if nifty else 0.0
         vlogic = market_overview.get("video_logic") or {}
 
-        if any(k in q for k in ("heavyweight", "sideways", "conflict", "regime", "nifty move", "expiry")):
+        if any(k in q for k in ("blackrock", "jane street", "jpmorgan", "jp morgan", "shark", "quant", "buffett", "dalio", "burry", "cathie", "fii", "dii", "aladdin", "citadel", "celebrity", "algo")):
+            s_sum = (sharks_data or {}).get("sentiment_summary", {})
+            s_news = (sharks_data or {}).get("live_news", [])[:4]
+            lines = [
+                f"**Big 3, Quants & Famous Sharks Intelligence** `[LIVE-SHARKS]` `[KB-QUANT-BLACKROCK]` `[KB-QUANT-JANESTREET]` `[KB-QUANT-JPMORGAN]`",
+                f"- **Institutional News Sentiment:** `{s_sum.get('overall', 'MIXED')}` ({s_sum.get('bullish_count', 0)} bullish vs {s_sum.get('bearish_count', 0)} bearish out of {s_sum.get('total', 0)} live headlines).",
+            ]
+            if stock_detail and stock_detail.get("strategy_options"):
+                strats = stock_detail["strategy_options"]["strategies"]
+                js = strats.get("jane_street_quant", {})
+                br = strats.get("blackrock_aladdin", {})
+                jpm = strats.get("jpmorgan_momentum", {})
+                lines.extend([
+                    "",
+                    f"**Multi-Algo Live Comparison for `{target_sym}`:**",
+                    f"- **J.A.R.V.I.S. (YouTube Default):** `{strats['jarvis_youtube']['action']}` ({strats['jarvis_youtube']['conviction']}%)",
+                    f"- **Jane Street Quant (OFI/Stat-Arb):** `{js.get('action')}` ({js.get('conviction')}%) | OFI `{js.get('quant_metrics', {}).get('ofi')}`, VWAP Z `{js.get('quant_metrics', {}).get('vwap_z')}`",
+                    f"- **BlackRock Aladdin (Risk-Parity):** `{br.get('action')}` ({br.get('conviction')}%) | VaR95 `{br.get('quant_metrics', {}).get('var_95_pct')}%`, Scale `{br.get('quant_metrics', {}).get('risk_parity_scale')}x`",
+                    f"- **J.P. Morgan Institutional:** `{jpm.get('action')}` ({jpm.get('conviction')}%) | Block Vol Z `{jpm.get('quant_metrics', {}).get('block_vol_z')}`",
+                ])
+            if s_news:
+                lines.append("")
+                lines.append("**Latest Live Shark / FII-DII Headlines:**")
+                for n in s_news:
+                    lines.append(f"- `[{n['category']} · {n['sentiment']}]` {n['title']}")
+            reply_text = "\n".join(lines)
+
+        elif any(k in q for k in ("heavyweight", "sideways", "conflict", "regime", "nifty move", "expiry")):
             lines = [
                 f"**Nifty 50 Regime (`{vlogic.get('market_regime', 'SELECTIVE')}`)** `[LIVE-HEAVYWEIGHTS]` — Nifty `{nifty_price:,.2f}` ({nifty_pct:+.2f}%, {vlogic.get('nifty_sentiment', {}).get('label', '')})",
                 f"- **Session Window:** {vlogic.get('session_phase', {}).get('title', '')} — {vlogic.get('session_phase', {}).get('guidance', '')} `[KB-VIDEO-05]`",

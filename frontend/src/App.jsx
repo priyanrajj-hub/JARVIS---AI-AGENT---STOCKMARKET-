@@ -4,6 +4,7 @@ import {
   BarChart3,
   Brain,
   Briefcase,
+  Building2,
   Flame,
   Globe,
   Layers,
@@ -25,6 +26,7 @@ import JarvisCopilot from "./components/JarvisCopilot";
 import HeatmapsHub from "./components/HeatmapsHub";
 import KeyLevelsLadder from "./components/KeyLevelsLadder";
 import ConnectorsHub from "./components/ConnectorsHub";
+import SharksHub from "./components/SharksHub";
 
 const INTERVALS = ["1m", "5m", "15m", "1h", "1d"];
 
@@ -50,6 +52,8 @@ export default function App() {
   const [newsItems, setNewsItems] = useState([]);
   const [heatmapData, setHeatmapData] = useState(null);
   const [connectorsData, setConnectorsData] = useState(null);
+  const [sharksData, setSharksData] = useState(null);
+  const [selectedStrategy, setSelectedStrategy] = useState("jarvis_youtube");
   const [loadingStock, setLoadingStock] = useState(false);
   const [loadingScanner, setLoadingScanner] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
@@ -93,18 +97,20 @@ export default function App() {
 
   const loadOverviewAndSectors = useCallback(async (force = false) => {
     try {
-      const [ov, sec, port, hm, conn] = await Promise.all([
+      const [ov, sec, port, hm, conn, sh] = await Promise.all([
         apiJson(`/api/market/overview?force=${force}`),
         apiJson(`/api/sectors?force=${force}`),
         apiJson("/api/paper/portfolio"),
         apiJson(`/api/heatmaps?force=${force}`).catch(() => null),
         apiJson("/api/connectors").catch(() => null),
+        apiJson(`/api/sharks?force=${force}`).catch(() => null),
       ]);
       setOverview(ov);
       setSectors(sec.sectors || []);
       setPortfolio(port);
       if (hm) setHeatmapData(hm);
       if (conn) setConnectorsData(conn);
+      if (sh) setSharksData(sh);
     } catch (err) {
       console.error("Overview load failed", err);
     }
@@ -251,7 +257,8 @@ export default function App() {
   };
 
   const market = overview?.market;
-  const bp = stockData?.blueprint;
+  const bp = stockData?.strategy_options?.strategies?.[selectedStrategy] || stockData?.blueprint;
+  const effectiveStockData = stockData && bp ? { ...stockData, blueprint: bp } : stockData;
   const pred = stockData?.prediction;
   const snap = stockData?.snapshot;
 
@@ -341,6 +348,9 @@ export default function App() {
           </button>
           <button className={`nav-tab ${activeTab === "heatmaps" ? "active" : ""}`} onClick={() => setActiveTab("heatmaps")}>
             <Flame size={14} /> Heatmaps & Matrix
+          </button>
+          <button className={`nav-tab ${activeTab === "sharks" ? "active" : ""}`} onClick={() => setActiveTab("sharks")}>
+            <Building2 size={14} /> Big Sharks & Quants
           </button>
           <button className={`nav-tab ${activeTab === "scanner" ? "active" : ""}`} onClick={() => setActiveTab("scanner")}>
             <Radar size={14} /> Intraday Scanner
@@ -537,7 +547,7 @@ export default function App() {
                       Fetching live market candles & running ML ensemble...
                     </div>
                   ) : (
-                    <TradingChart stockData={stockData} overlays={overlays} liveCandle={liveCandle} />
+                    <TradingChart stockData={effectiveStockData} overlays={overlays} liveCandle={liveCandle} />
                   )}
 
                   {/* Technical Indicators Strip */}
@@ -607,6 +617,24 @@ export default function App() {
                       </span>
                     )}
                   </div>
+
+                  {/* Strategy Mode Switcher (Default: J.A.R.V.I.S. YouTube Top-Down Logic) */}
+                  {stockData?.strategy_options?.catalog && (
+                    <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+                      {stockData.strategy_options.catalog.map((cat) => (
+                        <button
+                          key={cat.id}
+                          className={`chip ${selectedStrategy === cat.id ? "active" : ""}`}
+                          onClick={() => setSelectedStrategy(cat.id)}
+                          title={cat.description}
+                          style={{ fontSize: 10 }}
+                        >
+                          {cat.short}
+                          {cat.id === "jarvis_youtube" ? " ★" : ""}
+                        </button>
+                      ))}
+                    </div>
+                  )}
 
                   {bp && pred && (
                     <>
@@ -788,6 +816,19 @@ export default function App() {
             />
           )}
 
+          {activeTab === "sharks" && (
+            <SharksHub
+              sharksData={sharksData}
+              stockData={effectiveStockData}
+              onSelectStock={handleSelectSymbol}
+              onSelectStrategy={(id) => {
+                setSelectedStrategy(id);
+                setActiveTab("terminal");
+              }}
+              onRefresh={() => loadOverviewAndSectors(true)}
+            />
+          )}
+
           {activeTab === "connectors" && (
             <ConnectorsHub
               connectorsData={connectorsData}
@@ -939,7 +980,7 @@ export default function App() {
         {/* Right Sidebar: J.A.R.V.I.S. AI Co-Pilot & Order Ticket */}
         <JarvisCopilot
           activeSymbol={activeSymbol}
-          stockData={stockData}
+          stockData={effectiveStockData}
           portfolio={portfolio}
           onSelectStock={handleSelectSymbol}
           onPlaceOrder={handlePlaceOrder}
