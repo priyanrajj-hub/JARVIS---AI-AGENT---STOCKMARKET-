@@ -90,6 +90,7 @@ const HEATMAP_MODES = [
 
 export default function HeatmapsHub({ heatmapData, onSelectStock, onRefresh }) {
   const [mode, setMode] = useState("nifty50");
+  const [sectorFilter, setSectorFilter] = useState("all");
   const [hovered, setHovered] = useState(null);
 
   const treemap = heatmapData?.treemap || [];
@@ -131,6 +132,27 @@ export default function HeatmapsHub({ heatmapData, onSelectStock, onRefresh }) {
       MAP_H
     );
   }, [videoHeavyweights, mode]);
+
+  const SEC_W = 400;
+  const SEC_H = 210;
+  const perSectorLayouts = useMemo(() => {
+    const filtered = treemap.filter((s) => {
+      if (sectorFilter === "core") return s.is_core_sector;
+      if (sectorFilter === "bullish") return s.weighted_pct_change >= 0;
+      if (sectorFilter === "bearish") return s.weighted_pct_change < 0;
+      return true;
+    });
+    return filtered.map((sec) => ({
+      ...sec,
+      tiles: squarify(
+        (sec.stocks || []).map((st) => ({ ...st, _weight: Math.max(st.sector_share || 1, 0.8) })),
+        0,
+        0,
+        SEC_W,
+        SEC_H
+      ),
+    }));
+  }, [treemap, sectorFilter]);
 
   const maxImpact = Math.max(0.05, ...treemap.map((s) => Math.abs(s.nifty_contribution_pct || 0)));
 
@@ -351,6 +373,134 @@ export default function HeatmapsHub({ heatmapData, onSelectStock, onRefresh }) {
           ) : (
             "Hover any block to inspect exact Sector Share %, Effective Nifty Weight %, and Live LTP; click to open in AI Terminal."
           )}
+        </div>
+      </div>
+
+      {/* 1B. Separate Per-Sector Weightage Heatmaps (All 15 Sectors Individually) */}
+      <div className="card">
+        <div className="card-header" style={{ flexWrap: "wrap" }}>
+          <div>
+            <div className="card-title">
+              <Flame size={15} className="cyan" />
+              Separate Sector-by-Sector Weightage Heatmaps ({perSectorLayouts.length} Sectors)
+            </div>
+            <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 2 }}>
+              Dedicated proportional treemap for each sector individually — tile size shows exact constituent share % inside that sector.
+            </div>
+          </div>
+          <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
+            {[
+              ["all", "All 15 Sectors"],
+              ["core", "Core 8 Video Sectors"],
+              ["bullish", "Bullish Sectors"],
+              ["bearish", "Bearish Sectors"],
+            ].map(([id, label]) => (
+              <button
+                key={id}
+                className={`chip ${sectorFilter === id ? "active" : ""}`}
+                onClick={() => setSectorFilter(id)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(340px, 1fr))", gap: 10 }}>
+          {perSectorLayouts.map((sec, sIdx) => {
+            const isPos = sec.weighted_pct_change >= 0;
+            return (
+              <div
+                key={sec.id}
+                style={{
+                  background: "var(--bg-root)",
+                  border: "1px solid var(--border-accent)",
+                  borderRadius: 8,
+                  padding: 8,
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 6,
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
+                  <div>
+                    <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
+                      <strong style={{ fontSize: 12.5 }}>{sIdx + 1}. {sec.name}</strong>
+                      {sec.is_core_sector && (
+                        <span className="badge badge-cyan" style={{ fontSize: 9 }}>CORE</span>
+                      )}
+                    </div>
+                    <div style={{ fontSize: 10, color: "var(--text-muted)" }}>
+                      Nifty Wt: <strong>{sec.nifty50_weight}%</strong> · Equal Wt: {sec.equal_weight}%
+                    </div>
+                  </div>
+                  <span className={`mono ${isPos ? "pos" : "neg"}`} style={{ fontSize: 14, fontWeight: 800 }}>
+                    {isPos ? "+" : ""}{sec.weighted_pct_change.toFixed(2)}%
+                  </span>
+                </div>
+
+                <div
+                  style={{
+                    position: "relative",
+                    width: "100%",
+                    height: 210,
+                    background: "#05080f",
+                    borderRadius: 6,
+                    overflow: "hidden",
+                    border: "1px solid var(--border)",
+                  }}
+                >
+                  {sec.tiles.map((st) => {
+                    const showTicker = st.w >= 38 && st.h >= 24;
+                    const showPct = st.w >= 48 && st.h >= 34;
+                    const showShare = st.w >= 72 && st.h >= 50;
+                    return (
+                      <button
+                        key={st.symbol}
+                        onClick={() => onSelectStock(st.symbol)}
+                        onMouseEnter={() => setHovered({ ...st, sector_name: sec.name, sector_weight: sec.nifty50_weight })}
+                        onMouseLeave={() => setHovered(null)}
+                        style={{
+                          position: "absolute",
+                          left: `${(st.x / SEC_W) * 100}%`,
+                          top: `${(st.y / SEC_H) * 100}%`,
+                          width: `${(st.w / SEC_W) * 100}%`,
+                          height: `${(st.h / SEC_H) * 100}%`,
+                          background: heatColor(st.pct_change),
+                          border: st.is_top3 ? "1px solid rgba(255,255,255,0.24)" : "1px solid rgba(7,11,18,0.85)",
+                          color: "#f8fafc",
+                          cursor: "pointer",
+                          display: "flex",
+                          flexDirection: "column",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          padding: 2,
+                          overflow: "hidden",
+                        }}
+                        title={`${st.name} (${st.symbol}) | #${st.heavyweight_rank} in ${sec.name} (${st.sector_share}%) | LTP ₹${st.price} (${st.pct_change >= 0 ? "+" : ""}${st.pct_change}%)`}
+                      >
+                        {showTicker && (
+                          <span style={{ fontSize: st.w > 95 ? 11 : 9.5, fontWeight: 800, lineHeight: 1.1 }}>
+                            {st.short}
+                          </span>
+                        )}
+                        {showPct && (
+                          <span className="mono" style={{ fontSize: st.w > 95 ? 10 : 8.5, opacity: 0.95 }}>
+                            {st.pct_change >= 0 ? "+" : ""}{st.pct_change.toFixed(2)}%
+                          </span>
+                        )}
+                        {showShare && (
+                          <span style={{ fontSize: 8.5, opacity: 0.82 }}>
+                            #{st.heavyweight_rank} · {st.sector_share}%
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
         </div>
       </div>
 
