@@ -28,6 +28,7 @@ import KeyLevelsLadder from "./components/KeyLevelsLadder";
 import ConnectorsHub from "./components/ConnectorsHub";
 import SharksHub from "./components/SharksHub";
 import ScreenerToolsPanel from "./components/ScreenerToolsPanel";
+import LiveHomePulse from "./components/LiveHomePulse";
 
 const INTERVALS = ["1m", "5m", "15m", "1h", "1d"];
 
@@ -190,7 +191,16 @@ export default function App() {
               : prev
           );
           if (msg.benchmarks?.length) {
-            setOverview((prev) => (prev ? { ...prev, market: msg.market, benchmarks: msg.benchmarks } : prev));
+            setOverview((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    market: msg.market,
+                    benchmarks: msg.benchmarks,
+                    gold_live: msg.gold_live || prev.gold_live,
+                  }
+                : prev
+            );
           }
           if (msg.portfolio) {
             setPortfolio(msg.portfolio);
@@ -456,6 +466,15 @@ export default function App() {
 
           {activeTab === "terminal" && (
             <>
+              {/* Live Home Page Tracker: NIFTY 50, SENSEX, BANKNIFTY & LIVE GOLD RATE */}
+              <LiveHomePulse
+                benchmarks={overview?.benchmarks || []}
+                goldLive={overview?.gold_live}
+                activeSymbol={activeSymbol}
+                onSelectSymbol={handleSelectSymbol}
+                onRefresh={() => loadOverviewAndSectors(true)}
+              />
+
               {/* Active Stock Header Bar */}
               <div className="card" style={{ padding: "10px 14px" }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>

@@ -181,12 +181,20 @@ def _build_live_chunks(
     bm_txt = "; ".join(f"{b['short']}: {b['price']} ({b['pct_change']:+.2f}%)" for b in bms)
     breadth = market_overview.get("breadth", {})
     mkt = market_overview.get("market", {})
+    gold = market_overview.get("gold_live") or {}
+    gold_txt = (
+        f" Live Gold Rate: ${gold.get('usd_per_oz')}/oz ({gold.get('pct_change', 0):+.2f}%), "
+        f"24K India Spot ₹{gold.get('inr_24k_10g', 0):,.2f}/10g, 22K ₹{gold.get('inr_22k_10g', 0):,.2f}/10g, "
+        f"GOLDBEES ₹{gold.get('goldbees_price')}."
+        if gold
+        else ""
+    )
     chunks.append({
         "id": "LIVE-MARKET",
         "title": f"Live Market Snapshot ({mkt.get('server_time_ist', 'IST')})",
         "category": "Live Feed",
         "content": (
-            f"Market Status: {mkt.get('label', 'UNKNOWN')}. Benchmarks: {bm_txt}. "
+            f"Market Status: {mkt.get('label', 'UNKNOWN')}. Benchmarks: {bm_txt}.{gold_txt} "
             f"NSE Breadth: {breadth.get('advances', 0)} advances vs {breadth.get('declines', 0)} declines "
             f"(A/D ratio {breadth.get('ad_ratio', 0)})."
         ),

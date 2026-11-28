@@ -223,6 +223,31 @@ async def health() -> Dict[str, Any]:
     return {"status": "ok", "market": get_nse_market_status()}
 
 
+def _build_gold_live(quotes: Dict[str, Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    gc = quotes.get("GC=F")
+    fx = quotes.get("USDINR=X")
+    bees = quotes.get("GOLDBEES.NS")
+    if not gc:
+        return None
+    usd_oz = float(gc["price"])
+    usdinr = float(fx["price"]) if fx else 85.0
+    inr_24k_10g = round((usd_oz * usdinr / 31.1034768) * 10.0, 2)
+    inr_22k_10g = round(inr_24k_10g * (22.0 / 24.0), 2)
+    return {
+        "symbol": "GC=F",
+        "usd_per_oz": usd_oz,
+        "change": gc["change"],
+        "pct_change": gc["pct_change"],
+        "usdinr": round(usdinr, 2),
+        "inr_24k_10g": inr_24k_10g,
+        "inr_22k_10g": inr_22k_10g,
+        "goldbees_price": bees["price"] if bees else None,
+        "goldbees_pct_change": bees["pct_change"] if bees else None,
+        "sparkline": gc.get("sparkline", []),
+        "last_trade_ist": gc.get("last_trade_ist", ""),
+    }
+
+
 @app.get("/api/market/overview")
 async def market_overview(force: bool = False) -> Dict[str, Any]:
     quotes = await fetch_all_quotes(force=force)
@@ -247,6 +272,7 @@ async def market_overview(force: bool = False) -> Dict[str, Any]:
     return {
         "market": get_nse_market_status(),
         "benchmarks": benchmarks,
+        "gold_live": _build_gold_live(quotes),
         "global": global_list,
         "video_logic": video_logic,
         "breadth": {
@@ -706,6 +732,7 @@ async def websocket_live(websocket: WebSocket, symbol: str, interval: str = "5m"
                         "close": round(float(last_row["close"]), 2),
                     },
                     "benchmarks": benchmarks,
+                    "gold_live": _build_gold_live(quotes),
                     "portfolio": portfolio,
                 })
             except Exception as exc:
