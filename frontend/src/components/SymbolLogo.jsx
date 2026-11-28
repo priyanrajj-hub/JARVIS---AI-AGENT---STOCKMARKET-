@@ -30,7 +30,6 @@ const COMPANY_DOMAINS = {
   "ICICIBANK.NS": "icicibank.com",
   "INFY.NS": "infosys.com",
   "BHARTIARTL.NS": "airtel.in",
-  "SBIN.NS": "sbi.co.in",
   "KOTAKBANK.NS": "kotak.com",
   "AXISBANK.NS": "axisbank.com",
   "LT.NS": "larsentoubro.com",

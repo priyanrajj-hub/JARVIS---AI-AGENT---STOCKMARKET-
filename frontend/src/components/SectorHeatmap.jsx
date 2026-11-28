@@ -1,6 +1,8 @@
 import React, { useState } from "react";
 import { Layers, ArrowUpRight, ArrowDownRight, RefreshCw } from "lucide-react";
 import Sparkline from "./Sparkline";
+import SectorImage from "./SectorImage";
+import SymbolLogo from "./SymbolLogo";
 
 export default function SectorHeatmap({ sectors = [], onSelectStock, onRefresh, loading }) {
   const [sortBy, setSortBy] = useState("weight");
@@ -60,11 +62,14 @@ export default function SectorHeatmap({ sectors = [], onSelectStock, onRefresh, 
                 onClick={() => setSelectedSectorId(sec.id)}
               >
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 6 }}>
-                  <div>
-                    <div style={{ fontSize: 10, color: "var(--text-muted)", fontWeight: 700 }}>
-                      RANK #{sec.rank} · N50 WT {sec.nifty50_weight}% · EW {sec.equal_weight}%
+                  <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
+                    <SectorImage sectorId={sec.id} sectorName={sec.name} size={36} radius={8} />
+                    <div>
+                      <div style={{ fontSize: 10, color: "var(--text-muted)", fontWeight: 700 }}>
+                        RANK #{sec.rank} · N50 WT {sec.nifty50_weight}% · EW {sec.equal_weight}%
+                      </div>
+                      <div style={{ fontWeight: 700, fontSize: 13, marginTop: 2 }}>{sec.name}</div>
                     </div>
-                    <div style={{ fontWeight: 700, fontSize: 13, marginTop: 2 }}>{sec.name}</div>
                   </div>
                   <div className={`mono ${isPos ? "pos" : "neg"}`} style={{ fontWeight: 800, fontSize: 14 }}>
                     {pct >= 0 ? "+" : ""}{pct.toFixed(2)}%
@@ -97,12 +102,15 @@ export default function SectorHeatmap({ sectors = [], onSelectStock, onRefresh, 
       {activeSector && (
         <div className="card">
           <div className="card-header">
-            <div>
-              <div className="card-title">
-                {activeSector.name} — Ranked Constituents ({activeSector.tagline})
-              </div>
-              <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 2 }}>
-                Nifty 50 Weight: {activeSector.nifty50_weight}% · Equal Weight: {activeSector.equal_weight}% · Weighted Move: {activeSector.weighted_pct_change >= 0 ? "+" : ""}{activeSector.weighted_pct_change}%
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <SectorImage sectorId={activeSector.id} sectorName={activeSector.name} size={40} radius={9} />
+              <div>
+                <div className="card-title">
+                  {activeSector.name} — Ranked Constituents ({activeSector.tagline})
+                </div>
+                <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 2 }}>
+                  Nifty 50 Weight: {activeSector.nifty50_weight}% · Equal Weight: {activeSector.equal_weight}% · Weighted Move: {activeSector.weighted_pct_change >= 0 ? "+" : ""}{activeSector.weighted_pct_change}%
+                </div>
               </div>
             </div>
           </div>
@@ -128,15 +136,20 @@ export default function SectorHeatmap({ sectors = [], onSelectStock, onRefresh, 
                   return (
                     <tr key={st.symbol}>
                       <td>
-                        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                          <span className={`badge ${isTop3 ? "badge-amber" : "badge-muted"}`} style={{ fontSize: 9 }}>
-                            #{idx + 1}
-                          </span>
-                          <span style={{ fontWeight: 700 }}>{st.symbol.replace(".NS", "")}</span>
-                          {st.nifty50 && <span className="badge badge-cyan" style={{ fontSize: 9 }}>N50</span>}
-                          {isTop3 && <span style={{ fontSize: 9, color: "var(--amber)", fontWeight: 700 }}>HEAVYWEIGHT</span>}
+                        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                          <SymbolLogo symbol={st.symbol} name={st.name} size={22} />
+                          <div>
+                            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                              <span className={`badge ${isTop3 ? "badge-amber" : "badge-muted"}`} style={{ fontSize: 9 }}>
+                                #{idx + 1}
+                              </span>
+                              <span style={{ fontWeight: 700 }}>{st.symbol.replace(".NS", "")}</span>
+                              {st.nifty50 && <span className="badge badge-cyan" style={{ fontSize: 9 }}>N50</span>}
+                              {isTop3 && <span style={{ fontSize: 9, color: "var(--amber)", fontWeight: 700 }}>HEAVYWEIGHT</span>}
+                            </div>
+                            <div style={{ fontSize: 11, color: "var(--text-muted)" }}>{st.name}</div>
+                          </div>
                         </div>
-                        <div style={{ fontSize: 11, color: "var(--text-muted)" }}>{st.name}</div>
                       </td>
                       <td className="mono">{st.sector_share}%</td>
                       <td className="mono" style={{ fontWeight: 700 }}>₹{st.price.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</td>

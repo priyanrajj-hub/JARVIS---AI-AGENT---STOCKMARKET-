@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { Flame, RefreshCw, TrendingUp } from "lucide-react";
+import SectorImage from "./SectorImage";
 
 function heatColor(pct) {
   if (pct >= 1.5) return "#047857";
@@ -423,15 +424,18 @@ export default function HeatmapsHub({ heatmapData, onSelectStock, onRefresh }) {
                 }}
               >
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
-                  <div>
-                    <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
-                      <strong style={{ fontSize: 12.5 }}>{sIdx + 1}. {sec.name}</strong>
-                      {sec.is_core_sector && (
-                        <span className="badge badge-cyan" style={{ fontSize: 9 }}>CORE</span>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <SectorImage sectorId={sec.id} sectorName={sec.name} size={28} radius={7} />
+                    <div>
+                      <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
+                        <strong style={{ fontSize: 12.5 }}>{sIdx + 1}. {sec.name}</strong>
+                        {sec.is_core_sector && (
+                          <span className="badge badge-cyan" style={{ fontSize: 9 }}>CORE</span>
                       )}
                     </div>
-                    <div style={{ fontSize: 10, color: "var(--text-muted)" }}>
-                      Nifty Wt: <strong>{sec.nifty50_weight}%</strong> · Equal Wt: {sec.equal_weight}%
+                      <div style={{ fontSize: 10, color: "var(--text-muted)" }}>
+                        Nifty Wt: <strong>{sec.nifty50_weight}%</strong> · Equal Wt: {sec.equal_weight}%
+                      </div>
                     </div>
                   </div>
                   <span className={`mono ${isPos ? "pos" : "neg"}`} style={{ fontSize: 14, fontWeight: 800 }}>

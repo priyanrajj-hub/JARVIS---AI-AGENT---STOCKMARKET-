@@ -30,6 +30,7 @@ import SharksHub from "./components/SharksHub";
 import ScreenerToolsPanel from "./components/ScreenerToolsPanel";
 import LiveHomePulse from "./components/LiveHomePulse";
 import SymbolLogo from "./components/SymbolLogo";
+import SectorImage from "./components/SectorImage";
 
 const INTERVALS = ["1m", "5m", "15m", "1h", "1d"];
 
@@ -529,7 +530,8 @@ export default function App() {
                         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                           <span style={{ fontSize: 18, fontWeight: 800 }}>{stockData?.symbol || activeSymbol}</span>
                           {stockData?.sector_name && (
-                            <span className="badge badge-cyan">
+                            <span className="badge badge-cyan" style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                              <SectorImage sectorName={stockData.sector_name} size={15} radius={4} />
                               {stockData.sector_name}
                               {stockData.sector_rank ? ` · Rank #${stockData.sector_rank}/15` : ""}
                             </span>
