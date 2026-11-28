@@ -1,6 +1,7 @@
 import React from "react";
 import { RefreshCw, Radio, Globe } from "lucide-react";
 import Sparkline from "./Sparkline";
+import SymbolLogo from "./SymbolLogo";
 
 const US_MEGA_CAPS = ["NVDA", "AAPL", "MSFT", "GOOGL", "AMZN", "META", "TSLA", "AMD"];
 
@@ -49,16 +50,19 @@ export default function LiveHomePulse({
               title={`Click to open ${idx.short} live chart & AI prediction`}
             >
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <div>
-                  <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
-                    <span style={{ fontWeight: 800, fontSize: 13 }}>{idx.short}</span>
-                    <span className="badge badge-cyan" style={{ fontSize: 8.5, padding: "1px 5px" }}>
-                      <Radio size={8} /> LIVE
-                    </span>
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <SymbolLogo symbol={idx.symbol} size={26} radius={7} />
+                  <div>
+                    <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
+                      <span style={{ fontWeight: 800, fontSize: 13 }}>{idx.short}</span>
+                      <span className="badge badge-cyan" style={{ fontSize: 8.5, padding: "1px 5px" }}>
+                        <Radio size={8} /> LIVE
+                      </span>
+                    </div>
+                    <div style={{ fontSize: 10, color: "var(--text-muted)" }}>{idx.subtitle}</div>
                   </div>
-                  <div style={{ fontSize: 10, color: "var(--text-muted)" }}>{idx.subtitle}</div>
                 </div>
-                <Sparkline data={idx.sparkline} positive={isPos} width={60} height={22} />
+                <Sparkline data={idx.sparkline} positive={isPos} width={56} height={22} />
               </div>
 
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 4 }}>
@@ -107,26 +111,35 @@ export default function LiveHomePulse({
             title="Click to open Live Gold Futures (GC=F) chart"
           >
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <div>
-                <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
-                  <span style={{ fontWeight: 800, fontSize: 13, color: "#fbbf24" }}>GOLD / GRAM</span>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onRefresh?.();
-                    }}
-                    style={{ background: "transparent", border: "none", color: "var(--text-muted)", cursor: "pointer", padding: 0, display: "inline-flex" }}
-                    title="Sync Live Gold, Silver, Nifty, Sensex & US"
-                  >
-                    <RefreshCw size={10} />
-                  </button>
-                </div>
-                <div style={{ fontSize: 10, color: "var(--text-muted)" }}>
-                  ${goldLive.usd_per_oz.toLocaleString("en-US")}/oz · FX ₹{goldLive.usdinr}
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <img
+                  src="/images/gold-bullion.jpg"
+                  alt="24K Gold"
+                  width={28}
+                  height={28}
+                  style={{ borderRadius: 7, objectFit: "cover", border: "1px solid rgba(251, 191, 36, 0.45)" }}
+                />
+                <div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
+                    <span style={{ fontWeight: 800, fontSize: 13, color: "#fbbf24" }}>GOLD / GRAM</span>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onRefresh?.();
+                      }}
+                      style={{ background: "transparent", border: "none", color: "var(--text-muted)", cursor: "pointer", padding: 0, display: "inline-flex" }}
+                      title="Sync Live Gold, Silver, Nifty, Sensex & US"
+                    >
+                      <RefreshCw size={10} />
+                    </button>
+                  </div>
+                  <div style={{ fontSize: 10, color: "var(--text-muted)" }}>
+                    ${goldLive.usd_per_oz.toLocaleString("en-US")}/oz · FX ₹{goldLive.usdinr}
+                  </div>
                 </div>
               </div>
-              <Sparkline data={goldLive.sparkline} positive={goldLive.pct_change >= 0} width={60} height={22} />
+              <Sparkline data={goldLive.sparkline} positive={goldLive.pct_change >= 0} width={56} height={22} />
             </div>
 
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
@@ -174,16 +187,25 @@ export default function LiveHomePulse({
             title="Click to open Live Silver Futures (SI=F) chart"
           >
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <div>
-                <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
-                  <span style={{ fontWeight: 800, fontSize: 13, color: "#e2e8f0" }}>SILVER / GRAM</span>
-                  <span className="badge badge-muted" style={{ fontSize: 8.5, padding: "1px 5px" }}>LIVE</span>
-                </div>
-                <div style={{ fontSize: 10, color: "var(--text-muted)" }}>
-                  ${silverLive.usd_per_oz.toLocaleString("en-US")}/oz · FX ₹{silverLive.usdinr}
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <img
+                  src="/images/silver-bullion.jpg"
+                  alt="Silver"
+                  width={28}
+                  height={28}
+                  style={{ borderRadius: 7, objectFit: "cover", border: "1px solid rgba(203, 213, 225, 0.45)" }}
+                />
+                <div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
+                    <span style={{ fontWeight: 800, fontSize: 13, color: "#e2e8f0" }}>SILVER / GRAM</span>
+                    <span className="badge badge-muted" style={{ fontSize: 8.5, padding: "1px 5px" }}>LIVE</span>
+                  </div>
+                  <div style={{ fontSize: 10, color: "var(--text-muted)" }}>
+                    ${silverLive.usd_per_oz.toLocaleString("en-US")}/oz · FX ₹{silverLive.usdinr}
+                  </div>
                 </div>
               </div>
-              <Sparkline data={silverLive.sparkline} positive={silverLive.pct_change >= 0} width={60} height={22} />
+              <Sparkline data={silverLive.sparkline} positive={silverLive.pct_change >= 0} width={56} height={22} />
             </div>
 
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
@@ -246,6 +268,7 @@ export default function LiveHomePulse({
                   onClick={() => onSelectSymbol(u.symbol)}
                   style={{ display: "inline-flex", alignItems: "center", gap: 5 }}
                 >
+                  <SymbolLogo symbol={u.symbol} size={14} radius={4} />
                   <strong style={{ color: "var(--text-primary)" }}>{u.short}</strong>
                   <span className="mono">{u.price.toLocaleString("en-US")}</span>
                   <span className={`mono ${isPos ? "pos" : "neg"}`}>
@@ -271,8 +294,9 @@ export default function LiveHomePulse({
                 key={sym}
                 className={`chip ${activeSymbol === sym ? "active" : ""}`}
                 onClick={() => onSelectSymbol(sym)}
-                style={{ fontSize: 10, padding: "2px 7px" }}
+                style={{ fontSize: 10, padding: "2px 7px", display: "inline-flex", alignItems: "center", gap: 4 }}
               >
+                <SymbolLogo symbol={sym} size={13} radius={3} />
                 {sym}
               </button>
             ))}

@@ -1,5 +1,18 @@
 import React, { useState } from "react";
 import { Building2, Newspaper, RefreshCw, Sparkles } from "lucide-react";
+import SymbolLogo from "./SymbolLogo";
+
+function getSharkDomain(name = "") {
+  const n = name.toLowerCase();
+  if (n.includes("blackrock")) return "blackrock.com";
+  if (n.includes("jane street")) return "janestreet.com";
+  if (n.includes("j.p. morgan") || n.includes("jpmorgan")) return "jpmorganchase.com";
+  if (n.includes("dalio") || n.includes("bridgewater")) return "bridgewater.com";
+  if (n.includes("simons") || n.includes("renaissance")) return "rentec.com";
+  if (n.includes("damani") || n.includes("dmart")) return "dmartindia.com";
+  if (n.includes("citadel")) return "citadel.com";
+  return "";
+}
 
 export default function SharksHub({ sharksData, stockData, onSelectStock, onSelectStrategy, onRefresh }) {
   const [newsFilter, setNewsFilter] = useState("ALL");
@@ -121,8 +134,11 @@ export default function SharksHub({ sharksData, stockData, onSelectStock, onSele
                 gap: 6,
               }}
             >
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <strong style={{ fontSize: 13 }}>{p.name}</strong>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <SymbolLogo domain={getSharkDomain(p.name)} name={p.name} size={28} radius={7} />
+                  <strong style={{ fontSize: 13 }}>{p.name}</strong>
+                </div>
                 <span className="badge badge-cyan" style={{ fontSize: 9 }}>{p.tier}</span>
               </div>
               <div style={{ fontSize: 11, color: "var(--amber)", fontWeight: 600 }}>{p.key_figures}</div>
@@ -134,7 +150,13 @@ export default function SharksHub({ sharksData, stockData, onSelectStock, onSele
               </div>
               <div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginTop: 2 }}>
                 {p.watch_tickers.map((tk) => (
-                  <button key={tk} className="chip" onClick={() => onSelectStock(tk)}>
+                  <button
+                    key={tk}
+                    className="chip"
+                    style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
+                    onClick={() => onSelectStock(tk)}
+                  >
+                    <SymbolLogo symbol={tk} size={13} radius={3} />
                     {tk.replace(".NS", "")}
                   </button>
                 ))}

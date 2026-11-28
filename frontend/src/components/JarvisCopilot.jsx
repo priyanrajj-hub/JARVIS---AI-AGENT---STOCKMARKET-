@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Bot, Send, Calculator, ShieldAlert, Mic, MicOff, Volume2, VolumeX, X } from "lucide-react";
+import SymbolLogo from "./SymbolLogo";
 
 const QUICK_PROMPTS = [
   "Gold & Silver /g",
@@ -256,6 +257,19 @@ export default function JarvisCopilot({
           <div style={{ flex: 1, overflowY: "auto", padding: 10, display: "flex", flexDirection: "column", gap: 10 }}>
             {messages.length === 1 && (
               <div className="copilot-hero">
+                <img
+                  src="/images/jarvis-emblem.jpg"
+                  alt="J.A.R.V.I.S. AI"
+                  width={36}
+                  height={36}
+                  style={{
+                    borderRadius: 10,
+                    objectFit: "cover",
+                    marginBottom: 6,
+                    border: "1px solid rgba(6, 182, 212, 0.55)",
+                    boxShadow: "0 0 16px rgba(6, 182, 212, 0.25)",
+                  }}
+                />
                 <div style={{ fontSize: 13, fontWeight: 800, color: "var(--text-primary)" }}>
                   Your Smart AI Copilot for Live Markets
                 </div>
@@ -381,9 +395,12 @@ export default function JarvisCopilot({
       ) : (
         <div style={{ padding: 12, overflowY: "auto", display: "flex", flexDirection: "column", gap: 10 }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <div>
-              <div style={{ fontWeight: 800, fontSize: 14 }}>{activeSymbol}</div>
-              <div style={{ fontSize: 11, color: "var(--text-muted)" }}>Live LTP: ₹{ltp.toLocaleString("en-IN")}</div>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <SymbolLogo symbol={activeSymbol} size={26} />
+              <div>
+                <div style={{ fontWeight: 800, fontSize: 14 }}>{activeSymbol}</div>
+                <div style={{ fontSize: 11, color: "var(--text-muted)" }}>Live LTP: ₹{ltp.toLocaleString("en-IN")}</div>
+              </div>
             </div>
             <div style={{ display: "flex", gap: 4 }}>
               <button className={`chip ${product === "MIS" ? "active" : ""}`} onClick={() => setProduct("MIS")}>

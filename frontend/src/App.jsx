@@ -29,6 +29,7 @@ import ConnectorsHub from "./components/ConnectorsHub";
 import SharksHub from "./components/SharksHub";
 import ScreenerToolsPanel from "./components/ScreenerToolsPanel";
 import LiveHomePulse from "./components/LiveHomePulse";
+import SymbolLogo from "./components/SymbolLogo";
 
 const INTERVALS = ["1m", "5m", "15m", "1h", "1d"];
 
@@ -324,6 +325,13 @@ export default function App() {
       {/* Top Benchmark Ticker Bar */}
       <header className="top-bar">
         <div className="brand">
+          <img
+            src="/images/jarvis-emblem.jpg"
+            alt="J.A.R.V.I.S."
+            width={26}
+            height={26}
+            style={{ borderRadius: 7, objectFit: "cover", border: "1px solid rgba(6, 182, 212, 0.55)" }}
+          />
           <span className="brand-badge">J.A.R.V.I.S.</span>
           <span>LIVE TRADING & AI PREDICTOR</span>
         </div>
@@ -429,9 +437,12 @@ export default function App() {
             <div className="search-dropdown">
               {searchResults.map((item) => (
                 <div key={item.symbol} className="search-item" onMouseDown={() => handleSelectSymbol(item.symbol)}>
-                  <div>
-                    <div style={{ fontWeight: 700 }}>{item.symbol}</div>
-                    <div style={{ fontSize: 11, color: "var(--text-muted)" }}>{item.name}</div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <SymbolLogo symbol={item.symbol} name={item.name} size={22} />
+                    <div>
+                      <div style={{ fontWeight: 700 }}>{item.symbol}</div>
+                      <div style={{ fontSize: 11, color: "var(--text-muted)" }}>{item.name}</div>
+                    </div>
                   </div>
                   <span className="badge badge-muted" style={{ fontSize: 10 }}>{item.exchange}</span>
                 </div>
@@ -480,6 +491,7 @@ export default function App() {
                       }}
                       title={`${hw.name} (${hw.nifty_weight}% Nifty Weight) — ${hw.sentiment}`}
                     >
+                      <SymbolLogo symbol={hw.symbol} name={hw.name} size={15} radius={4} />
                       <span style={{ fontWeight: 700, color: "var(--text-primary)" }}>{hw.short}</span>
                       <span style={{ color: "var(--text-muted)", fontSize: 10 }}>{hw.nifty_weight}%</span>
                       <span className={`mono ${isPos ? "pos" : "neg"}`} style={{ fontWeight: 700 }}>
@@ -511,20 +523,23 @@ export default function App() {
               <div className="card" style={{ padding: "10px 14px" }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
-                    <div>
-                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                        <span style={{ fontSize: 18, fontWeight: 800 }}>{stockData?.symbol || activeSymbol}</span>
-                        {stockData?.sector_name && (
-                          <span className="badge badge-cyan">
-                            {stockData.sector_name}
-                            {stockData.sector_rank ? ` · Rank #${stockData.sector_rank}/15` : ""}
-                          </span>
-                        )}
-                        <span className="badge badge-muted">{stockData?.exchange || "NSE"}</span>
-                      </div>
-                      <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
-                        {stockData?.name || "Loading live quote..."} · Exchange Tick:{" "}
-                        <span className="mono">{stockData?.last_trade_ist || "—"}</span>
+                    <div style={{ display: "flex", alignItems: "center", gap: 11 }}>
+                      <SymbolLogo symbol={stockData?.symbol || activeSymbol} name={stockData?.name} size={34} radius={8} />
+                      <div>
+                        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                          <span style={{ fontSize: 18, fontWeight: 800 }}>{stockData?.symbol || activeSymbol}</span>
+                          {stockData?.sector_name && (
+                            <span className="badge badge-cyan">
+                              {stockData.sector_name}
+                              {stockData.sector_rank ? ` · Rank #${stockData.sector_rank}/15` : ""}
+                            </span>
+                          )}
+                          <span className="badge badge-muted">{stockData?.exchange || "NSE"}</span>
+                        </div>
+                        <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
+                          {stockData?.name || "Loading live quote..."} · Exchange Tick:{" "}
+                          <span className="mono">{stockData?.last_trade_ist || "—"}</span>
+                        </div>
                       </div>
                     </div>
 
@@ -1022,8 +1037,13 @@ export default function App() {
                       return (
                         <tr key={g.symbol}>
                           <td>
-                            <div style={{ fontWeight: 700 }}>{g.symbol}</div>
-                            <div style={{ fontSize: 11, color: "var(--text-muted)" }}>{g.display_name}</div>
+                            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                              <SymbolLogo symbol={g.symbol} name={g.display_name} size={22} />
+                              <div>
+                                <div style={{ fontWeight: 700 }}>{g.symbol}</div>
+                                <div style={{ fontSize: 11, color: "var(--text-muted)" }}>{g.display_name}</div>
+                              </div>
+                            </div>
                           </td>
                           <td className="mono">${g.price.toLocaleString("en-US")}</td>
                           <td className={`mono ${isPos ? "pos" : "neg"}`}>

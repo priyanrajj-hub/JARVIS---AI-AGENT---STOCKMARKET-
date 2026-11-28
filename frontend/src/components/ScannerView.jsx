@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { Radar, RefreshCw, SlidersHorizontal } from "lucide-react";
 import Sparkline from "./Sparkline";
+import SymbolLogo from "./SymbolLogo";
 
 const FILTERS = [
   { id: "heavyweights", label: "Core 8 Sector Top-3 Heavyweights" },
@@ -141,11 +142,16 @@ export default function ScannerView({ items = [], filter, onFilterChange, onCust
               return (
                 <tr key={row.symbol}>
                   <td>
-                    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                      <span style={{ fontWeight: 700 }}>{row.symbol.replace(".NS", "")}</span>
-                      {row.nifty50 && <span className="badge badge-cyan" style={{ fontSize: 9 }}>N50</span>}
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <SymbolLogo symbol={row.symbol} name={row.name} size={24} />
+                      <div>
+                        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                          <span style={{ fontWeight: 700 }}>{row.symbol.replace(".NS", "")}</span>
+                          {row.nifty50 && <span className="badge badge-cyan" style={{ fontSize: 9 }}>N50</span>}
+                        </div>
+                        <div style={{ fontSize: 11, color: "var(--text-muted)" }}>{row.name}</div>
+                      </div>
                     </div>
-                    <div style={{ fontSize: 11, color: "var(--text-muted)" }}>{row.name}</div>
                   </td>
                   <td>
                     <div style={{ fontSize: 12 }}>{row.sector_name}</div>

@@ -1,5 +1,27 @@
 import React, { useEffect, useState } from "react";
 import { Plug, GitBranch, Webhook, Send, Save, Coins, Globe } from "lucide-react";
+import SymbolLogo from "./SymbolLogo";
+
+const CONNECTOR_DOMAINS = {
+  yahoo_nse: "finance.yahoo.com",
+  screener: "screener.in",
+  coingecko: "coingecko.com",
+  fear_greed: "alternative.me",
+  open_er_fx: "open.er-api.com",
+  coderabbit: "coderabbit.ai",
+  gemini: "ai.google.dev",
+  openai: "openai.com",
+  ollama: "ollama.com",
+  finnhub: "finnhub.io",
+  alpha_vantage: "alphavantage.co",
+  news_fred_hf: "huggingface.co",
+  telegram: "telegram.org",
+  webhook: "discord.com",
+  tradingview: "tradingview.com",
+  zerodha: "kite.zerodha.com",
+  dhan: "dhan.co",
+  alpaca: "alpaca.markets",
+};
 
 export default function ConnectorsHub({ connectorsData, onSaveSettings, onTestAlert, onSimulateWebhook, onSelectStock, onRefresh }) {
   const [geminiKey, setGeminiKey] = useState("");
@@ -133,7 +155,10 @@ export default function ConnectorsHub({ connectorsData, onSaveSettings, onTestAl
                   onClick={() => onSelectStock?.(c.symbol)}
                   title={`Open ${c.symbol} live chart`}
                 >
-                  <div className="metric-label">{c.name} ({c.symbol})</div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 3 }}>
+                    <SymbolLogo symbol={c.symbol} name={c.name} size={18} radius={5} />
+                    <div className="metric-label" style={{ marginBottom: 0 }}>{c.name} ({c.symbol})</div>
+                  </div>
                   <div className="metric-val mono">${c.usd.toLocaleString("en-US")} · ₹{c.inr.toLocaleString("en-IN")}</div>
                   <div className={`mono ${isPos ? "pos" : "neg"}`} style={{ fontSize: 11, fontWeight: 700 }}>
                     24h: {isPos ? "+" : ""}{c.change_24h.toFixed(2)}%
@@ -197,7 +222,16 @@ export default function ConnectorsHub({ connectorsData, onSaveSettings, onTestAl
             return (
               <div key={c.id} style={{ background: "var(--bg-root)", border: "1px solid var(--border)", borderRadius: 8, padding: 10 }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
-                  <strong style={{ fontSize: 12 }}>{c.name}</strong>
+                  <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
+                    <SymbolLogo
+                      domain={CONNECTOR_DOMAINS[c.id] || ""}
+                      localSrc={c.id === "rag_pipeline" ? "/images/jarvis-emblem.jpg" : ""}
+                      name={c.name}
+                      size={20}
+                      radius={5}
+                    />
+                    <strong style={{ fontSize: 12 }}>{c.name}</strong>
+                  </div>
                   <span className={`badge ${good ? "badge-green" : "badge-amber"}`} style={{ fontSize: 9 }}>
                     {c.status}
                   </span>
