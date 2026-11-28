@@ -30,6 +30,7 @@ export default function JarvisCopilot({
   onSelectStock,
   onPlaceOrder,
   onAskJarvis,
+  onOpenConnectors,
   mobileOpen = false,
   onCloseMobile,
 }) {
@@ -253,6 +254,51 @@ export default function JarvisCopilot({
           </div>
 
           <div style={{ flex: 1, overflowY: "auto", padding: 10, display: "flex", flexDirection: "column", gap: 10 }}>
+            {messages.length === 1 && (
+              <div className="copilot-hero">
+                <div style={{ fontSize: 13, fontWeight: 800, color: "var(--text-primary)" }}>
+                  Your Smart AI Copilot for Live Markets
+                </div>
+                <div style={{ fontSize: 10.5, color: "var(--text-secondary)", marginTop: 2 }}>
+                  Zero-Hallucination RAG · NSE · Gold/Silver /g · US Markets
+                </div>
+                <div className="copilot-prompt-grid">
+                  {[
+                    ["Live Gold & Silver Rate per gram", "Gold & Silver /g"],
+                    ["US Markets, S&P 500 & NASDAQ Pulse", "US Markets"],
+                    ["Check Heavyweight Sideways Conflict", "Heavyweight Conflict?"],
+                    ["Top Screener Setups for ₹10K Capital", "Screener Fundamentals"],
+                    ["Big 3 (BlackRock, Jane St, JPM) Intel", "Big 3 & Sharks Intel?"],
+                    ["Best Intraday Longs & Sector Leaders", "Best Longs now"],
+                  ].map(([label, q]) => (
+                    <button key={q} className="copilot-prompt-card" onClick={() => sendMessage(q)}>
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                {onOpenConnectors && (
+                  <div
+                    style={{
+                      marginTop: 8,
+                      padding: "6px 8px",
+                      borderRadius: 7,
+                      background: "rgba(245, 158, 11, 0.1)",
+                      border: "1px solid rgba(245, 158, 11, 0.3)",
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: 6,
+                      fontSize: 10.5,
+                    }}
+                  >
+                    <span style={{ color: "#fde68a", textAlign: "left" }}>Connect Gemini / Ollama / Finnhub / Webhooks</span>
+                    <button type="button" className="btn btn-sm" style={{ background: "#f59e0b", color: "#000", borderColor: "transparent", fontWeight: 700 }} onClick={onOpenConnectors}>
+                      API Keys
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
             {messages.map((m, idx) => (
               <div
                 key={idx}
@@ -377,6 +423,19 @@ export default function JarvisCopilot({
                   value={capital}
                   onChange={(e) => setCapital(Number(e.target.value) || 0)}
                 />
+                <div style={{ display: "flex", gap: 3, marginTop: 4 }}>
+                  {[[10000, "10K"], [25000, "25K"], [50000, "50K"], [100000, "1L"]].map(([amt, lbl]) => (
+                    <button
+                      key={amt}
+                      type="button"
+                      className={`chip ${capital === amt ? "active" : ""}`}
+                      style={{ padding: "1px 5px", fontSize: 9.5 }}
+                      onClick={() => setCapital(amt)}
+                    >
+                      ₹{lbl}
+                    </button>
+                  ))}
+                </div>
               </div>
               <div>
                 <div className="metric-label">Risk % / Trade</div>

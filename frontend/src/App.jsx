@@ -80,6 +80,20 @@ export default function App() {
   });
 
   const wsRef = useRef(null);
+  const searchInputRef = useRef(null);
+
+  // Press "/" to focus Search (Delta Exchange UX)
+  useEffect(() => {
+    const onKey = (e) => {
+      const tag = (e.target?.tagName || "").toLowerCase();
+      if (e.key === "/" && tag !== "input" && tag !== "textarea") {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   // Live IST clock
   useEffect(() => {
@@ -356,6 +370,13 @@ export default function App() {
               </span>
             </button>
           )}
+          <button
+            className="btn btn-sm"
+            onClick={() => setActiveTab("connectors")}
+            title="Configure API Keys, Ollama & TradingView Webhooks"
+          >
+            <Plug size={12} className="cyan" /> API & Keys
+          </button>
         </div>
       </header>
 
@@ -394,13 +415,16 @@ export default function App() {
             style={{ position: "absolute", left: 10, top: 8, color: "var(--text-muted)" }}
           />
           <input
+            ref={searchInputRef}
             className="search-input"
-            placeholder="Search any NSE / Global stock (e.g. HAL, INFY, NVDA)..."
+            style={{ paddingRight: 28 }}
+            placeholder="Search any NSE / US / Gold stock..."
             value={searchQ}
             onChange={(e) => setSearchQ(e.target.value)}
             onFocus={() => searchResults.length && setShowDropdown(true)}
             onBlur={() => window.setTimeout(() => setShowDropdown(false), 180)}
           />
+          <span className="kbd-hint">/</span>
           {showDropdown && searchResults.length > 0 && (
             <div className="search-dropdown">
               {searchResults.map((item) => (
@@ -1028,6 +1052,7 @@ export default function App() {
           onSelectStock={handleSelectSymbol}
           onPlaceOrder={handlePlaceOrder}
           onAskJarvis={handleAskJarvis}
+          onOpenConnectors={() => setActiveTab("connectors")}
           mobileOpen={mobileAiOpen}
           onCloseMobile={() => setMobileAiOpen(false)}
         />

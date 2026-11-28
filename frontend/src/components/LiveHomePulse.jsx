@@ -70,8 +70,20 @@ export default function LiveHomePulse({
                 </span>
               </div>
 
+              {idx.day_high > idx.day_low && (
+                <div className="range-bar" title={`Day Range Position: ${idx.day_low} - ${idx.day_high}`}>
+                  <div
+                    className="range-fill"
+                    style={{
+                      width: `${Math.max(4, Math.min(100, ((idx.price - idx.day_low) / (idx.day_high - idx.day_low)) * 100))}%`,
+                      background: isPos ? "linear-gradient(90deg, #06b6d4, #10b981)" : "linear-gradient(90deg, #f59e0b, #ef4444)",
+                    }}
+                  />
+                </div>
+              )}
+
               <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, color: "var(--text-muted)" }}>
-                <span className="mono">Rng: {idx.day_low}–{idx.day_high}</span>
+                <span className="mono">L: {idx.day_low} · H: {idx.day_high}</span>
                 <span>{idx.last_trade_ist?.slice(11, 16) || "IST"}</span>
               </div>
             </div>
