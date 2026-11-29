@@ -10,6 +10,7 @@ import asyncio
 import csv
 import io
 import os
+import time
 from typing import Any, Dict, List, Optional
 
 from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
@@ -39,6 +40,7 @@ from .market_data import (
 )
 from .paper_trader import close_position, get_portfolio, place_order, reset_account
 from .predictor import run_ml_prediction
+from .ai_insights import compute_ai_insights
 from .quant_algos import compute_all_strategies
 from .screener_tools import compute_trading_tools, fetch_screener
 from .sectors import BENCHMARK_INDICES, CORE_SECTOR_IDS, GLOBAL_WATCHLIST, SECTORS, SYMBOL_LOOKUP, US_BENCHMARK_INDICES
@@ -421,6 +423,7 @@ async def get_stock_analysis(symbol: str, interval: str = "5m", force: bool = Fa
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    t_ai_start = time.perf_counter()
     tech = compute_technicals(chart_data["df"], interval=interval)
     ml_pred = run_ml_prediction(tech["df"], interval=interval, steps_ahead=12)
 
@@ -450,6 +453,15 @@ async def get_stock_analysis(symbol: str, interval: str = "5m", force: bool = Fa
         is_top3_heavyweight=(chart_data["symbol"] in core_hw_syms),
     )
     blueprint = strategy_bundle["strategies"]["jarvis_youtube"]
+    ai_inference_ms = (time.perf_counter() - t_ai_start) * 1000.0
+    ai_insights = compute_ai_insights(
+        df=tech["df"],
+        snapshot=tech["snapshot"],
+        prediction=ml_pred,
+        blueprint=blueprint,
+        strategy_options=strategy_bundle,
+        inference_ms=ai_inference_ms,
+    )
 
     tools = compute_trading_tools(
         price=chart_data["price"],
@@ -488,6 +500,7 @@ async def get_stock_analysis(symbol: str, interval: str = "5m", force: bool = Fa
         "prediction": ml_pred,
         "blueprint": blueprint,
         "strategy_options": strategy_bundle,
+        "ai_insights": ai_insights,
         "tools": tools,
     }
 

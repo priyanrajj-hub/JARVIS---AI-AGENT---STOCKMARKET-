@@ -388,7 +388,13 @@ def fetch_delta_account_summary(api_key: str, api_secret: str) -> Dict[str, Any]
         return {"error": str(e)}
 
 
+_GIT_CACHE: Tuple[float, Dict[str, Any]] | None = None
+
+
 def _get_git_status() -> Dict[str, Any]:
+    global _GIT_CACHE
+    if _GIT_CACHE and (time.time() - _GIT_CACHE[0]) < 120.0:
+        return _GIT_CACHE[1]
     coderabbit_present = os.path.isfile(os.path.join(ROOT_DIR, ".coderabbit.yaml"))
     ci_present = os.path.isfile(os.path.join(ROOT_DIR, ".github", "workflows", "ci.yml"))
     branch = "main"
@@ -400,13 +406,15 @@ def _get_git_status() -> Dict[str, Any]:
         remote = subprocess.check_output(["git", "-C", ROOT_DIR, "remote", "get-url", "origin"], text=True, timeout=3).strip()
     except Exception:
         pass
-    return {
+    out = {
         "remote": remote,
         "branch": branch,
         "commit": commit,
         "coderabbit_configured": coderabbit_present,
         "github_actions_ci": ci_present,
     }
+    _GIT_CACHE = (time.time(), out)
+    return out
 
 
 def get_connectors_overview() -> Dict[str, Any]:

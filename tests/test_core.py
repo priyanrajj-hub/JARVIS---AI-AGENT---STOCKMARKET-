@@ -197,3 +197,21 @@ def test_delta_macro_and_connectors_overview():
         assert expected_id in ids
     assert isinstance(ov.get("delta_live"), list)
     assert isinstance(ov.get("treasury_rates"), list)
+
+
+def test_ai_insights_and_attribution():
+    from backend.ai_insights import compute_ai_insights
+
+    df = _make_sample_ohlcv(120)
+    tech = compute_technicals(df, interval="5m")
+    ml = run_ml_prediction(tech["df"], interval="5m", steps_ahead=12)
+    quotes = {"^INDIAVIX": {"price": 16.5, "pct_change": -1.2}}
+    bundle = compute_all_strategies(tech["df"], tech["snapshot"], ml, quotes, nifty_pct=0.5, sector_pct=0.8, sector_rank=2)
+    bp = bundle["strategies"]["jarvis_youtube"]
+
+    insights = compute_ai_insights(tech["df"], tech["snapshot"], ml, bp, bundle, inference_ms=42.5)
+    assert len(insights["factors"]) == 6
+    assert 0.0 <= insights["half_kelly_pct"] <= 25.0
+    assert insights["volatility_regime"] in ("LOW VOLATILITY", "NORMAL VOLATILITY", "HIGH VOLATILITY")
+    assert insights["inference_ms"] == 42.5
+    assert insights["mc_p10"] <= insights["mc_p90"]

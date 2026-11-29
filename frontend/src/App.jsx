@@ -31,6 +31,7 @@ import ScreenerToolsPanel from "./components/ScreenerToolsPanel";
 import LiveHomePulse from "./components/LiveHomePulse";
 import SymbolLogo, { getNewsDomain } from "./components/SymbolLogo";
 import SectorImage from "./components/SectorImage";
+import AiInsightsPanel from "./components/AiInsightsPanel";
 
 const INTERVALS = ["1m", "5m", "15m", "1h", "1d"];
 
@@ -899,6 +900,12 @@ export default function App() {
                   )}
                 </div>
               </div>
+
+              {/* AI Deep Insights, 6-Factor Attribution & Quantitative Benchmark */}
+              <AiInsightsPanel
+                insights={stockData?.ai_insights}
+                currencySymbol={stockData?.currency === "USD" ? "$" : "₹"}
+              />
 
               {/* Screener.in Live Fundamentals & Pro Intraday Tools (₹10K 5x MIS, Fib, Fees) */}
               <ScreenerToolsPanel
