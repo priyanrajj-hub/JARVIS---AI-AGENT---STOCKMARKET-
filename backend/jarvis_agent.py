@@ -150,6 +150,32 @@ async def answer_jarvis_query(
             suggested_sym = "GC=F" if "gold" in q else ("SI=F" if "silver" in q else "^GSPC")
             reply_text = "\n".join(lines)
 
+        elif any(k in q for k in ("delta", "btc futures", "eth futures", "perpetual", "funding rate", "crypto futures", "delta exchange")):
+            from .connectors import fetch_delta_live_sync
+            delta_instruments = fetch_delta_live_sync()
+            lines = ["**Delta Exchange India — Live Crypto Futures & Perpetuals** `[LIVE-DELTA]`"]
+            if delta_instruments:
+                for inst in delta_instruments:
+                    sign = "+" if inst["change_pct"] >= 0 else ""
+                    funding_str = ""
+                    if inst.get("funding_rate") is not None:
+                        funding_str = f" | Funding: `{inst['funding_rate'] * 100:+.4f}%`"
+                    vol_str = f" | Vol: `${inst['volume_usd'] / 1_000_000:.1f}M`" if inst.get("volume_usd", 0) > 0 else ""
+                    lines.append(
+                        f"- **{inst['coin']} {inst['kind']}** (`{inst['symbol']}`):"
+                        f" `${inst['price_usd']:,.0f}`"
+                        f" ({sign}{inst['change_pct']:.2f}%)"
+                        f" · Mark `${inst['mark_price']:,.0f}`"
+                        f"{funding_str}{vol_str}"
+                    )
+                lines.append("")
+                lines.append("*Source: Delta Exchange India Public REST API (api.india.delta.exchange) — no API key required for market data.*")
+                lines.append("*Add Delta API Key & Secret in Connectors → Plugins tab to enable wallet & order features.*")
+            else:
+                lines.append("- Delta Exchange India feed unavailable. Check internet connectivity to api.india.delta.exchange.")
+            suggested_sym = "BTC-USD"
+            reply_text = "\n".join(lines)
+
         elif any(k in q for k in ("heavyweight", "sideways", "conflict", "regime", "nifty move", "expiry")):
             lines = [
                 f"**Nifty 50 Regime (`{vlogic.get('market_regime', 'SELECTIVE')}`)** `[LIVE-HEAVYWEIGHTS]` — Nifty `{nifty_price:,.2f}` ({nifty_pct:+.2f}%, {vlogic.get('nifty_sentiment', {}).get('label', '')})",

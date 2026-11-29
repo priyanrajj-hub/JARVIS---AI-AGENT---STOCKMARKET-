@@ -29,7 +29,7 @@ import ConnectorsHub from "./components/ConnectorsHub";
 import SharksHub from "./components/SharksHub";
 import ScreenerToolsPanel from "./components/ScreenerToolsPanel";
 import LiveHomePulse from "./components/LiveHomePulse";
-import SymbolLogo from "./components/SymbolLogo";
+import SymbolLogo, { getNewsDomain } from "./components/SymbolLogo";
 import SectorImage from "./components/SectorImage";
 
 const INTERVALS = ["1m", "5m", "15m", "1h", "1d"];
@@ -894,6 +894,7 @@ export default function App() {
           {activeTab === "heatmaps" && (
             <HeatmapsHub
               heatmapData={heatmapData}
+              niftyBenchmark={overview?.benchmarks?.[0]}
               onSelectStock={handleSelectSymbol}
               onRefresh={() => loadOverviewAndSectors(true)}
             />
@@ -998,10 +999,18 @@ export default function App() {
                           gap: 10,
                         }}
                       >
-                        <div>
-                          <div style={{ fontWeight: 600, fontSize: 13 }}>{n.title}</div>
-                          <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 3 }}>
-                            {n.source} · {n.published}
+                        <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
+                          <SymbolLogo
+                            domain={getNewsDomain(n.source)}
+                            name={n.source || "News"}
+                            size={26}
+                            radius={6}
+                          />
+                          <div>
+                            <div style={{ fontWeight: 600, fontSize: 13 }}>{n.title}</div>
+                            <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 3 }}>
+                              {n.source} · {n.published}
+                            </div>
                           </div>
                         </div>
                         <span

@@ -114,6 +114,104 @@ function getColors(key = "") {
   return PALETTE[Math.abs(h) % PALETTE.length];
 }
 
+export const NEWS_SOURCE_DOMAINS = {
+  "simply wall st": "simplywall.st",
+  "upstox": "upstox.com",
+  "groww": "groww.in",
+  "economic times": "economictimes.indiatimes.com",
+  "the economic times": "economictimes.indiatimes.com",
+  "moneycontrol": "moneycontrol.com",
+  "livemint": "livemint.com",
+  "mint": "livemint.com",
+  "reuters": "reuters.com",
+  "bloomberg": "bloomberg.com",
+  "cnbc": "cnbc.com",
+  "cnbc tv18": "cnbctv18.com",
+  "yahoo finance": "finance.yahoo.com",
+  "business standard": "business-standard.com",
+  "ndtv profit": "ndtvprofit.com",
+  "zee business": "zeebiz.com",
+  "facebook": "facebook.com",
+  "open magazine": "openthemagazine.com",
+  "the hindu": "thehindu.com",
+  "financial express": "financialexpress.com",
+  "investing.com": "investing.com",
+  "seeking alpha": "seekingalpha.com",
+  "marketwatch": "marketwatch.com",
+  "barron's": "barrons.com",
+  "forbes": "forbes.com",
+  "fortune": "fortune.com",
+  "times of india": "timesofindia.indiatimes.com",
+  "angel one": "angelone.in",
+  "zerodha": "zerodha.com",
+  "5paisa": "5paisa.com",
+  "motilal oswal": "motilaloswal.com",
+  "business today": "businesstoday.in",
+  "mintgenie": "livemint.com",
+  "investing": "investing.com",
+  "benzinga": "benzinga.com",
+  "motley fool": "fool.com",
+};
+
+export function getNewsDomain(source = "") {
+  const s = source.trim().toLowerCase();
+  if (!s) return "";
+  if (NEWS_SOURCE_DOMAINS[s]) return NEWS_SOURCE_DOMAINS[s];
+  for (const [key, dom] of Object.entries(NEWS_SOURCE_DOMAINS)) {
+    if (s.includes(key)) return dom;
+  }
+  return "";
+}
+
+function CustomAssetSvg({ symbol, size, radius }) {
+  if (symbol === "USDINR=X") {
+    return (
+      <svg width={size} height={size} viewBox="0 0 32 32" style={{ borderRadius: radius, flexShrink: 0 }}>
+        <defs>
+          <linearGradient id="fxGrad" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="#0284c7" />
+            <stop offset="100%" stopColor="#10b981" />
+          </linearGradient>
+        </defs>
+        <rect width="32" height="32" rx="7" fill="url(#fxGrad)" />
+        <text x="8" y="15" fill="#fff" fontSize="10" fontWeight="800" fontFamily="Inter,sans-serif">$</text>
+        <text x="16" y="25" fill="#ecfdf5" fontSize="11" fontWeight="800" fontFamily="Inter,sans-serif">₹</text>
+      </svg>
+    );
+  }
+  if (symbol === "CL=F" || symbol === "BZ=F") {
+    const isBrent = symbol === "BZ=F";
+    return (
+      <svg width={size} height={size} viewBox="0 0 32 32" style={{ borderRadius: radius, flexShrink: 0 }}>
+        <defs>
+          <linearGradient id={`oilGrad_${symbol}`} x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor={isBrent ? "#b91c1c" : "#d97706"} />
+            <stop offset="100%" stopColor={isBrent ? "#f87171" : "#fbbf24"} />
+          </linearGradient>
+        </defs>
+        <rect width="32" height="32" rx="7" fill="#0f172a" stroke={`url(#oilGrad_${symbol})`} strokeWidth="1.5" />
+        <path d="M16 6 C16 6 23 14.5 23 19.2 A7 7 0 0 1 9 19.2 C9 14.5 16 6 16 6 Z" fill={`url(#oilGrad_${symbol})`} />
+        <circle cx="13.5" cy="20" r="1.5" fill="#fff" opacity="0.6" />
+      </svg>
+    );
+  }
+  if (symbol === "^BSESN") {
+    return (
+      <svg width={size} height={size} viewBox="0 0 32 32" style={{ borderRadius: radius, flexShrink: 0 }}>
+        <defs>
+          <linearGradient id="bseGrad" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="#1d4ed8" />
+            <stop offset="100%" stopColor="#06b6d4" />
+          </linearGradient>
+        </defs>
+        <rect width="32" height="32" rx="7" fill="url(#bseGrad)" />
+        <text x="16" y="20" textAnchor="middle" fill="#fff" fontSize="10" fontWeight="900" fontFamily="Inter,sans-serif">BSE</text>
+      </svg>
+    );
+  }
+  return null;
+}
+
 export default function SymbolLogo({
   symbol = "",
   name = "",
@@ -124,10 +222,13 @@ export default function SymbolLogo({
 }) {
   const [imgError, setImgError] = useState(false);
 
+  const customSvg = !localSrc && !domain ? CustomAssetSvg({ symbol, size, radius }) : null;
+  if (customSvg) return customSvg;
+
   let resolvedSrc = localSrc;
   if (!resolvedSrc) {
-    if (symbol === "GC=F") resolvedSrc = "/images/gold-bullion.jpg";
-    else if (symbol === "SI=F") resolvedSrc = "/images/silver-bullion.jpg";
+    if (symbol === "GC=F" || symbol === "GOLDBEES.NS") resolvedSrc = "/images/gold-bullion.jpg";
+    else if (symbol === "SI=F" || symbol === "SILVERBEES.NS") resolvedSrc = "/images/silver-bullion.jpg";
     else {
       const dom = domain || COMPANY_DOMAINS[symbol];
       if (dom) {

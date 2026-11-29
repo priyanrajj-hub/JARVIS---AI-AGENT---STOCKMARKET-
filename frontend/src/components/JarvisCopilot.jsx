@@ -5,6 +5,8 @@ import SymbolLogo from "./SymbolLogo";
 const QUICK_PROMPTS = [
   "Gold & Silver /g",
   "US Markets",
+  "BTC Futures on Delta?",
+  "Delta Exchange funding rate?",
   "Screener Fundamentals",
   "Big 3 & Sharks Intel?",
   "Heavyweight Conflict?",

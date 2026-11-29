@@ -5,8 +5,9 @@ Supports:
   - Zero-Hallucination RAG + Optional Google Gemini / OpenAI-compatible LLM Synthesis
   - Telegram Bot Alerts + Discord / Slack / Custom Webhook Alerts
   - TradingView Live Webhook Receiver & Event Log
-  - Broker Bridges (Zerodha Kite, DhanHQ, Alpaca US) with Paper Live Fallback
+  - Broker Bridges (Zerodha Kite, DhanHQ, Alpaca US, Delta Exchange India) with Paper Live Fallback
   - GitHub & CodeRabbit CI/Review status
+  - Delta Exchange India: Live BTC/ETH/SOL Futures + Perpetuals via public REST API
 """
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ DB_PATH = os.path.join(ROOT_DIR, "data", "jarvis_trading.db")
 _CRYPTO_CACHE: Tuple[float, List[Dict[str, Any]]] | None = None
 _FG_CACHE: Tuple[float, Dict[str, Any]] | None = None
 _FX_CACHE: Tuple[float, Dict[str, Any]] | None = None
+_DELTA_CACHE: Tuple[float, List[Dict[str, Any]]] | None = None
 
 
 def fetch_fear_greed_sync() -> Dict[str, Any]:
@@ -198,6 +200,152 @@ def fetch_live_crypto_sync() -> List[Dict[str, Any]]:
     return _CRYPTO_CACHE[1] if _CRYPTO_CACHE else []
 
 
+# ---------------------------------------------------------------------------
+# Delta Exchange India — Live Futures / Perpetuals (public REST, no auth needed)
+# ---------------------------------------------------------------------------
+_DELTA_PRODUCTS = [
+    # (symbol on Delta API,  display_name, kind)
+    ("BTCUSDT",   "Bitcoin Perpetual",   "PERP"),
+    ("ETHUSDT",   "Ethereum Perpetual",  "PERP"),
+    ("SOLUSDT",   "Solana Perpetual",    "PERP"),
+    ("BTCUSD_28NOV2025", "BTC Futures (Nov)",  "FUTURES"),
+    ("ETHUSD_28NOV2025", "ETH Futures (Nov)",  "FUTURES"),
+]
+
+_DELTA_BASE = "https://api.india.delta.exchange"
+
+
+def fetch_delta_live_sync() -> List[Dict[str, Any]]:
+    """Fetch live BTC/ETH/SOL perpetuals & nearest futures from Delta Exchange India public API."""
+    global _DELTA_CACHE
+    if _DELTA_CACHE and (time.time() - _DELTA_CACHE[0]) < 20.0:
+        return _DELTA_CACHE[1]
+    out: List[Dict[str, Any]] = []
+    try:
+        # Step 1: get all products to find valid symbol names dynamically
+        prod_resp = cffi_requests.get(
+            f"{_DELTA_BASE}/v2/products?contract_types=perpetual_futures,call_options,put_options,futures",
+            impersonate="chrome",
+            timeout=8,
+        )
+        products_map: Dict[str, int] = {}  # symbol -> product_id
+        if prod_resp.status_code == 200:
+            for p in prod_resp.json().get("result", []):
+                sym = p.get("symbol", "")
+                pid = p.get("id")
+                if pid and sym:
+                    products_map[sym] = pid
+
+        # Step 2: fetch tickers for known perpetuals + find nearest futures
+        wanted_symbols: List[str] = []
+        for sym, _name, kind in _DELTA_PRODUCTS[:3]:  # first 3 are PERP
+            wanted_symbols.append(sym)
+
+        # Find the nearest futures by expiry (sorted ascending)
+        for base_coin in ["BTCUSD", "ETHUSD"]:
+            futures = sorted(
+                [s for s in products_map if s.startswith(base_coin + "_")],
+                key=lambda s: s.split("_")[-1] if "_" in s else "ZZZZ",
+            )
+            if futures:
+                wanted_symbols.append(futures[0])  # nearest expiry
+
+        for sym in wanted_symbols:
+            try:
+                r = cffi_requests.get(
+                    f"{_DELTA_BASE}/v2/tickers/{sym}",
+                    impersonate="chrome",
+                    timeout=6,
+                )
+                if r.status_code == 200:
+                    t = r.json().get("result", {})
+                    if not t:
+                        continue
+                    close = float(t.get("close", 0) or 0)
+                    mark   = float(t.get("mark_price", 0) or 0)
+                    spot   = float(t.get("spot_price", 0) or 0)
+                    chg_pct = float(t.get("price_change_percent", 0) or 0)
+                    vol    = float(t.get("volume", 0) or 0)
+                    oi     = float(t.get("open_interest", 0) or 0)
+                    funding = t.get("funding_rate")
+                    # Determine display name and kind
+                    kind_label = "PERP" if "USD" == sym[-3:] and not sym[6:7] == "_" else "FUTURES"
+                    for ps, pname, pk in _DELTA_PRODUCTS:
+                        if ps == sym:
+                            kind_label = pk
+                            break
+                    # clean up symbol for display
+                    coin = sym[:3] if len(sym) >= 3 else sym
+                    out.append({
+                        "symbol": sym,
+                        "coin": coin,
+                        "name": f"{coin} {'Perpetual' if kind_label == 'PERP' else 'Futures'}",
+                        "kind": kind_label,
+                        "price_usd": round(close or mark or spot, 2),
+                        "mark_price": round(mark, 2),
+                        "spot_price": round(spot, 2),
+                        "change_pct": round(chg_pct, 3),
+                        "volume_usd": round(vol, 0),
+                        "open_interest": round(oi, 0),
+                        "funding_rate": round(float(funding), 6) if funding is not None else None,
+                    })
+            except Exception:
+                continue
+    except Exception:
+        pass
+
+    if out:
+        _DELTA_CACHE = (time.time(), out)
+        return out
+    return _DELTA_CACHE[1] if _DELTA_CACHE else []
+
+
+def fetch_delta_account_summary(api_key: str, api_secret: str) -> Dict[str, Any]:
+    """
+    Fetch Delta Exchange India account summary (wallet balance, open positions).
+    Requires the user's API key & secret (stored encrypted in connector_settings).
+    Uses HMAC-SHA256 request signing per Delta Exchange API spec.
+    """
+    if not api_key or not api_secret:
+        return {"error": "Delta API key & secret not configured"}
+    import hashlib
+    import hmac
+    try:
+        timestamp = str(int(time.time()))
+        method = "GET"
+        path = "/v2/wallet/balances"
+        payload = ""
+        signature_data = method + timestamp + path + payload
+        sig = hmac.new(api_secret.encode(), signature_data.encode(), hashlib.sha256).hexdigest()
+        headers = {
+            "api-key": api_key,
+            "timestamp": timestamp,
+            "signature": sig,
+            "Content-Type": "application/json",
+        }
+        r = cffi_requests.get(
+            f"{_DELTA_BASE}{path}",
+            headers=headers,
+            impersonate="chrome",
+            timeout=8,
+        )
+        if r.status_code == 200:
+            data = r.json().get("result", [])
+            balances = [
+                {
+                    "currency": b.get("currency", {}).get("symbol", "?"),
+                    "available": float(b.get("available_balance", 0) or 0),
+                    "total":     float(b.get("balance", 0) or 0),
+                }
+                for b in data
+                if float(b.get("balance", 0) or 0) > 0
+            ]
+            return {"balances": balances, "raw_count": len(data)}
+        return {"error": f"HTTP {r.status_code}", "detail": r.text[:200]}
+    except Exception as e:
+        return {"error": str(e)}
+
+
 def _get_git_status() -> Dict[str, Any]:
     coderabbit_present = os.path.isfile(os.path.join(ROOT_DIR, ".coderabbit.yaml"))
     ci_present = os.path.isfile(os.path.join(ROOT_DIR, ".github", "workflows", "ci.yml"))
@@ -230,6 +378,8 @@ def get_connectors_overview() -> Dict[str, Any]:
     kite_key = get_setting("kite_api_key") or os.environ.get("ZERODHA_API_KEY", "")
     dhan_id = get_setting("dhan_client_id")
     alpaca_key = get_setting("alpaca_key_id") or os.environ.get("ALPACA_API_KEY", "")
+    delta_key = get_setting("delta_api_key") or os.environ.get("DELTA_API_KEY", "")
+    delta_secret = get_setting("delta_api_secret") or os.environ.get("DELTA_API_SECRET", "")
     finnhub_key = get_setting("finnhub_api_key") or os.environ.get("FINNHUB_API_KEY", "")
     av_key = get_setting("alpha_vantage_api_key") or os.environ.get("ALPHA_VANTAGE_API_KEY", "")
     newsapi_key = get_setting("news_api_key") or os.environ.get("NEWS_API_KEY", "")
@@ -242,12 +392,14 @@ def get_connectors_overview() -> Dict[str, Any]:
     crypto_live = fetch_live_crypto_sync()
     fg_live = fetch_fear_greed_sync()
     fx_live = fetch_live_forex_sync()
+    delta_live = fetch_delta_live_sync()
 
     return {
         "github_coderabbit": _get_git_status(),
         "crypto_live": crypto_live,
         "fear_greed": fg_live,
         "forex_live": fx_live,
+        "delta_live": delta_live,
         "connectors": [
             {
                 "id": "yahoo_live_feed",
@@ -382,6 +534,15 @@ def get_connectors_overview() -> Dict[str, Any]:
                 "status": "CONFIGURED" if alpaca_key else "OPTIONAL",
                 "detail": "Alpaca API credentials configured" if alpaca_key else "Optional US live/paper trading execution bridge",
             },
+            {
+                "id": "delta_exchange",
+                "name": "Delta Exchange India (Crypto Futures)",
+                "category": "Brokers · Crypto Derivatives",
+                "status": "CONNECTED" if delta_live else ("CONFIGURED" if delta_key else "OPTIONAL"),
+                "detail": (
+                    f"Live feed: {len(delta_live)} instruments · API key {'saved' if delta_key else 'not configured (public feed active)'}"
+                ),
+            },
         ],
         "settings": {
             "has_gemini_key": bool(gemini_key),
@@ -402,6 +563,7 @@ def get_connectors_overview() -> Dict[str, Any]:
             "dhan_client_id": dhan_id,
             "has_alpaca_key": bool(alpaca_key),
             "broker_mode": broker_mode,
+            "has_delta_key": bool(delta_key),
         },
         "recent_webhooks": get_webhook_events(15),
     }

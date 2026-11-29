@@ -1,4 +1,4 @@
-"""
+﻿"""
 Zero-Hallucination RAG & Verified Evidence Pipeline for J.A.R.V.I.S.
 
 4-Stage Grounded Pipeline:
@@ -185,14 +185,20 @@ def _build_live_chunks(
     silver = market_overview.get("silver_live") or {}
     us_idx = market_overview.get("us_indices") or []
     fg = market_overview.get("fear_greed") or {}
+    # Delta Exchange live crypto futures
+    try:
+        from .connectors import fetch_delta_live_sync
+        delta_instruments = fetch_delta_live_sync()
+    except Exception:
+        delta_instruments = []
     gold_txt = (
-        f" Live Gold Rate: ₹{gold.get('inr_24k_1g')}/g 24K, ₹{gold.get('inr_22k_1g')}/g 22K "
-        f"(${gold.get('usd_per_oz')}/oz, {gold.get('pct_change', 0):+.2f}%, GOLDBEES ₹{gold.get('goldbees_price')})."
+        f" Live Gold Rate: â‚¹{gold.get('inr_24k_1g')}/g 24K, â‚¹{gold.get('inr_22k_1g')}/g 22K "
+        f"(${gold.get('usd_per_oz')}/oz, {gold.get('pct_change', 0):+.2f}%, GOLDBEES â‚¹{gold.get('goldbees_price')})."
         if gold else ""
     )
     silver_txt = (
-        f" Live Silver Rate: ₹{silver.get('inr_1g')}/g (₹{silver.get('inr_1kg', 0):,.0f}/kg, "
-        f"${silver.get('usd_per_oz')}/oz, {silver.get('pct_change', 0):+.2f}%, SILVERBEES ₹{silver.get('silverbees_price')})."
+        f" Live Silver Rate: â‚¹{silver.get('inr_1g')}/g (â‚¹{silver.get('inr_1kg', 0):,.0f}/kg, "
+        f"${silver.get('usd_per_oz')}/oz, {silver.get('pct_change', 0):+.2f}%, SILVERBEES â‚¹{silver.get('silverbees_price')})."
         if silver else ""
     )
     us_txt = (" US Markets: " + "; ".join(f"{u['short']}: {u['price']} ({u['pct_change']:+.2f}%)" for u in us_idx) + ".") if us_idx else ""
@@ -208,6 +214,24 @@ def _build_live_chunks(
         ),
     })
 
+    # Delta Exchange live RAG chunk
+    if delta_instruments:
+        d_parts = []
+        for inst in delta_instruments:
+            fr_str = f", funding {inst['funding_rate'] * 100:+.4f}%" if inst.get("funding_rate") is not None else ""
+            d_parts.append(
+                f"{inst['coin']} {inst['kind']}: ${inst['price_usd']:,.0f} ({inst['change_pct']:+.2f}%){fr_str}"
+            )
+        chunks.append({
+            "id": "LIVE-DELTA",
+            "title": "Live Delta Exchange India — Crypto Futures & Perpetuals",
+            "category": "Live Crypto Derivatives",
+            "content": (
+                f"Delta Exchange India live data ({len(delta_instruments)} instruments): "
+                + "; ".join(d_parts)
+                + ". Source: api.india.delta.exchange public REST API."
+            ),
+        })
     vl = market_overview.get("video_logic") or {}
     if vl:
         hw_txt = ", ".join(
@@ -220,7 +244,7 @@ def _build_live_chunks(
             "category": "Live Video Logic",
             "content": (
                 f"Regime: {vl.get('market_regime')} | Sideways Conflict: {vl.get('is_sideways_conflict')}. "
-                f"Session: {vl.get('session_phase', {}).get('title', '')} — {vl.get('regime_reason', '')}. "
+                f"Session: {vl.get('session_phase', {}).get('title', '')} â€” {vl.get('regime_reason', '')}. "
                 f"Heavyweights: {hw_txt}."
             ),
         })
@@ -326,9 +350,9 @@ def _build_live_chunks(
         "title": "Live Paper Trading Portfolio",
         "category": "Live Portfolio",
         "content": (
-            f"Total Equity ₹{portfolio_data.get('total_equity', 0):,.2f}, Available Cash ₹{portfolio_data.get('available_cash', 0):,.2f}, "
-            f"Used Margin ₹{portfolio_data.get('used_margin', 0):,.2f}, Open Positions {len(portfolio_data.get('open_positions', []))}, "
-            f"Unrealized MTM ₹{portfolio_data.get('unrealized_pnl', 0):+,.2f}, Realized P&L ₹{portfolio_data.get('realized_pnl', 0):+,.2f}, "
+            f"Total Equity â‚¹{portfolio_data.get('total_equity', 0):,.2f}, Available Cash â‚¹{portfolio_data.get('available_cash', 0):,.2f}, "
+            f"Used Margin â‚¹{portfolio_data.get('used_margin', 0):,.2f}, Open Positions {len(portfolio_data.get('open_positions', []))}, "
+            f"Unrealized MTM â‚¹{portfolio_data.get('unrealized_pnl', 0):+,.2f}, Realized P&L â‚¹{portfolio_data.get('realized_pnl', 0):+,.2f}, "
             f"Win Rate {portfolio_data.get('win_rate', 0)}%."
         ),
     })
@@ -447,3 +471,4 @@ def extract_verified_symbol(message: str, active_symbol: str) -> Tuple[Optional[
                 return sym, None
 
     return active_symbol, None
+

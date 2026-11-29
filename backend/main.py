@@ -20,6 +20,7 @@ from pydantic import BaseModel
 
 from .connectors import (
     dispatch_alert_webhook,
+    fetch_delta_live_sync,
     fetch_fear_greed_sync,
     fetch_live_forex_sync,
     get_connectors_overview,
@@ -87,6 +88,8 @@ class ConnectorSettingsRequest(BaseModel):
     dhan_client_id: Optional[str] = None
     alpaca_key_id: Optional[str] = None
     alpaca_secret_key: Optional[str] = None
+    delta_api_key: Optional[str] = None
+    delta_api_secret: Optional[str] = None
     finnhub_api_key: Optional[str] = None
     alpha_vantage_api_key: Optional[str] = None
     news_api_key: Optional[str] = None
@@ -647,13 +650,28 @@ async def connectors_overview() -> Dict[str, Any]:
     return get_connectors_overview()
 
 
+@app.get("/api/delta/live")
+async def delta_live_feed() -> Dict[str, Any]:
+    """Live Delta Exchange India perpetuals & futures (public endpoint, no auth required)."""
+    instruments = fetch_delta_live_sync()
+    status = "LIVE" if instruments else "UNAVAILABLE"
+    return {
+        "status": status,
+        "count": len(instruments),
+        "instruments": instruments,
+        "source": "Delta Exchange India Public API (api.india.delta.exchange)",
+        "note": "Add Delta API Key & Secret in Connectors to enable account wallet & order features.",
+    }
+
+
 @app.post("/api/connectors/settings")
 async def update_connector_settings(req: ConnectorSettingsRequest) -> Dict[str, Any]:
     fields = [
         "gemini_api_key", "openai_api_key", "openai_base_url",
         "alert_webhook_url", "telegram_bot_token", "telegram_chat_id",
         "tradingview_secret", "kite_api_key", "dhan_client_id",
-        "alpaca_key_id", "alpaca_secret_key", "finnhub_api_key",
+        "alpaca_key_id", "alpaca_secret_key", "delta_api_key", "delta_api_secret",
+        "finnhub_api_key",
         "alpha_vantage_api_key", "news_api_key", "fred_api_key",
         "huggingface_api_token", "ollama_url", "ollama_model", "broker_mode",
     ]

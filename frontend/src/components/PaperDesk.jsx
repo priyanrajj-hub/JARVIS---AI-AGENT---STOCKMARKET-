@@ -1,5 +1,6 @@
 import React from "react";
 import { Briefcase, Download, RotateCcw, XCircle } from "lucide-react";
+import SymbolLogo from "./SymbolLogo";
 
 export default function PaperDesk({ portfolio, onClosePosition, onResetPortfolio, onSelectStock }) {
   if (!portfolio) return null;
@@ -106,12 +107,13 @@ export default function PaperDesk({ portfolio, onClosePosition, onResetPortfolio
                   return (
                     <tr key={pos.id}>
                       <td>
-                        <span
-                          style={{ fontWeight: 700, cursor: "pointer", color: "var(--cyan)" }}
+                        <div
+                          style={{ display: "flex", alignItems: "center", gap: 7, fontWeight: 700, cursor: "pointer", color: "var(--cyan)" }}
                           onClick={() => onSelectStock(pos.symbol)}
                         >
-                          {pos.symbol}
-                        </span>
+                          <SymbolLogo symbol={pos.symbol} size={20} radius={5} />
+                          <span>{pos.symbol}</span>
+                        </div>
                       </td>
                       <td>
                         <span className={`badge ${pos.side === "LONG" ? "badge-green" : "badge-red"}`}>
@@ -170,7 +172,15 @@ export default function PaperDesk({ portfolio, onClosePosition, onResetPortfolio
                   const isPos = tr.realized_pnl >= 0;
                   return (
                     <tr key={tr.id}>
-                      <td style={{ fontWeight: 700 }}>{tr.symbol}</td>
+                      <td>
+                        <div
+                          style={{ display: "flex", alignItems: "center", gap: 7, fontWeight: 700, cursor: "pointer" }}
+                          onClick={() => onSelectStock?.(tr.symbol)}
+                        >
+                          <SymbolLogo symbol={tr.symbol} size={20} radius={5} />
+                          <span>{tr.symbol}</span>
+                        </div>
+                      </td>
                       <td>
                         <span className={`badge ${tr.side === "LONG" ? "badge-green" : "badge-red"}`}>{tr.side}</span>
                       </td>

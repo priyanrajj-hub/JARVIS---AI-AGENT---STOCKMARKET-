@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from "react";
 import { Flame, RefreshCw, TrendingUp } from "lucide-react";
 import SectorImage from "./SectorImage";
+import Market3DUniverse from "./Market3DUniverse";
 
 function heatColor(pct) {
   if (pct >= 1.5) return "#047857";
@@ -87,9 +88,10 @@ const HEATMAP_MODES = [
   { id: "nifty50", label: "Nifty 50 Weightage (Video Map)" },
   { id: "heavyweights", label: "Video Top-3 Core Heavyweights" },
   { id: "equal", label: "Equal Weight (2% / Stock)" },
+  { id: "3d", label: "3D Market Galaxy" },
 ];
 
-export default function HeatmapsHub({ heatmapData, onSelectStock, onRefresh }) {
+export default function HeatmapsHub({ heatmapData, niftyBenchmark, onSelectStock, onRefresh }) {
   const [mode, setMode] = useState("nifty50");
   const [sectorFilter, setSectorFilter] = useState("all");
   const [hovered, setHovered] = useState(null);
@@ -202,7 +204,16 @@ export default function HeatmapsHub({ heatmapData, onSelectStock, onRefresh }) {
           ))}
         </div>
 
-        {/* Squarified Treemap Canvas */}
+        {/* Squarified Treemap Canvas or 3D Market Galaxy */}
+        {mode === "3d" ? (
+          <Market3DUniverse
+            sectors={treemap}
+            heavyweights={videoHeavyweights}
+            niftyPrice={niftyBenchmark?.price || 0}
+            niftyPct={niftyBenchmark?.pct_change || 0}
+            onSelectStock={onSelectStock}
+          />
+        ) : (
         <div
           style={{
             position: "relative",
@@ -365,6 +376,7 @@ export default function HeatmapsHub({ heatmapData, onSelectStock, onRefresh }) {
                 );
               })}
         </div>
+        )}
 
         <div style={{ marginTop: 8, minHeight: 18, fontSize: 11, color: hovered ? "var(--cyan)" : "var(--text-muted)" }}>
           {hovered ? (
