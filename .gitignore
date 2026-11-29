@@ -1,7 +1,12 @@
 __pycache__/
 *.pyc
+*.log
 data/*.db
 frontend/node_modules/
 frontend/dist/
 .env
+.env.*
+!.env.example
 .venv/
+.vercel/
+.pytest_cache/

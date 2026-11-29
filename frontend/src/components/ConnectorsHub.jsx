@@ -56,7 +56,7 @@ export default function ConnectorsHub({ connectorsData, onSaveSettings, onTestAl
   const [alertUrl, setAlertUrl] = useState("");
   const [tgToken, setTgToken] = useState("");
   const [tgChat, setTgChat] = useState("");
-  const [tvSecret, setTvSecret] = useState("jarvis-live-secret");
+  const [tvSecret, setTvSecret] = useState("");
   const [kiteKey, setKiteKey] = useState("");
   const [dhanId, setDhanId] = useState("");
   const [alpacaKey, setAlpacaKey] = useState("");
@@ -80,7 +80,6 @@ export default function ConnectorsHub({ connectorsData, onSaveSettings, onTestAl
       setOllamaUrl(s.ollama_url || "http://127.0.0.1:11434");
       setOllamaModel(s.ollama_model || "llama3.2:3b");
       setTgChat(s.telegram_chat_id || "");
-      setTvSecret(s.tradingview_secret || "jarvis-live-secret");
       setDhanId(s.dhan_client_id || "");
       setFyersId(s.fyers_app_id || "");
     }
@@ -122,7 +121,7 @@ export default function ConnectorsHub({ connectorsData, onSaveSettings, onTestAl
         alert_webhook_url: alertUrl,
         ...(tgToken ? { telegram_bot_token: tgToken } : {}),
         telegram_chat_id: tgChat,
-        tradingview_secret: tvSecret,
+        ...(tvSecret ? { tradingview_secret: tvSecret } : {}),
         ...(kiteKey ? { kite_api_key: kiteKey } : {}),
         dhan_client_id: dhanId,
         ...(alpacaKey ? { alpaca_key_id: alpacaKey } : {}),
@@ -535,7 +534,9 @@ export default function ConnectorsHub({ connectorsData, onSaveSettings, onTestAl
             <div>
               <div className="metric-label">TradingView Webhook Secret</div>
               <input
+                type="password"
                 className="input-field mono"
+                placeholder={connectorsData.settings?.has_tradingview_secret ? "•••• Saved" : "Webhook secret"}
                 value={tvSecret}
                 onChange={(e) => setTvSecret(e.target.value)}
               />

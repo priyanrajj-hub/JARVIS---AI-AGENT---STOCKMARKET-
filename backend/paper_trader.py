@@ -12,7 +12,8 @@ from datetime import datetime, timezone, timedelta
 from typing import Any, Dict, List, Optional
 
 IST = timezone(timedelta(hours=5, minutes=30))
-DB_PATH = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "jarvis_trading.db")
+_IS_SERVERLESS = bool(os.environ.get("VERCEL") or os.environ.get("AWS_LAMBDA_FUNCTION_NAME"))
+DB_PATH = "/tmp/jarvis_trading.db" if _IS_SERVERLESS else os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "jarvis_trading.db")
 DEFAULT_CAPITAL = 10000.0
 MIN_CAPITAL = 10000.0
 

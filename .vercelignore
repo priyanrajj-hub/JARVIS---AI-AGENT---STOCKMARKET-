@@ -1,0 +1,13 @@
+.git/
+.github/
+.pytest_cache/
+__pycache__/
+**/__pycache__/
+data/*.db
+.env
+.env.*
+!.env.example
+tests/
+frontend/node_modules/
+*.pyc
+*.log

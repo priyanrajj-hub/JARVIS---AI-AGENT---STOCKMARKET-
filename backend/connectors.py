@@ -24,7 +24,8 @@ from curl_cffi import requests as cffi_requests
 
 IST = timezone(timedelta(hours=5, minutes=30))
 ROOT_DIR = os.path.dirname(os.path.dirname(__file__))
-DB_PATH = os.path.join(ROOT_DIR, "data", "jarvis_trading.db")
+_IS_SERVERLESS = bool(os.environ.get("VERCEL") or os.environ.get("AWS_LAMBDA_FUNCTION_NAME"))
+DB_PATH = "/tmp/jarvis_trading.db" if _IS_SERVERLESS else os.path.join(ROOT_DIR, "data", "jarvis_trading.db")
 
 _CRYPTO_CACHE: Tuple[float, List[Dict[str, Any]]] | None = None
 _FG_CACHE: Tuple[float, Dict[str, Any]] | None = None
@@ -706,7 +707,7 @@ def get_connectors_overview() -> Dict[str, Any]:
             "alert_webhook_url": alert_webhook,
             "telegram_chat_id": tg_chat,
             "has_telegram_token": bool(tg_token),
-            "tradingview_secret": tv_secret,
+            "has_tradingview_secret": bool(tv_secret),
             "has_kite_key": bool(kite_key),
             "dhan_client_id": dhan_id,
             "has_alpaca_key": bool(alpaca_key),
