@@ -437,13 +437,24 @@ def get_connectors_overview() -> Dict[str, Any]:
     twelvedata_key = get_setting("twelvedata_api_key") or os.environ.get("TWELVEDATA_API_KEY", "")
     broker_mode = get_setting("broker_mode", "PAPER_LIVE")
 
-    crypto_live = fetch_live_crypto_sync()
-    fg_live = fetch_fear_greed_sync()
-    fx_live = fetch_live_forex_sync()
-    delta_live = fetch_delta_live_sync()
-    crypto_global = fetch_crypto_global_sync()
-    treasury_rates = fetch_us_treasury_rates_sync()
-    ecb_fx = fetch_frankfurter_fx_sync()
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(max_workers=7) as pool:
+        f_crypto = pool.submit(fetch_live_crypto_sync)
+        f_fg = pool.submit(fetch_fear_greed_sync)
+        f_fx = pool.submit(fetch_live_forex_sync)
+        f_delta = pool.submit(fetch_delta_live_sync)
+        f_cg_glob = pool.submit(fetch_crypto_global_sync)
+        f_treasury = pool.submit(fetch_us_treasury_rates_sync)
+        f_ecb = pool.submit(fetch_frankfurter_fx_sync)
+
+        crypto_live = f_crypto.result()
+        fg_live = f_fg.result()
+        fx_live = f_fx.result()
+        delta_live = f_delta.result()
+        crypto_global = f_cg_glob.result()
+        treasury_rates = f_treasury.result()
+        ecb_fx = f_ecb.result()
 
     return {
         "github_coderabbit": _get_git_status(),

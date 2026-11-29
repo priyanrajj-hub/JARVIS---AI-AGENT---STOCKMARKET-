@@ -219,8 +219,9 @@ def _build_live_chunks(
         d_parts = []
         for inst in delta_instruments:
             fr_str = f", funding {inst['funding_rate'] * 100:+.4f}%" if inst.get("funding_rate") is not None else ""
+            vol_str = f", vol ${inst['volume_usd'] / 1_000_000:.1f}M" if inst.get("volume_usd", 0) > 0 else ""
             d_parts.append(
-                f"{inst['coin']} {inst['kind']}: ${inst['price_usd']:,.0f} ({inst['change_pct']:+.2f}%){fr_str}"
+                f"{inst['coin']} {inst['kind']} ({inst['symbol']}): ${inst['price_usd']:,.0f} ({inst['change_pct']:+.2f}%), mark ${inst['mark_price']:,.0f}{fr_str}{vol_str}"
             )
         chunks.append({
             "id": "LIVE-DELTA",
@@ -233,11 +234,12 @@ def _build_live_chunks(
             ),
         })
 
-    # Global Crypto Dominance & US Treasury Macro RAG chunk
+    # Global Crypto Dominance, US Treasury & ECB FX Macro RAG chunk
     try:
-        from .connectors import fetch_crypto_global_sync, fetch_us_treasury_rates_sync
+        from .connectors import fetch_crypto_global_sync, fetch_us_treasury_rates_sync, fetch_frankfurter_fx_sync
         cg_glob = fetch_crypto_global_sync()
         tr_rates = fetch_us_treasury_rates_sync()
+        ecb_fx = fetch_frankfurter_fx_sync()
         macro_parts = []
         if cg_glob.get("total_mcap_usd"):
             macro_parts.append(
@@ -247,12 +249,17 @@ def _build_live_chunks(
             )
         if tr_rates:
             macro_parts.append(
-                "US Treasury Yields: " + ", ".join(f"{r['security']} {r['rate']}%" for r in tr_rates[:3])
+                "US Treasury Yields: " + ", ".join(f"{r['security']} {r['rate']}% (as of {r['record_date']})" for r in tr_rates[:3])
+            )
+        if ecb_fx.get("rates"):
+            rts = ecb_fx["rates"]
+            macro_parts.append(
+                f"ECB Reference FX ({ecb_fx.get('date', '')}): USD/INR ₹{rts.get('INR')}, EUR {rts.get('EUR')}, GBP £{rts.get('GBP')}"
             )
         if macro_parts:
             chunks.append({
                 "id": "LIVE-MACRO",
-                "title": "Live US Treasury Yields & Global Crypto Dominance",
+                "title": "Live US Treasury Yields, Global Crypto Dominance & ECB FX",
                 "category": "Online Macro Feeds",
                 "content": ". ".join(macro_parts) + ".",
             })
@@ -411,6 +418,10 @@ def retrieve_rag_chunks(
             score += 0.25
         if "sector" in ch["id"].lower() and any(w in q_low for w in ("sector", "leading", "rotation", "heatmap")):
             score += 0.25
+        if ch["id"] == "LIVE-DELTA" and any(w in q_low for w in ("delta", "btc", "eth", "sol", "xrp", "perpetual", "funding", "futures")):
+            score += 0.35
+        if ch["id"] == "LIVE-MACRO" and any(w in q_low for w in ("treasury", "macro", "yield", "bond", "dominance", "ecb", "crypto cap")):
+            score += 0.35
         scored.append((score, ch))
 
     scored.sort(key=lambda x: x[0], reverse=True)

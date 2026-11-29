@@ -44,6 +44,76 @@ export default function SectorHeatmap({ sectors = [], onSelectStock, onRefresh, 
           </div>
         </div>
 
+        {/* Easy Visual Graph: 15-Sector Live Rotation Bar Chart */}
+        {sortedSectors.length > 0 && (
+          <div
+            style={{
+              background: "var(--bg-root)",
+              border: "1px solid var(--border)",
+              borderRadius: 10,
+              padding: "10px 12px",
+              marginBottom: 12,
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+              <span style={{ fontSize: 11, fontWeight: 700, color: "var(--cyan)" }}>
+                15-Sector Rotation Graph (Click any bar to inspect)
+              </span>
+              <span style={{ fontSize: 10, color: "var(--text-muted)" }}>
+                Green = Inflow · Red = Outflow
+              </span>
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: "6px 14px" }}>
+              {(() => {
+                const maxAbs = Math.max(1.5, ...sortedSectors.map((s) => Math.abs(s.weighted_pct_change || 0)));
+                return sortedSectors.map((sec) => {
+                  const pct = sec.weighted_pct_change || 0;
+                  const isPos = pct >= 0;
+                  const barW = Math.min(100, Math.round((Math.abs(pct) / maxAbs) * 100));
+                  const isSel = activeSector?.id === sec.id;
+                  return (
+                    <div
+                      key={`bar-${sec.id}`}
+                      onClick={() => setSelectedSectorId(sec.id)}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 7,
+                        cursor: "pointer",
+                        padding: "3px 6px",
+                        borderRadius: 6,
+                        background: isSel ? "rgba(34,211,238,0.1)" : "transparent",
+                        border: isSel ? "1px solid rgba(34,211,238,0.35)" : "1px solid transparent",
+                      }}
+                    >
+                      <SectorImage sectorId={sec.id} sectorName={sec.name} size={18} radius={4} />
+                      <span style={{ fontSize: 11, fontWeight: 600, width: 92, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                        {sec.name}
+                      </span>
+                      <div style={{ flex: 1, height: 8, background: "rgba(148,163,184,0.12)", borderRadius: 99, overflow: "hidden" }}>
+                        <div
+                          style={{
+                            width: `${Math.max(6, barW)}%`,
+                            height: "100%",
+                            borderRadius: 99,
+                            background: isPos
+                              ? "linear-gradient(90deg, #059669, #34d399)"
+                              : "linear-gradient(90deg, #dc2626, #f87171)",
+                            transition: "width 0.3s ease",
+                          }}
+                        />
+                      </div>
+                      <span className={`mono ${isPos ? "pos" : "neg"}`} style={{ fontSize: 11, fontWeight: 700, width: 48, textAlign: "right" }}>
+                        {isPos ? "+" : ""}{pct.toFixed(2)}%
+                      </span>
+                    </div>
+                  );
+                });
+              })()}
+            </div>
+          </div>
+        )}
+
         <div className="sector-grid">
           {sortedSectors.map((sec) => {
             const pct = sec.weighted_pct_change;

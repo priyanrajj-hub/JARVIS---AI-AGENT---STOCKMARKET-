@@ -185,3 +185,15 @@ def test_gold_silver_per_gram_and_us_market_status():
     us_status = get_us_market_status()
     assert us_status["status"] in ("LIVE", "PRE_MARKET", "CLOSED")
     assert "time_et" in us_status
+
+
+def test_delta_macro_and_connectors_overview():
+    from backend.connectors import get_connectors_overview
+
+    ov = get_connectors_overview()
+    assert len(ov["connectors"]) >= 25
+    ids = {c["id"] for c in ov["connectors"]}
+    for expected_id in ("delta_exchange", "coingecko_global", "us_treasury", "frankfurter_ecb", "anthropic_claude", "groq_lpu"):
+        assert expected_id in ids
+    assert isinstance(ov.get("delta_live"), list)
+    assert isinstance(ov.get("treasury_rates"), list)

@@ -29,7 +29,7 @@ const CONNECTOR_DOMAINS = {
   dhan_bridge: "dhan.co",
   alpaca_bridge: "alpaca.markets",
   delta_exchange: "delta.exchange",
-  angel_one: "angelone.in",
+  angel_one: "",
   upstox_api: "upstox.com",
   fyers_api: "fyers.in",
 };
@@ -239,11 +239,25 @@ export default function ConnectorsHub({ connectorsData, onSaveSettings, onTestAl
           </div>
           <div className="metrics-grid">
             {fearGreed && (
-              <div className="metric-box">
-                <div className="metric-label">Global Market Sentiment</div>
-                <div className={`metric-val mono ${fearGreed.value >= 50 ? "pos" : "neg"}`}>
-                  {fearGreed.value}/100 · {fearGreed.classification}
+              <div className="metric-box" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                <div>
+                  <div className="metric-label">Global Market Sentiment</div>
+                  <div className={`metric-val mono ${fearGreed.value >= 50 ? "pos" : "neg"}`}>
+                    {fearGreed.value}/100 · {fearGreed.classification}
+                  </div>
                 </div>
+                <svg width="56" height="32" viewBox="0 0 60 34" style={{ flexShrink: 0 }}>
+                  <path d="M 6 30 A 24 24 0 0 1 54 30" fill="none" stroke="rgba(148,163,184,0.2)" strokeWidth="5" strokeLinecap="round" />
+                  <path
+                    d="M 6 30 A 24 24 0 0 1 54 30"
+                    fill="none"
+                    stroke={fearGreed.value >= 60 ? "#10b981" : fearGreed.value >= 40 ? "#f59e0b" : "#ef4444"}
+                    strokeWidth="5"
+                    strokeLinecap="round"
+                    strokeDasharray={`${Math.round((fearGreed.value / 100) * 75.4)} 76`}
+                  />
+                  <text x="30" y="29" textAnchor="middle" fill="#e2e8f0" fontSize="10" fontWeight="800">{fearGreed.value}</text>
+                </svg>
               </div>
             )}
             {forexLive?.INR && (
