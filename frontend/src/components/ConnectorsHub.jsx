@@ -1,4 +1,4 @@
-﻿import React, { useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Plug, GitBranch, Webhook, Send, Save, Coins, Globe, TrendingUp, Zap, ExternalLink } from "lucide-react";
 import SymbolLogo from "./SymbolLogo";
 
@@ -24,7 +24,7 @@ const CONNECTOR_DOMAINS = {
   delta_exchange: "delta.exchange",
 };
 
-// Delta Exchange India â€” coin color scheme
+// Delta Exchange India — coin color scheme
 const DELTA_COIN_COLORS = {
   BTC: { bg: "#f7931a22", border: "#f7931a66", text: "#f7931a" },
   ETH: { bg: "#627eea22", border: "#627eea66", text: "#627eea" },
@@ -139,7 +139,7 @@ export default function ConnectorsHub({ connectorsData, onSaveSettings, onTestAl
         <div className="metrics-grid">
           <div className="metric-box">
             <div className="metric-label">Branch / Commit</div>
-            <div className="metric-val mono">{gh.branch} Â· {gh.commit}</div>
+            <div className="metric-val mono">{gh.branch} · {gh.commit}</div>
           </div>
           <div className="metric-box">
             <div className="metric-label">CodeRabbit Review</div>
@@ -183,7 +183,7 @@ export default function ConnectorsHub({ connectorsData, onSaveSettings, onTestAl
                     <SymbolLogo symbol={c.symbol} name={c.name} size={18} radius={5} />
                     <div className="metric-label" style={{ marginBottom: 0 }}>{c.name} ({c.symbol})</div>
                   </div>
-                  <div className="metric-val mono">${c.usd.toLocaleString("en-US")} Â· â‚¹{c.inr.toLocaleString("en-IN")}</div>
+                  <div className="metric-val mono">${c.usd.toLocaleString("en-US")} · ₹{c.inr.toLocaleString("en-IN")}</div>
                   <div className={`mono ${isPos ? "pos" : "neg"}`} style={{ fontSize: 11, fontWeight: 700 }}>
                     24h: {isPos ? "+" : ""}{c.change_24h.toFixed(2)}%
                   </div>
@@ -207,26 +207,26 @@ export default function ConnectorsHub({ connectorsData, onSaveSettings, onTestAl
               <div className="metric-box">
                 <div className="metric-label">Global Market Sentiment</div>
                 <div className={`metric-val mono ${fearGreed.value >= 50 ? "pos" : "neg"}`}>
-                  {fearGreed.value}/100 Â· {fearGreed.classification}
+                  {fearGreed.value}/100 · {fearGreed.classification}
                 </div>
               </div>
             )}
             {forexLive?.INR && (
               <div className="metric-box">
                 <div className="metric-label">USD / INR (Spot)</div>
-                <div className="metric-val mono">â‚¹{Number(forexLive.INR).toFixed(3)}</div>
+                <div className="metric-val mono">₹{Number(forexLive.INR).toFixed(3)}</div>
               </div>
             )}
             {forexLive?.EUR && (
               <div className="metric-box">
                 <div className="metric-label">USD / EUR</div>
-                <div className="metric-val mono">â‚¬{Number(forexLive.EUR).toFixed(4)}</div>
+                <div className="metric-val mono">€{Number(forexLive.EUR).toFixed(4)}</div>
               </div>
             )}
             {forexLive?.JPY && (
               <div className="metric-box">
                 <div className="metric-label">USD / JPY</div>
-                <div className="metric-val mono">Â¥{Number(forexLive.JPY).toFixed(2)}</div>
+                <div className="metric-val mono">¥{Number(forexLive.JPY).toFixed(2)}</div>
               </div>
             )}
           </div>
@@ -336,7 +336,7 @@ export default function ConnectorsHub({ connectorsData, onSaveSettings, onTestAl
               <input
                 type="password"
                 className="input-field mono"
-                placeholder={connectorsData.settings?.has_gemini_key ? "â€¢â€¢â€¢â€¢ Saved" : "AIza... (optional)"}
+                placeholder={connectorsData.settings?.has_gemini_key ? "•••• Saved" : "AIza... (optional)"}
                 value={geminiKey}
                 onChange={(e) => setGeminiKey(e.target.value)}
               />
@@ -346,7 +346,7 @@ export default function ConnectorsHub({ connectorsData, onSaveSettings, onTestAl
               <input
                 type="password"
                 className="input-field mono"
-                placeholder={connectorsData.settings?.has_openai_key ? "â€¢â€¢â€¢â€¢ Saved" : "sk-... (optional)"}
+                placeholder={connectorsData.settings?.has_openai_key ? "•••• Saved" : "sk-... (optional)"}
                 value={openaiKey}
                 onChange={(e) => setOpenaiKey(e.target.value)}
               />
@@ -373,7 +373,7 @@ export default function ConnectorsHub({ connectorsData, onSaveSettings, onTestAl
               <input
                 type="password"
                 className="input-field mono"
-                placeholder={connectorsData.settings?.has_telegram_token ? "â€¢â€¢â€¢â€¢ Saved" : "123456:ABC..."}
+                placeholder={connectorsData.settings?.has_telegram_token ? "•••• Saved" : "123456:ABC..."}
                 value={tgToken}
                 onChange={(e) => setTgToken(e.target.value)}
               />
@@ -392,7 +392,7 @@ export default function ConnectorsHub({ connectorsData, onSaveSettings, onTestAl
               <input
                 type="password"
                 className="input-field mono"
-                placeholder={connectorsData.settings?.has_kite_key ? "â€¢â€¢â€¢â€¢ Saved" : "Optional"}
+                placeholder={connectorsData.settings?.has_kite_key ? "•••• Saved" : "Optional"}
                 value={kiteKey}
                 onChange={(e) => setKiteKey(e.target.value)}
               />
@@ -411,7 +411,7 @@ export default function ConnectorsHub({ connectorsData, onSaveSettings, onTestAl
               <input
                 type="password"
                 className="input-field mono"
-                placeholder={connectorsData.settings?.has_alpaca_key ? "â€¢â€¢â€¢â€¢ Saved" : "Optional"}
+                placeholder={connectorsData.settings?.has_alpaca_key ? "•••• Saved" : "Optional"}
                 value={alpacaKey}
                 onChange={(e) => setAlpacaKey(e.target.value)}
               />
@@ -451,7 +451,7 @@ export default function ConnectorsHub({ connectorsData, onSaveSettings, onTestAl
               <input
                 type="password"
                 className="input-field mono"
-                placeholder={connectorsData.settings?.has_finnhub_key ? "â€¢â€¢â€¢â€¢ Saved" : "MarketMind Finnhub key"}
+                placeholder={connectorsData.settings?.has_finnhub_key ? "•••• Saved" : "MarketMind Finnhub key"}
                 value={finnhubKey}
                 onChange={(e) => setFinnhubKey(e.target.value)}
               />
@@ -461,7 +461,7 @@ export default function ConnectorsHub({ connectorsData, onSaveSettings, onTestAl
               <input
                 type="password"
                 className="input-field mono"
-                placeholder={connectorsData.settings?.has_alpha_vantage_key ? "â€¢â€¢â€¢â€¢ Saved" : "Optional AV key"}
+                placeholder={connectorsData.settings?.has_alpha_vantage_key ? "•••• Saved" : "Optional AV key"}
                 value={alphaKey}
                 onChange={(e) => setAlphaKey(e.target.value)}
               />
@@ -471,7 +471,7 @@ export default function ConnectorsHub({ connectorsData, onSaveSettings, onTestAl
               <input
                 type="password"
                 className="input-field mono"
-                placeholder={connectorsData.settings?.has_news_api_key ? "â€¢â€¢â€¢â€¢ Saved" : "Optional NewsAPI key"}
+                placeholder={connectorsData.settings?.has_news_api_key ? "•••• Saved" : "Optional NewsAPI key"}
                 value={newsKey}
                 onChange={(e) => setNewsKey(e.target.value)}
               />
@@ -481,7 +481,7 @@ export default function ConnectorsHub({ connectorsData, onSaveSettings, onTestAl
               <input
                 type="password"
                 className="input-field mono"
-                placeholder={connectorsData.settings?.has_fred_key ? "â€¢â€¢â€¢â€¢ Saved" : "Optional FRED key"}
+                placeholder={connectorsData.settings?.has_fred_key ? "•••• Saved" : "Optional FRED key"}
                 value={fredKey}
                 onChange={(e) => setFredKey(e.target.value)}
               />
@@ -491,7 +491,7 @@ export default function ConnectorsHub({ connectorsData, onSaveSettings, onTestAl
               <input
                 type="password"
                 className="input-field mono"
-                placeholder={connectorsData.settings?.has_hf_token ? "â€¢â€¢â€¢â€¢ Saved" : "hf_... (FinBERT)"}
+                placeholder={connectorsData.settings?.has_hf_token ? "•••• Saved" : "hf_... (FinBERT)"}
                 value={hfToken}
                 onChange={(e) => setHfToken(e.target.value)}
               />
@@ -568,7 +568,7 @@ export default function ConnectorsHub({ connectorsData, onSaveSettings, onTestAl
                       <td>
                         <span className={`badge ${w.action === "BUY" ? "badge-green" : "badge-red"}`}>{w.action}</span>
                       </td>
-                      <td className="mono">{w.price ?? "â€”"}</td>
+                      <td className="mono">{w.price ?? "—"}</td>
                       <td style={{ fontSize: 10, color: "var(--text-muted)" }}>{w.received_at}</td>
                     </tr>
                   ))}

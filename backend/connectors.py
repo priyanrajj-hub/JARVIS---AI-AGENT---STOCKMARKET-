@@ -203,94 +203,59 @@ def fetch_live_crypto_sync() -> List[Dict[str, Any]]:
 # ---------------------------------------------------------------------------
 # Delta Exchange India — Live Futures / Perpetuals (public REST, no auth needed)
 # ---------------------------------------------------------------------------
-_DELTA_PRODUCTS = [
-    # (symbol on Delta API,  display_name, kind)
-    ("BTCUSDT",   "Bitcoin Perpetual",   "PERP"),
-    ("ETHUSDT",   "Ethereum Perpetual",  "PERP"),
-    ("SOLUSDT",   "Solana Perpetual",    "PERP"),
-    ("BTCUSD_28NOV2025", "BTC Futures (Nov)",  "FUTURES"),
-    ("ETHUSD_28NOV2025", "ETH Futures (Nov)",  "FUTURES"),
+_DELTA_WANTED = [
+    ("BTCUSD", "Bitcoin Perpetual", "PERP"),
+    ("ETHUSD", "Ethereum Perpetual", "PERP"),
+    ("SOLUSD", "Solana Perpetual", "PERP"),
+    ("XRPUSD", "Ripple Perpetual", "PERP"),
 ]
 
 _DELTA_BASE = "https://api.india.delta.exchange"
 
 
 def fetch_delta_live_sync() -> List[Dict[str, Any]]:
-    """Fetch live BTC/ETH/SOL perpetuals & nearest futures from Delta Exchange India public API."""
+    """Fetch live BTC/ETH/SOL/XRP perpetuals from Delta Exchange India public API."""
     global _DELTA_CACHE
     if _DELTA_CACHE and (time.time() - _DELTA_CACHE[0]) < 20.0:
         return _DELTA_CACHE[1]
     out: List[Dict[str, Any]] = []
     try:
-        # Step 1: get all products to find valid symbol names dynamically
-        prod_resp = cffi_requests.get(
-            f"{_DELTA_BASE}/v2/products?contract_types=perpetual_futures,call_options,put_options,futures",
+        r = cffi_requests.get(
+            f"{_DELTA_BASE}/v2/tickers",
             impersonate="chrome",
             timeout=8,
         )
-        products_map: Dict[str, int] = {}  # symbol -> product_id
-        if prod_resp.status_code == 200:
-            for p in prod_resp.json().get("result", []):
-                sym = p.get("symbol", "")
-                pid = p.get("id")
-                if pid and sym:
-                    products_map[sym] = pid
-
-        # Step 2: fetch tickers for known perpetuals + find nearest futures
-        wanted_symbols: List[str] = []
-        for sym, _name, kind in _DELTA_PRODUCTS[:3]:  # first 3 are PERP
-            wanted_symbols.append(sym)
-
-        # Find the nearest futures by expiry (sorted ascending)
-        for base_coin in ["BTCUSD", "ETHUSD"]:
-            futures = sorted(
-                [s for s in products_map if s.startswith(base_coin + "_")],
-                key=lambda s: s.split("_")[-1] if "_" in s else "ZZZZ",
-            )
-            if futures:
-                wanted_symbols.append(futures[0])  # nearest expiry
-
-        for sym in wanted_symbols:
-            try:
-                r = cffi_requests.get(
-                    f"{_DELTA_BASE}/v2/tickers/{sym}",
-                    impersonate="chrome",
-                    timeout=6,
-                )
-                if r.status_code == 200:
-                    t = r.json().get("result", {})
-                    if not t:
-                        continue
-                    close = float(t.get("close", 0) or 0)
-                    mark   = float(t.get("mark_price", 0) or 0)
-                    spot   = float(t.get("spot_price", 0) or 0)
-                    chg_pct = float(t.get("price_change_percent", 0) or 0)
-                    vol    = float(t.get("volume", 0) or 0)
-                    oi     = float(t.get("open_interest", 0) or 0)
-                    funding = t.get("funding_rate")
-                    # Determine display name and kind
-                    kind_label = "PERP" if "USD" == sym[-3:] and not sym[6:7] == "_" else "FUTURES"
-                    for ps, pname, pk in _DELTA_PRODUCTS:
-                        if ps == sym:
-                            kind_label = pk
-                            break
-                    # clean up symbol for display
-                    coin = sym[:3] if len(sym) >= 3 else sym
-                    out.append({
-                        "symbol": sym,
-                        "coin": coin,
-                        "name": f"{coin} {'Perpetual' if kind_label == 'PERP' else 'Futures'}",
-                        "kind": kind_label,
-                        "price_usd": round(close or mark or spot, 2),
-                        "mark_price": round(mark, 2),
-                        "spot_price": round(spot, 2),
-                        "change_pct": round(chg_pct, 3),
-                        "volume_usd": round(vol, 0),
-                        "open_interest": round(oi, 0),
-                        "funding_rate": round(float(funding), 6) if funding is not None else None,
-                    })
-            except Exception:
-                continue
+        if r.status_code == 200:
+            tickers_by_sym = {
+                t.get("symbol", ""): t
+                for t in r.json().get("result", [])
+                if t.get("symbol")
+            }
+            for sym, disp_name, kind_label in _DELTA_WANTED:
+                t = tickers_by_sym.get(sym)
+                if not t:
+                    continue
+                close = float(t.get("close", 0) or 0)
+                mark = float(t.get("mark_price", 0) or 0)
+                spot = float(t.get("spot_price", 0) or 0)
+                chg_pct = float(t.get("mark_change_24h", 0) or t.get("price_change_percent", 0) or 0)
+                turnover = float(t.get("turnover_usd", 0) or t.get("volume", 0) or 0)
+                oi = float(t.get("oi_value_usd", 0) or t.get("oi", 0) or 0)
+                funding = t.get("funding_rate")
+                coin = sym[:-3] if sym.endswith("USD") else sym[:3]
+                out.append({
+                    "symbol": sym,
+                    "coin": coin,
+                    "name": disp_name,
+                    "kind": kind_label,
+                    "price_usd": round(close or mark or spot, 4 if (close or mark) < 10 else 2),
+                    "mark_price": round(mark, 4 if mark < 10 else 2),
+                    "spot_price": round(spot, 4 if spot < 10 else 2),
+                    "change_pct": round(chg_pct, 2),
+                    "volume_usd": round(turnover, 0),
+                    "open_interest": round(oi, 0),
+                    "funding_rate": round(float(funding) / 100.0, 6) if funding is not None else None,
+                })
     except Exception:
         pass
 
