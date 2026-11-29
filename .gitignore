@@ -10,3 +10,6 @@ frontend/dist/
 .venv/
 .vercel/
 .pytest_cache/
+
+.vercel
+.env*
