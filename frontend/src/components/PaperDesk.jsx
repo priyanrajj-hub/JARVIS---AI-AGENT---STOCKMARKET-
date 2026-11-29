@@ -70,6 +70,35 @@ export default function PaperDesk({ portfolio, onClosePosition, onResetPortfolio
             </div>
           </div>
         </div>
+
+        {/* Visual Margin Utilization & Win Rate Bars */}
+        {(() => {
+          const totalEq = Math.max(1, portfolio.total_equity || 10000);
+          const marginPct = Math.min(100, Math.round(((portfolio.used_margin || 0) / totalEq) * 100));
+          const winPct = Math.min(100, Math.max(0, Math.round(portfolio.win_rate || 0)));
+          return (
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginTop: 10 }}>
+              <div style={{ background: "var(--bg-root)", border: "1px solid var(--border)", borderRadius: 8, padding: "8px 10px" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, color: "var(--text-secondary)", marginBottom: 4 }}>
+                  <span>Capital &amp; Margin Utilization</span>
+                  <span className="mono cyan">{marginPct}% Used</span>
+                </div>
+                <div style={{ height: 7, background: "rgba(148,163,184,0.15)", borderRadius: 99, overflow: "hidden" }}>
+                  <div style={{ width: `${Math.max(3, marginPct)}%`, height: "100%", background: "linear-gradient(90deg, #06b6d4, #3b82f6)", borderRadius: 99 }} />
+                </div>
+              </div>
+              <div style={{ background: "var(--bg-root)", border: "1px solid var(--border)", borderRadius: 8, padding: "8px 10px" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, color: "var(--text-secondary)", marginBottom: 4 }}>
+                  <span>Strategy Win-Rate Meter</span>
+                  <span className="mono pos">{winPct}% Win</span>
+                </div>
+                <div style={{ height: 7, background: "rgba(148,163,184,0.15)", borderRadius: 99, overflow: "hidden" }}>
+                  <div style={{ width: `${Math.max(3, winPct)}%`, height: "100%", background: "linear-gradient(90deg, #059669, #34d399)", borderRadius: 99 }} />
+                </div>
+              </div>
+            </div>
+          );
+        })()}
       </div>
 
       <div className="card">

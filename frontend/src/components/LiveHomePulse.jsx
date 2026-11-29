@@ -36,7 +36,7 @@ export default function LiveHomePulse({
           return (
             <div
               key={idx.symbol}
-              className="card"
+              className="card home-pulse-card"
               onClick={() => onSelectSymbol(idx.symbol)}
               style={{
                 padding: "10px 12px",
@@ -280,9 +280,12 @@ export default function LiveHomePulse({
             {fearGreed && (
               <span
                 className={`badge ${fearGreed.value >= 55 ? "badge-green" : fearGreed.value <= 30 ? "badge-red" : "badge-amber"}`}
-                style={{ fontSize: 10 }}
+                style={{ fontSize: 10, display: "inline-flex", alignItems: "center", gap: 6 }}
               >
-                Fear & Greed: {fearGreed.value} ({fearGreed.classification})
+                <span>Fear &amp; Greed: {fearGreed.value} ({fearGreed.classification})</span>
+                <span style={{ width: 34, height: 5, background: "rgba(0,0,0,0.3)", borderRadius: 99, overflow: "hidden", display: "inline-block" }}>
+                  <span style={{ display: "block", width: `${fearGreed.value}%`, height: "100%", background: "currentColor", borderRadius: 99 }} />
+                </span>
               </span>
             )}
           </div>

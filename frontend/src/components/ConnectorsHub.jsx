@@ -173,23 +173,35 @@ export default function ConnectorsHub({ connectorsData, onSaveSettings, onTestAl
 
         <div className="metrics-grid">
           <div className="metric-box">
-            <div className="metric-label">Branch / Commit</div>
+            <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 3 }}>
+              <SymbolLogo domain="github.com" name="GitHub" size={16} radius={4} />
+              <div className="metric-label" style={{ marginBottom: 0 }}>Branch / Commit</div>
+            </div>
             <div className="metric-val mono">{gh.branch} · {gh.commit}</div>
           </div>
           <div className="metric-box">
-            <div className="metric-label">CodeRabbit Review</div>
+            <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 3 }}>
+              <SymbolLogo domain="coderabbit.ai" name="CodeRabbit" size={16} radius={4} />
+              <div className="metric-label" style={{ marginBottom: 0 }}>CodeRabbit Review</div>
+            </div>
             <div className={`metric-val ${gh.coderabbit_configured ? "pos" : "amber"}`}>
               {gh.coderabbit_configured ? ".coderabbit.yaml ACTIVE" : "MISSING"}
             </div>
           </div>
           <div className="metric-box">
-            <div className="metric-label">GitHub Actions CI</div>
+            <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 3 }}>
+              <SymbolLogo domain="github.com" name="Actions" size={16} radius={4} />
+              <div className="metric-label" style={{ marginBottom: 0 }}>GitHub Actions CI</div>
+            </div>
             <div className={`metric-val ${gh.github_actions_ci ? "pos" : "amber"}`}>
               {gh.github_actions_ci ? "ci.yml CONFIGURED" : "MISSING"}
             </div>
           </div>
           <div className="metric-box">
-            <div className="metric-label">Remote Origin</div>
+            <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 3 }}>
+              <SymbolLogo localSrc="/images/jarvis-emblem.jpg" name="JARVIS" size={16} radius={4} />
+              <div className="metric-label" style={{ marginBottom: 0 }}>Remote Origin</div>
+            </div>
             <div style={{ fontSize: 11, color: "var(--cyan)", wordBreak: "break-all" }}>{gh.remote || "Not linked"}</div>
           </div>
         </div>
@@ -237,76 +249,100 @@ export default function ConnectorsHub({ connectorsData, onSaveSettings, onTestAl
               <Globe size={15} className="cyan" /> Zero-Key Online APIs: Alternative.me Fear & Greed + Open ER-API Forex
             </div>
           </div>
-          <div className="metrics-grid">
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(175px, 1fr))", gap: 8 }}>
             {fearGreed && (
-              <div className="metric-box" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                <div>
-                  <div className="metric-label">Global Market Sentiment</div>
-                  <div className={`metric-val mono ${fearGreed.value >= 50 ? "pos" : "neg"}`}>
-                    {fearGreed.value}/100 · {fearGreed.classification}
+              <div className="metric-box" style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", gap: 6 }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                    <SymbolLogo domain="alternative.me" name="FearGreed" size={16} radius={4} />
+                    <div className="metric-label" style={{ marginBottom: 0 }}>Fear &amp; Greed</div>
                   </div>
+                  <span className={`badge ${fearGreed.value >= 50 ? "badge-green" : "badge-red"}`} style={{ fontSize: 9 }}>
+                    {fearGreed.classification}
+                  </span>
                 </div>
-                <svg width="56" height="32" viewBox="0 0 60 34" style={{ flexShrink: 0 }}>
-                  <path d="M 6 30 A 24 24 0 0 1 54 30" fill="none" stroke="rgba(148,163,184,0.2)" strokeWidth="5" strokeLinecap="round" />
-                  <path
-                    d="M 6 30 A 24 24 0 0 1 54 30"
-                    fill="none"
-                    stroke={fearGreed.value >= 60 ? "#10b981" : fearGreed.value >= 40 ? "#f59e0b" : "#ef4444"}
-                    strokeWidth="5"
-                    strokeLinecap="round"
-                    strokeDasharray={`${Math.round((fearGreed.value / 100) * 75.4)} 76`}
-                  />
-                  <text x="30" y="29" textAnchor="middle" fill="#e2e8f0" fontSize="10" fontWeight="800">{fearGreed.value}</text>
-                </svg>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                  <div className={`metric-val mono ${fearGreed.value >= 50 ? "pos" : "neg"}`} style={{ fontSize: 17 }}>
+                    {fearGreed.value}<span style={{ fontSize: 11, color: "var(--text-muted)" }}>/100</span>
+                  </div>
+                  <svg width="74" height="38" viewBox="0 0 80 44" style={{ flexShrink: 0 }}>
+                    <path d="M 8 38 A 32 32 0 0 1 72 38" fill="none" stroke="rgba(148,163,184,0.18)" strokeWidth="7" strokeLinecap="round" />
+                    <path
+                      d="M 8 38 A 32 32 0 0 1 72 38"
+                      fill="none"
+                      stroke={fearGreed.value >= 60 ? "#10b981" : fearGreed.value >= 40 ? "#f59e0b" : "#ef4444"}
+                      strokeWidth="7"
+                      strokeLinecap="round"
+                      strokeDasharray={`${Math.round((fearGreed.value / 100) * 100.5)} 101`}
+                    />
+                  </svg>
+                </div>
               </div>
             )}
             {forexLive?.INR && (
               <div className="metric-box">
-                <div className="metric-label">USD / INR (Spot)</div>
+                <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 4 }}>
+                  <SymbolLogo symbol="USDINR=X" name="USD/INR" size={18} radius={4} />
+                  <div className="metric-label" style={{ marginBottom: 0 }}>USD / INR (Spot)</div>
+                </div>
                 <div className="metric-val mono">₹{Number(forexLive.INR).toFixed(3)}</div>
-              </div>
-            )}
-            {forexLive?.EUR && (
-              <div className="metric-box">
-                <div className="metric-label">USD / EUR</div>
-                <div className="metric-val mono">€{Number(forexLive.EUR).toFixed(4)}</div>
-              </div>
-            )}
-            {forexLive?.JPY && (
-              <div className="metric-box">
-                <div className="metric-label">USD / JPY</div>
-                <div className="metric-val mono">¥{Number(forexLive.JPY).toFixed(2)}</div>
+                <div style={{ fontSize: 10, color: "var(--text-muted)", marginTop: 2 }}>
+                  EUR €{Number(forexLive.EUR || 0).toFixed(4)} · JPY ¥{Number(forexLive.JPY || 0).toFixed(1)}
+                </div>
               </div>
             )}
             {cryptoGlobal?.total_mcap_usd > 0 && (
               <div className="metric-box">
-                <div className="metric-label">Global Crypto Cap</div>
+                <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 4 }}>
+                  <SymbolLogo domain="coingecko.com" name="CoinGecko" size={18} radius={4} />
+                  <div className="metric-label" style={{ marginBottom: 0 }}>Crypto Dominance</div>
+                </div>
                 <div className="metric-val mono">
-                  ${(cryptoGlobal.total_mcap_usd / 1e12).toFixed(2)}T ·{" "}
-                  <span className={cryptoGlobal.mcap_change_24h >= 0 ? "pos" : "neg"}>
-                    {cryptoGlobal.mcap_change_24h >= 0 ? "+" : ""}{cryptoGlobal.mcap_change_24h}%
+                  ${(cryptoGlobal.total_mcap_usd / 1e12).toFixed(2)}T{" "}
+                  <span className={cryptoGlobal.mcap_change_24h >= 0 ? "pos" : "neg"} style={{ fontSize: 11 }}>
+                    ({cryptoGlobal.mcap_change_24h >= 0 ? "+" : ""}{cryptoGlobal.mcap_change_24h}%)
                   </span>
                 </div>
-              </div>
-            )}
-            {cryptoGlobal?.btc_dominance > 0 && (
-              <div className="metric-box">
-                <div className="metric-label">BTC / ETH Dominance</div>
-                <div className="metric-val mono cyan">
-                  {cryptoGlobal.btc_dominance}% / {cryptoGlobal.eth_dominance}%
+                <div style={{ display: "flex", height: 6, borderRadius: 99, overflow: "hidden", marginTop: 6, background: "rgba(148,163,184,0.18)" }}>
+                  <div style={{ width: `${cryptoGlobal.btc_dominance}%`, background: "#f7931a" }} title={`BTC ${cryptoGlobal.btc_dominance}%`} />
+                  <div style={{ width: `${cryptoGlobal.eth_dominance}%`, background: "#627eea" }} title={`ETH ${cryptoGlobal.eth_dominance}%`} />
+                </div>
+                <div style={{ fontSize: 9.5, color: "var(--text-muted)", marginTop: 3 }}>
+                  BTC {cryptoGlobal.btc_dominance}% · ETH {cryptoGlobal.eth_dominance}%
                 </div>
               </div>
             )}
-            {treasuryRates.slice(0, 2).map((tr) => (
-              <div key={tr.security} className="metric-box">
-                <div className="metric-label">US {tr.security}</div>
-                <div className="metric-val mono">{tr.rate}% <span style={{ fontSize: 10, color: "var(--text-muted)" }}>({tr.record_date})</span></div>
+            {treasuryRates.length > 0 && (
+              <div className="metric-box">
+                <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 4 }}>
+                  <SymbolLogo domain="treasury.gov" name="US Treasury" size={18} radius={4} />
+                  <div className="metric-label" style={{ marginBottom: 0 }}>US Treasury Yields</div>
+                </div>
+                <div style={{ display: "flex", flexDirection: "column", gap: 4, marginTop: 2 }}>
+                  {treasuryRates.slice(0, 3).map((tr) => (
+                    <div key={tr.security} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 10 }}>
+                      <span style={{ width: 50, color: "var(--text-secondary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                        {tr.security.replace("Treasury ", "")}
+                      </span>
+                      <div style={{ flex: 1, height: 6, background: "rgba(148,163,184,0.15)", borderRadius: 99, overflow: "hidden" }}>
+                        <div style={{ width: `${Math.min(100, (tr.rate / 6) * 100)}%`, height: "100%", background: "linear-gradient(90deg, #06b6d4, #3b82f6)" }} />
+                      </div>
+                      <span className="mono cyan" style={{ fontWeight: 700 }}>{tr.rate}%</span>
+                    </div>
+                  ))}
+                </div>
               </div>
-            ))}
+            )}
             {ecbFx?.rates?.GBP && (
               <div className="metric-box">
-                <div className="metric-label">ECB USD / GBP</div>
+                <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 4 }}>
+                  <SymbolLogo domain="frankfurter.app" name="ECB" size={18} radius={4} />
+                  <div className="metric-label" style={{ marginBottom: 0 }}>ECB Reference FX</div>
+                </div>
                 <div className="metric-val mono">£{Number(ecbFx.rates.GBP).toFixed(4)}</div>
+                <div style={{ fontSize: 10, color: "var(--text-muted)", marginTop: 2 }}>
+                  INR ₹{ecbFx.rates.INR} · {ecbFx.date}
+                </div>
               </div>
             )}
           </div>
