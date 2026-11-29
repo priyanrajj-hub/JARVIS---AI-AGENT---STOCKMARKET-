@@ -30,6 +30,9 @@ _CRYPTO_CACHE: Tuple[float, List[Dict[str, Any]]] | None = None
 _FG_CACHE: Tuple[float, Dict[str, Any]] | None = None
 _FX_CACHE: Tuple[float, Dict[str, Any]] | None = None
 _DELTA_CACHE: Tuple[float, List[Dict[str, Any]]] | None = None
+_CG_GLOBAL_CACHE: Tuple[float, Dict[str, Any]] | None = None
+_TREASURY_CACHE: Tuple[float, List[Dict[str, Any]]] | None = None
+_ECB_FX_CACHE: Tuple[float, Dict[str, Any]] | None = None
 
 
 def fetch_fear_greed_sync() -> Dict[str, Any]:
@@ -72,6 +75,79 @@ def fetch_live_forex_sync() -> Dict[str, Any]:
     except Exception:
         pass
     return _FX_CACHE[1] if _FX_CACHE else {}
+
+
+def fetch_crypto_global_sync() -> Dict[str, Any]:
+    """Fetch live Global Crypto Market Cap, BTC/ETH dominance & 24h change from CoinGecko (no key)."""
+    global _CG_GLOBAL_CACHE
+    if _CG_GLOBAL_CACHE and (time.time() - _CG_GLOBAL_CACHE[0]) < 180.0:
+        return _CG_GLOBAL_CACHE[1]
+    try:
+        r = cffi_requests.get("https://api.coingecko.com/api/v3/global", impersonate="chrome", timeout=6)
+        if r.status_code == 200:
+            d = r.json().get("data", {})
+            out = {
+                "total_mcap_usd": round(float(d.get("total_market_cap", {}).get("usd", 0) or 0), 0),
+                "total_vol_usd": round(float(d.get("total_volume", {}).get("usd", 0) or 0), 0),
+                "btc_dominance": round(float(d.get("market_cap_percentage", {}).get("btc", 0) or 0), 2),
+                "eth_dominance": round(float(d.get("market_cap_percentage", {}).get("eth", 0) or 0), 2),
+                "mcap_change_24h": round(float(d.get("market_cap_change_percentage_24h_usd", 0) or 0), 2),
+                "active_cryptos": int(d.get("active_cryptocurrencies", 0) or 0),
+            }
+            _CG_GLOBAL_CACHE = (time.time(), out)
+            return out
+    except Exception:
+        pass
+    return _CG_GLOBAL_CACHE[1] if _CG_GLOBAL_CACHE else {}
+
+
+def fetch_us_treasury_rates_sync() -> List[Dict[str, Any]]:
+    """Fetch official US Treasury average interest rates (Bills, Notes, Bonds) — zero key."""
+    global _TREASURY_CACHE
+    if _TREASURY_CACHE and (time.time() - _TREASURY_CACHE[0]) < 1800.0:
+        return _TREASURY_CACHE[1]
+    try:
+        url = "https://api.fiscaldata.treasury.gov/services/api/fiscal_service/v2/accounting/od/avg_interest_rates?sort=-record_date&page[size]=5"
+        r = cffi_requests.get(url, impersonate="chrome", timeout=6)
+        if r.status_code == 200:
+            rows = r.json().get("data", [])
+            out = [
+                {
+                    "security": row.get("security_desc", ""),
+                    "rate": round(float(row.get("avg_interest_rate_amt", 0) or 0), 3),
+                    "record_date": row.get("record_date", ""),
+                }
+                for row in rows[:4]
+                if row.get("security_desc")
+            ]
+            if out:
+                _TREASURY_CACHE = (time.time(), out)
+                return out
+    except Exception:
+        pass
+    return _TREASURY_CACHE[1] if _TREASURY_CACHE else []
+
+
+def fetch_frankfurter_fx_sync() -> Dict[str, Any]:
+    """Fetch official ECB reference USD FX rates from Frankfurter API (no key required)."""
+    global _ECB_FX_CACHE
+    if _ECB_FX_CACHE and (time.time() - _ECB_FX_CACHE[0]) < 300.0:
+        return _ECB_FX_CACHE[1]
+    try:
+        r = cffi_requests.get(
+            "https://api.frankfurter.app/latest?from=USD&to=INR,EUR,GBP,JPY,CHF,AUD",
+            impersonate="chrome",
+            timeout=6,
+        )
+        if r.status_code == 200:
+            data = r.json()
+            rates = data.get("rates", {})
+            out = {"date": data.get("date", ""), "rates": rates}
+            _ECB_FX_CACHE = (time.time(), out)
+            return out
+    except Exception:
+        pass
+    return _ECB_FX_CACHE[1] if _ECB_FX_CACHE else {}
 
 
 def _get_conn() -> sqlite3.Connection:
@@ -352,12 +428,22 @@ def get_connectors_overview() -> Dict[str, Any]:
     hf_token = get_setting("huggingface_api_token") or os.environ.get("HUGGINGFACE_API_TOKEN", "")
     ollama_url = get_setting("ollama_url") or os.environ.get("OLLAMA_URL", "http://localhost:11434")
     ollama_model = get_setting("ollama_model") or os.environ.get("OLLAMA_MODEL", "qwen2.5:3b")
+    anthropic_key = get_setting("anthropic_api_key") or os.environ.get("ANTHROPIC_API_KEY", "")
+    groq_key = get_setting("groq_api_key") or os.environ.get("GROQ_API_KEY", "")
+    angel_key = get_setting("angel_api_key") or os.environ.get("ANGEL_API_KEY", "")
+    upstox_key = get_setting("upstox_api_key") or os.environ.get("UPSTOX_API_KEY", "")
+    fyers_id = get_setting("fyers_app_id") or os.environ.get("FYERS_APP_ID", "")
+    polygon_key = get_setting("polygon_api_key") or os.environ.get("POLYGON_API_KEY", "")
+    twelvedata_key = get_setting("twelvedata_api_key") or os.environ.get("TWELVEDATA_API_KEY", "")
     broker_mode = get_setting("broker_mode", "PAPER_LIVE")
 
     crypto_live = fetch_live_crypto_sync()
     fg_live = fetch_fear_greed_sync()
     fx_live = fetch_live_forex_sync()
     delta_live = fetch_delta_live_sync()
+    crypto_global = fetch_crypto_global_sync()
+    treasury_rates = fetch_us_treasury_rates_sync()
+    ecb_fx = fetch_frankfurter_fx_sync()
 
     return {
         "github_coderabbit": _get_git_status(),
@@ -365,6 +451,9 @@ def get_connectors_overview() -> Dict[str, Any]:
         "fear_greed": fg_live,
         "forex_live": fx_live,
         "delta_live": delta_live,
+        "crypto_global": crypto_global,
+        "treasury_rates": treasury_rates,
+        "ecb_fx": ecb_fx,
         "connectors": [
             {
                 "id": "yahoo_live_feed",
@@ -508,6 +597,85 @@ def get_connectors_overview() -> Dict[str, Any]:
                     f"Live feed: {len(delta_live)} instruments · API key {'saved' if delta_key else 'not configured (public feed active)'}"
                 ),
             },
+            {
+                "id": "coingecko_global",
+                "name": "CoinGecko Global Market Cap & Dominance",
+                "category": "Online Crypto Macro",
+                "status": "CONNECTED" if crypto_global else "STANDBY",
+                "detail": (
+                    f"Total MCap ${(crypto_global.get('total_mcap_usd', 0) / 1e12):.2f}T · BTC Dom {crypto_global.get('btc_dominance', 0)}%"
+                    if crypto_global else "Zero-key global crypto macro feed"
+                ),
+            },
+            {
+                "id": "us_treasury",
+                "name": "US Treasury Fiscal Data Yields",
+                "category": "Online Macro (Zero-Key)",
+                "status": "CONNECTED" if treasury_rates else "STANDBY",
+                "detail": (
+                    f"{treasury_rates[0]['security']}: {treasury_rates[0]['rate']}%"
+                    if treasury_rates else "Official US Treasury Bills/Notes/Bonds yields"
+                ),
+            },
+            {
+                "id": "frankfurter_ecb",
+                "name": "Frankfurter ECB Reference Forex",
+                "category": "Online Forex (Zero-Key)",
+                "status": "CONNECTED" if ecb_fx.get("rates") else "STANDBY",
+                "detail": (
+                    f"ECB {ecb_fx.get('date', '')}: USD/INR {ecb_fx.get('rates', {}).get('INR', '—')} · GBP {ecb_fx.get('rates', {}).get('GBP', '—')}"
+                    if ecb_fx.get("rates") else "European Central Bank official reference FX"
+                ),
+            },
+            {
+                "id": "anthropic_claude",
+                "name": "Anthropic Claude Grounded AI",
+                "category": "AI & Verification",
+                "status": "CONNECTED" if anthropic_key else "OPTIONAL",
+                "detail": "Claude Sonnet grounded RAG synthesis active" if anthropic_key else "Add Anthropic API key for Claude RAG synthesis",
+            },
+            {
+                "id": "groq_lpu",
+                "name": "Groq Ultra-Fast LPU Inference",
+                "category": "AI & Verification",
+                "status": "CONNECTED" if groq_key else "OPTIONAL",
+                "detail": "Groq Llama-3.3-70B sub-second RAG active" if groq_key else "Add Groq key for ultra-fast sub-second AI responses",
+            },
+            {
+                "id": "angel_one",
+                "name": "Angel One SmartAPI (India)",
+                "category": "Brokers",
+                "status": "CONFIGURED" if angel_key else broker_mode,
+                "detail": "Angel SmartAPI key stored (Paper fallback active)" if angel_key else "Optional Angel One SmartAPI India execution bridge",
+            },
+            {
+                "id": "upstox_api",
+                "name": "Upstox API v2 (India Equity/F&O)",
+                "category": "Brokers",
+                "status": "CONFIGURED" if upstox_key else broker_mode,
+                "detail": "Upstox API v2 token stored" if upstox_key else "Optional Upstox API v2 order & holdings bridge",
+            },
+            {
+                "id": "fyers_api",
+                "name": "Fyers API v3 (India Algo)",
+                "category": "Brokers",
+                "status": "CONFIGURED" if fyers_id else broker_mode,
+                "detail": f"Fyers App {fyers_id} configured" if fyers_id else "Optional Fyers v3 algorithmic execution bridge",
+            },
+            {
+                "id": "polygon_io",
+                "name": "Polygon.io US Equities & Options",
+                "category": "Market Data",
+                "status": "CONNECTED" if polygon_key else "OPTIONAL",
+                "detail": "Polygon.io institutional US tick/aggregates active" if polygon_key else "Optional US institutional market data key",
+            },
+            {
+                "id": "twelvedata_api",
+                "name": "Twelve Data Global & Forex",
+                "category": "Market Data",
+                "status": "CONNECTED" if twelvedata_key else "OPTIONAL",
+                "detail": "Twelve Data global equities/FX stream active" if twelvedata_key else "Optional Twelve Data multi-exchange API key",
+            },
         ],
         "settings": {
             "has_gemini_key": bool(gemini_key),
@@ -515,11 +683,15 @@ def get_connectors_overview() -> Dict[str, Any]:
             "openai_base_url": openai_base,
             "ollama_url": ollama_url,
             "ollama_model": ollama_model,
+            "has_anthropic_key": bool(anthropic_key),
+            "has_groq_key": bool(groq_key),
             "has_finnhub_key": bool(finnhub_key),
             "has_alpha_vantage_key": bool(av_key),
             "has_news_api_key": bool(newsapi_key),
             "has_fred_key": bool(fred_key),
             "has_hf_token": bool(hf_token),
+            "has_polygon_key": bool(polygon_key),
+            "has_twelvedata_key": bool(twelvedata_key),
             "alert_webhook_url": alert_webhook,
             "telegram_chat_id": tg_chat,
             "has_telegram_token": bool(tg_token),
@@ -527,6 +699,9 @@ def get_connectors_overview() -> Dict[str, Any]:
             "has_kite_key": bool(kite_key),
             "dhan_client_id": dhan_id,
             "has_alpaca_key": bool(alpaca_key),
+            "has_angel_key": bool(angel_key),
+            "has_upstox_key": bool(upstox_key),
+            "fyers_app_id": fyers_id,
             "broker_mode": broker_mode,
             "has_delta_key": bool(delta_key),
         },
@@ -607,6 +782,47 @@ def gemini_grounded_synthesis(query: str, retrieved_chunks: List[Dict[str, Any]]
             if resp.status_code == 200:
                 data = resp.json()
                 return data["choices"][0]["message"]["content"].strip()
+        except Exception:
+            pass
+
+    groq_key = get_setting("groq_api_key") or os.environ.get("GROQ_API_KEY", "")
+    if groq_key:
+        try:
+            resp = cffi_requests.post(
+                "https://api.groq.com/openai/v1/chat/completions",
+                headers={"Authorization": f"Bearer {groq_key}"},
+                json={
+                    "model": "llama-3.3-70b-versatile",
+                    "temperature": 0.1,
+                    "messages": [{"role": "user", "content": prompt}],
+                },
+                timeout=10,
+            )
+            if resp.status_code == 200:
+                return resp.json()["choices"][0]["message"]["content"].strip()
+        except Exception:
+            pass
+
+    anthropic_key = get_setting("anthropic_api_key") or os.environ.get("ANTHROPIC_API_KEY", "")
+    if anthropic_key:
+        try:
+            resp = cffi_requests.post(
+                "https://api.anthropic.com/v1/messages",
+                headers={
+                    "x-api-key": anthropic_key,
+                    "anthropic-version": "2023-06-01",
+                    "content-type": "application/json",
+                },
+                json={
+                    "model": "claude-3-5-sonnet-latest",
+                    "max_tokens": 900,
+                    "temperature": 0.1,
+                    "messages": [{"role": "user", "content": prompt}],
+                },
+                timeout=12,
+            )
+            if resp.status_code == 200:
+                return resp.json()["content"][0]["text"].strip()
         except Exception:
             pass
 

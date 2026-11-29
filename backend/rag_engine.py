@@ -232,6 +232,32 @@ def _build_live_chunks(
                 + ". Source: api.india.delta.exchange public REST API."
             ),
         })
+
+    # Global Crypto Dominance & US Treasury Macro RAG chunk
+    try:
+        from .connectors import fetch_crypto_global_sync, fetch_us_treasury_rates_sync
+        cg_glob = fetch_crypto_global_sync()
+        tr_rates = fetch_us_treasury_rates_sync()
+        macro_parts = []
+        if cg_glob.get("total_mcap_usd"):
+            macro_parts.append(
+                f"Global Crypto Market Cap ${cg_glob['total_mcap_usd'] / 1e12:.2f}T "
+                f"({cg_glob.get('mcap_change_24h', 0):+.2f}% 24h), BTC Dominance {cg_glob.get('btc_dominance')}%, "
+                f"ETH Dominance {cg_glob.get('eth_dominance')}%"
+            )
+        if tr_rates:
+            macro_parts.append(
+                "US Treasury Yields: " + ", ".join(f"{r['security']} {r['rate']}%" for r in tr_rates[:3])
+            )
+        if macro_parts:
+            chunks.append({
+                "id": "LIVE-MACRO",
+                "title": "Live US Treasury Yields & Global Crypto Dominance",
+                "category": "Online Macro Feeds",
+                "content": ". ".join(macro_parts) + ".",
+            })
+    except Exception:
+        pass
     vl = market_overview.get("video_logic") or {}
     if vl:
         hw_txt = ", ".join(

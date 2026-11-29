@@ -6,6 +6,7 @@ const QUICK_PROMPTS = [
   "Gold & Silver /g",
   "US Markets",
   "BTC Futures on Delta?",
+  "US Treasury & Macro?",
   "Delta Exchange funding rate?",
   "Screener Fundamentals",
   "Big 3 & Sharks Intel?",

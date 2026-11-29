@@ -176,6 +176,28 @@ async def answer_jarvis_query(
             suggested_sym = "BTC-USD"
             reply_text = "\n".join(lines)
 
+        elif any(k in q for k in ("treasury", "bond yield", "dominance", "crypto cap", "ecb", "macro")):
+            from .connectors import fetch_crypto_global_sync, fetch_us_treasury_rates_sync, fetch_frankfurter_fx_sync
+            cg = fetch_crypto_global_sync()
+            tr = fetch_us_treasury_rates_sync()
+            ecb = fetch_frankfurter_fx_sync()
+            lines = ["**Live Global Macro, US Treasury Yields & Crypto Dominance** `[LIVE-MACRO]`"]
+            if tr:
+                lines.append("")
+                lines.append("**Official US Treasury Average Interest Rates:**")
+                for r in tr[:3]:
+                    lines.append(f"- **{r['security']}:** `{r['rate']}%` (as of `{r['record_date']}`)")
+            if cg.get("total_mcap_usd"):
+                lines.append("")
+                lines.append(
+                    f"- **Global Crypto Market Cap:** `${cg['total_mcap_usd'] / 1e12:.2f}T` ({cg.get('mcap_change_24h', 0):+.2f}% 24h)"
+                )
+                lines.append(f"- **BTC Dominance:** `{cg.get('btc_dominance')}%` · **ETH Dominance:** `{cg.get('eth_dominance')}%`")
+            if ecb.get("rates"):
+                rts = ecb["rates"]
+                lines.append(f"- **ECB Reference FX ({ecb.get('date', '')}):** USD/INR `₹{rts.get('INR')}` · EUR `{rts.get('EUR')}` · GBP `£{rts.get('GBP')}`")
+            reply_text = "\n".join(lines)
+
         elif any(k in q for k in ("heavyweight", "sideways", "conflict", "regime", "nifty move", "expiry")):
             lines = [
                 f"**Nifty 50 Regime (`{vlogic.get('market_regime', 'SELECTIVE')}`)** `[LIVE-HEAVYWEIGHTS]` — Nifty `{nifty_price:,.2f}` ({nifty_pct:+.2f}%, {vlogic.get('nifty_sentiment', {}).get('label', '')})",

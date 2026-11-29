@@ -3,25 +3,35 @@ import { Plug, GitBranch, Webhook, Send, Save, Coins, Globe, TrendingUp, Zap, Ex
 import SymbolLogo from "./SymbolLogo";
 
 const CONNECTOR_DOMAINS = {
-  yahoo_nse: "finance.yahoo.com",
-  screener: "screener.in",
-  coingecko: "coingecko.com",
-  fear_greed: "alternative.me",
-  open_er_fx: "open.er-api.com",
+  yahoo_live_feed: "finance.yahoo.com",
+  screener_in: "screener.in",
+  coingecko_crypto: "coingecko.com",
+  coingecko_global: "coingecko.com",
+  fear_greed_online: "alternative.me",
+  open_er_forex: "open.er-api.com",
+  us_treasury: "treasury.gov",
+  frankfurter_ecb: "frankfurter.app",
   coderabbit: "coderabbit.ai",
-  gemini: "ai.google.dev",
-  openai: "openai.com",
-  ollama: "ollama.com",
-  finnhub: "finnhub.io",
-  alpha_vantage: "alphavantage.co",
-  news_fred_hf: "huggingface.co",
-  telegram: "telegram.org",
-  webhook: "discord.com",
-  tradingview: "tradingview.com",
-  zerodha: "kite.zerodha.com",
-  dhan: "dhan.co",
-  alpaca: "alpaca.markets",
+  gemini_llm: "ai.google.dev",
+  openai_llm: "openai.com",
+  ollama_local: "ollama.com",
+  anthropic_claude: "anthropic.com",
+  groq_lpu: "groq.com",
+  finnhub_api: "finnhub.io",
+  alpha_vantage_api: "alphavantage.co",
+  newsapi_fred: "huggingface.co",
+  polygon_io: "polygon.io",
+  twelvedata_api: "twelvedata.com",
+  telegram_bot: "telegram.org",
+  alert_dispatcher: "discord.com",
+  tradingview_webhook: "tradingview.com",
+  kite_bridge: "kite.zerodha.com",
+  dhan_bridge: "dhan.co",
+  alpaca_bridge: "alpaca.markets",
   delta_exchange: "delta.exchange",
+  angel_one: "angelone.in",
+  upstox_api: "upstox.com",
+  fyers_api: "fyers.in",
 };
 
 // Delta Exchange India — coin color scheme
@@ -29,6 +39,7 @@ const DELTA_COIN_COLORS = {
   BTC: { bg: "#f7931a22", border: "#f7931a66", text: "#f7931a" },
   ETH: { bg: "#627eea22", border: "#627eea66", text: "#627eea" },
   SOL: { bg: "#9945ff22", border: "#9945ff66", text: "#9945ff" },
+  XRP: { bg: "#06b6d422", border: "#06b6d466", text: "#22d3ee" },
 };
 
 export default function ConnectorsHub({ connectorsData, onSaveSettings, onTestAlert, onSimulateWebhook, onSelectStock, onRefresh }) {
@@ -51,6 +62,13 @@ export default function ConnectorsHub({ connectorsData, onSaveSettings, onTestAl
   const [alpacaKey, setAlpacaKey] = useState("");
   const [deltaKey, setDeltaKey] = useState("");
   const [deltaSecret, setDeltaSecret] = useState("");
+  const [anthropicKey, setAnthropicKey] = useState("");
+  const [groqKey, setGroqKey] = useState("");
+  const [angelKey, setAngelKey] = useState("");
+  const [upstoxKey, setUpstoxKey] = useState("");
+  const [fyersId, setFyersId] = useState("");
+  const [polygonKey, setPolygonKey] = useState("");
+  const [twelvedataKey, setTwelvedataKey] = useState("");
   const [deltaLive, setDeltaLive] = useState([]);
   const [statusMsg, setStatusMsg] = useState("");
 
@@ -64,6 +82,7 @@ export default function ConnectorsHub({ connectorsData, onSaveSettings, onTestAl
       setTgChat(s.telegram_chat_id || "");
       setTvSecret(s.tradingview_secret || "jarvis-live-secret");
       setDhanId(s.dhan_client_id || "");
+      setFyersId(s.fyers_app_id || "");
     }
     // Load Delta live instruments from JARVIS backend
     if (connectorsData?.delta_live) {
@@ -81,6 +100,9 @@ export default function ConnectorsHub({ connectorsData, onSaveSettings, onTestAl
   const cryptoLive = connectorsData.crypto_live || [];
   const fearGreed = connectorsData.fear_greed;
   const forexLive = connectorsData.forex_live || {};
+  const cryptoGlobal = connectorsData.crypto_global || {};
+  const treasuryRates = connectorsData.treasury_rates || [];
+  const ecbFx = connectorsData.ecb_fx || {};
 
   const handleSave = async (e) => {
     e.preventDefault();
@@ -106,6 +128,13 @@ export default function ConnectorsHub({ connectorsData, onSaveSettings, onTestAl
         ...(alpacaKey ? { alpaca_key_id: alpacaKey } : {}),
         ...(deltaKey ? { delta_api_key: deltaKey } : {}),
         ...(deltaSecret ? { delta_api_secret: deltaSecret } : {}),
+        ...(anthropicKey ? { anthropic_api_key: anthropicKey } : {}),
+        ...(groqKey ? { groq_api_key: groqKey } : {}),
+        ...(angelKey ? { angel_api_key: angelKey } : {}),
+        ...(upstoxKey ? { upstox_api_key: upstoxKey } : {}),
+        fyers_app_id: fyersId,
+        ...(polygonKey ? { polygon_api_key: polygonKey } : {}),
+        ...(twelvedataKey ? { twelvedata_api_key: twelvedataKey } : {}),
       });
       setGeminiKey("");
       setOpenaiKey("");
@@ -119,6 +148,12 @@ export default function ConnectorsHub({ connectorsData, onSaveSettings, onTestAl
       setAlpacaKey("");
       setDeltaKey("");
       setDeltaSecret("");
+      setAnthropicKey("");
+      setGroqKey("");
+      setAngelKey("");
+      setUpstoxKey("");
+      setPolygonKey("");
+      setTwelvedataKey("");
       setStatusMsg("All MarketMind & JARVIS connector credentials saved securely in local SQLite.");
     } catch (err) {
       setStatusMsg(`Error: ${err.message}`);
@@ -229,6 +264,37 @@ export default function ConnectorsHub({ connectorsData, onSaveSettings, onTestAl
                 <div className="metric-val mono">¥{Number(forexLive.JPY).toFixed(2)}</div>
               </div>
             )}
+            {cryptoGlobal?.total_mcap_usd > 0 && (
+              <div className="metric-box">
+                <div className="metric-label">Global Crypto Cap</div>
+                <div className="metric-val mono">
+                  ${(cryptoGlobal.total_mcap_usd / 1e12).toFixed(2)}T ·{" "}
+                  <span className={cryptoGlobal.mcap_change_24h >= 0 ? "pos" : "neg"}>
+                    {cryptoGlobal.mcap_change_24h >= 0 ? "+" : ""}{cryptoGlobal.mcap_change_24h}%
+                  </span>
+                </div>
+              </div>
+            )}
+            {cryptoGlobal?.btc_dominance > 0 && (
+              <div className="metric-box">
+                <div className="metric-label">BTC / ETH Dominance</div>
+                <div className="metric-val mono cyan">
+                  {cryptoGlobal.btc_dominance}% / {cryptoGlobal.eth_dominance}%
+                </div>
+              </div>
+            )}
+            {treasuryRates.slice(0, 2).map((tr) => (
+              <div key={tr.security} className="metric-box">
+                <div className="metric-label">US {tr.security}</div>
+                <div className="metric-val mono">{tr.rate}% <span style={{ fontSize: 10, color: "var(--text-muted)" }}>({tr.record_date})</span></div>
+              </div>
+            ))}
+            {ecbFx?.rates?.GBP && (
+              <div className="metric-box">
+                <div className="metric-label">ECB USD / GBP</div>
+                <div className="metric-val mono">£{Number(ecbFx.rates.GBP).toFixed(4)}</div>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -307,7 +373,7 @@ export default function ConnectorsHub({ connectorsData, onSaveSettings, onTestAl
                   <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
                     <SymbolLogo
                       domain={CONNECTOR_DOMAINS[c.id] || ""}
-                      localSrc={c.id === "rag_pipeline" ? "/images/jarvis-emblem.jpg" : ""}
+                      localSrc={c.id === "rag_verifier" ? "/images/jarvis-emblem.jpg" : ""}
                       name={c.name}
                       size={20}
                       radius={5}
@@ -511,6 +577,74 @@ export default function ConnectorsHub({ connectorsData, onSaveSettings, onTestAl
                   onChange={(e) => setOllamaModel(e.target.value)}
                   placeholder="llama3.2:3b"
                   style={{ maxWidth: 110 }}
+                />
+              </div>
+            </div>
+            <div>
+              <div className="metric-label">Anthropic Claude API Key</div>
+              <input
+                type="password"
+                className="input-field mono"
+                placeholder={connectorsData.settings?.has_anthropic_key ? "•••• Saved" : "sk-ant-... (optional)"}
+                value={anthropicKey}
+                onChange={(e) => setAnthropicKey(e.target.value)}
+              />
+            </div>
+            <div>
+              <div className="metric-label">Groq LPU API Key</div>
+              <input
+                type="password"
+                className="input-field mono"
+                placeholder={connectorsData.settings?.has_groq_key ? "•••• Saved" : "gsk_... (sub-sec AI)"}
+                value={groqKey}
+                onChange={(e) => setGroqKey(e.target.value)}
+              />
+            </div>
+            <div>
+              <div className="metric-label">Angel One SmartAPI Key</div>
+              <input
+                type="password"
+                className="input-field mono"
+                placeholder={connectorsData.settings?.has_angel_key ? "•••• Saved" : "Optional India SmartAPI"}
+                value={angelKey}
+                onChange={(e) => setAngelKey(e.target.value)}
+              />
+            </div>
+            <div>
+              <div className="metric-label">Upstox API v2 Token</div>
+              <input
+                type="password"
+                className="input-field mono"
+                placeholder={connectorsData.settings?.has_upstox_key ? "•••• Saved" : "Optional Upstox token"}
+                value={upstoxKey}
+                onChange={(e) => setUpstoxKey(e.target.value)}
+              />
+            </div>
+            <div>
+              <div className="metric-label">Fyers API v3 App ID</div>
+              <input
+                className="input-field mono"
+                placeholder="Optional Fyers App ID"
+                value={fyersId}
+                onChange={(e) => setFyersId(e.target.value)}
+              />
+            </div>
+            <div>
+              <div className="metric-label">Polygon.io / Twelve Data Key</div>
+              <div style={{ display: "flex", gap: 4 }}>
+                <input
+                  type="password"
+                  className="input-field mono"
+                  placeholder={connectorsData.settings?.has_polygon_key ? "•••• Polygon" : "Polygon key"}
+                  value={polygonKey}
+                  onChange={(e) => setPolygonKey(e.target.value)}
+                />
+                <input
+                  type="password"
+                  className="input-field mono"
+                  placeholder={connectorsData.settings?.has_twelvedata_key ? "•••• Twelve" : "TwelveData"}
+                  value={twelvedataKey}
+                  onChange={(e) => setTwelvedataKey(e.target.value)}
                 />
               </div>
             </div>

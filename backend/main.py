@@ -97,6 +97,13 @@ class ConnectorSettingsRequest(BaseModel):
     huggingface_api_token: Optional[str] = None
     ollama_url: Optional[str] = None
     ollama_model: Optional[str] = None
+    anthropic_api_key: Optional[str] = None
+    groq_api_key: Optional[str] = None
+    angel_api_key: Optional[str] = None
+    upstox_api_key: Optional[str] = None
+    fyers_app_id: Optional[str] = None
+    polygon_api_key: Optional[str] = None
+    twelvedata_api_key: Optional[str] = None
     broker_mode: Optional[str] = None
 
 
@@ -673,7 +680,10 @@ async def update_connector_settings(req: ConnectorSettingsRequest) -> Dict[str, 
         "alpaca_key_id", "alpaca_secret_key", "delta_api_key", "delta_api_secret",
         "finnhub_api_key",
         "alpha_vantage_api_key", "news_api_key", "fred_api_key",
-        "huggingface_api_token", "ollama_url", "ollama_model", "broker_mode",
+        "huggingface_api_token", "ollama_url", "ollama_model",
+        "anthropic_api_key", "groq_api_key", "angel_api_key",
+        "upstox_api_key", "fyers_app_id", "polygon_api_key", "twelvedata_api_key",
+        "broker_mode",
     ]
     for f in fields:
         val = getattr(req, f)
