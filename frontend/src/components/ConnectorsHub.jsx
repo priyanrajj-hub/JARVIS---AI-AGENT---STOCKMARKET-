@@ -10,7 +10,7 @@ const CONNECTOR_DOMAINS = {
   fear_greed_online: "alternative.me",
   open_er_forex: "open.er-api.com",
   us_treasury: "treasury.gov",
-  frankfurter_ecb: "frankfurter.app",
+  frankfurter_ecb: "",
   coderabbit: "coderabbit.ai",
   gemini_llm: "ai.google.dev",
   openai_llm: "openai.com",
@@ -336,7 +336,7 @@ export default function ConnectorsHub({ connectorsData, onSaveSettings, onTestAl
             {ecbFx?.rates?.GBP && (
               <div className="metric-box">
                 <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 4 }}>
-                  <SymbolLogo domain="frankfurter.app" name="ECB" size={18} radius={4} />
+                  <SymbolLogo domain="" name="ECB" size={18} radius={4} />
                   <div className="metric-label" style={{ marginBottom: 0 }}>ECB Reference FX</div>
                 </div>
                 <div className="metric-val mono">£{Number(ecbFx.rates.GBP).toFixed(4)}</div>

@@ -515,6 +515,7 @@ export default function App() {
                 goldLive={overview?.gold_live}
                 silverLive={overview?.silver_live}
                 fearGreed={overview?.fear_greed}
+                breadth={overview?.breadth}
                 activeSymbol={activeSymbol}
                 onSelectSymbol={handleSelectSymbol}
                 onRefresh={() => loadOverviewAndSectors(true)}
@@ -711,6 +712,31 @@ export default function App() {
                       ))}
                     </div>
                   )}
+
+                  {/* 5-Engine AI Consensus Visual Meter */}
+                  {stockData?.strategy_options?.strategies && (() => {
+                    const strats = Object.values(stockData.strategy_options.strategies);
+                    const longs = strats.filter((s) => s.direction === "LONG").length;
+                    const shorts = strats.filter((s) => s.direction === "SHORT").length;
+                    const neutrals = strats.length - longs - shorts;
+                    const total = Math.max(1, strats.length);
+                    return (
+                      <div style={{ background: "var(--bg-root)", border: "1px solid var(--border)", borderRadius: 7, padding: "6px 9px" }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, marginBottom: 4 }}>
+                          <span style={{ color: "var(--text-secondary)", fontWeight: 700 }}>5-ENGINE AI CONSENSUS</span>
+                          <span className="mono" style={{ fontWeight: 700 }}>
+                            <span className="pos">{longs}L</span> · <span className="neg">{shorts}S</span>
+                            {neutrals > 0 ? ` · ${neutrals}N` : ""}
+                          </span>
+                        </div>
+                        <div style={{ display: "flex", height: 6, borderRadius: 99, overflow: "hidden", gap: 2 }}>
+                          {longs > 0 && <div style={{ width: `${(longs / total) * 100}%`, background: "#10b981", borderRadius: 99 }} />}
+                          {neutrals > 0 && <div style={{ width: `${(neutrals / total) * 100}%`, background: "#f59e0b", borderRadius: 99 }} />}
+                          {shorts > 0 && <div style={{ width: `${(shorts / total) * 100}%`, background: "#ef4444", borderRadius: 99 }} />}
+                        </div>
+                      </div>
+                    );
+                  })()}
 
                   {bp && pred && (
                     <>

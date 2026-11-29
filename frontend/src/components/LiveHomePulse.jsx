@@ -12,6 +12,7 @@ export default function LiveHomePulse({
   goldLive,
   silverLive,
   fearGreed,
+  breadth,
   activeSymbol,
   onSelectSymbol,
   onRefresh,
@@ -288,6 +289,22 @@ export default function LiveHomePulse({
                 </span>
               </span>
             )}
+            {breadth && (breadth.advances + breadth.declines > 0) && (() => {
+              const tot = breadth.advances + breadth.declines;
+              const advPct = Math.round((breadth.advances / tot) * 100);
+              return (
+                <span
+                  style={{ fontSize: 10, display: "inline-flex", alignItems: "center", gap: 6, background: "var(--bg-root)", border: "1px solid var(--border)", borderRadius: 99, padding: "2px 8px" }}
+                  title={`NSE Breadth: ${breadth.advances} Advancing vs ${breadth.declines} Declining`}
+                >
+                  <span className="pos mono" style={{ fontWeight: 700 }}>{breadth.advances}↑</span>
+                  <span style={{ width: 44, height: 5, background: "#ef4444", borderRadius: 99, overflow: "hidden", display: "inline-block" }}>
+                    <span style={{ display: "block", width: `${advPct}%`, height: "100%", background: "#10b981" }} />
+                  </span>
+                  <span className="neg mono" style={{ fontWeight: 700 }}>{breadth.declines}↓</span>
+                </span>
+              );
+            })()}
           </div>
 
           <div style={{ display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}>
