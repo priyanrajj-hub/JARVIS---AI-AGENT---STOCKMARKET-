@@ -1077,8 +1077,13 @@ async def websocket_live(websocket: WebSocket, symbol: str, interval: str = "5m"
                     "silver_live": _build_silver_live(quotes),
                     "portfolio": portfolio,
                 })
+            except WebSocketDisconnect:
+                return
             except Exception as exc:
-                await websocket.send_json({"type": "error", "detail": str(exc)})
+                try:
+                    await websocket.send_json({"type": "error", "detail": str(exc)})
+                except (WebSocketDisconnect, RuntimeError):
+                    return
 
             await asyncio.sleep(4.0 if market["is_open"] else 15.0)
     except WebSocketDisconnect:
