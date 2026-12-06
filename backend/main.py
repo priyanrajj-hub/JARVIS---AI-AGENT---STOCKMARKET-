@@ -9,13 +9,16 @@ from __future__ import annotations
 import asyncio
 import csv
 import io
+import logging
 import os
 import time
-from typing import Any, Dict, List, Optional
+import uuid
+from collections import defaultdict, deque
+from typing import Any, Deque, Dict, List, Optional
 
 from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -30,6 +33,7 @@ from .connectors import (
     set_setting,
 )
 from .jarvis_agent import answer_jarvis_query
+from .langchain_pipeline import get_langchain_status
 from .market_data import (
     fetch_52w_and_opportunities,
     fetch_all_quotes,
@@ -52,7 +56,40 @@ from .sharks_intel import fetch_sharks_intel
 from .technicals import compute_technicals
 from .video_logic import analyze_video_market_logic
 
-app = FastAPI(title="J.A.R.V.I.S. Live Trading & AI Predictor", version="2.0.0")
+app = FastAPI(title="J.A.R.V.I.S. Live Trading & AI Predictor", version="2.1.0")
+_logger = logging.getLogger("jarvis.api")
+
+_METRICS: Dict[str, Any] = {
+    "started_at": time.time(),
+    "requests_total": 0,
+    "requests_2xx": 0,
+    "requests_4xx": 0,
+    "requests_5xx": 0,
+    "rate_limited_total": 0,
+    "chat_total": 0,
+    "guardrail_blocks_total": 0,
+    "langchain_llm_total": 0,
+    "latency_ms_sum": 0.0,
+}
+
+_RATE_LIMIT_PER_MIN = int(os.environ.get("JARVIS_RATE_LIMIT_PER_MIN", "60"))
+_RATE_BUCKETS: Dict[str, Deque[float]] = defaultdict(deque)
+_RATE_PROTECTED_PREFIXES = ("/api/jarvis/chat", "/api/paper/", "/api/connectors/")
+
+
+def _check_rate_limit(client_ip: str, path: str) -> Optional[int]:
+    if _RATE_LIMIT_PER_MIN <= 0 or not path.startswith(_RATE_PROTECTED_PREFIXES):
+        return None
+    now = time.time()
+    bucket = _RATE_BUCKETS[f"{client_ip}:{path.split('/')[2]}"]
+    while bucket and now - bucket[0] > 60.0:
+        bucket.popleft()
+    if len(bucket) >= _RATE_LIMIT_PER_MIN:
+        retry_after = max(1, int(60 - (now - bucket[0])))
+        return retry_after
+    bucket.append(now)
+    return None
+
 
 app.add_middleware(
     CORSMiddleware,
@@ -64,8 +101,36 @@ app.add_middleware(
 
 
 @app.middleware("http")
-async def add_security_headers(request: Request, call_next):
+async def observability_and_security_middleware(request: Request, call_next):
+    request_id = request.headers.get("X-Request-ID") or uuid.uuid4().hex[:12]
+    t0 = time.perf_counter()
+    client_ip = request.client.host if request.client else "unknown"
+
+    retry_after = _check_rate_limit(client_ip, request.url.path)
+    if retry_after is not None:
+        _METRICS["requests_total"] += 1
+        _METRICS["requests_4xx"] += 1
+        _METRICS["rate_limited_total"] += 1
+        return JSONResponse(
+            status_code=429,
+            content={"detail": "Rate limit exceeded. Please retry shortly.", "request_id": request_id},
+            headers={"Retry-After": str(retry_after), "X-Request-ID": request_id},
+        )
+
     response = await call_next(request)
+    elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+
+    _METRICS["requests_total"] += 1
+    _METRICS["latency_ms_sum"] += elapsed_ms
+    if 200 <= response.status_code < 400:
+        _METRICS["requests_2xx"] += 1
+    elif 400 <= response.status_code < 500:
+        _METRICS["requests_4xx"] += 1
+    elif response.status_code >= 500:
+        _METRICS["requests_5xx"] += 1
+
+    response.headers["X-Request-ID"] = request_id
+    response.headers["X-Process-Time-Ms"] = str(elapsed_ms)
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
@@ -75,7 +140,53 @@ async def add_security_headers(request: Request, call_next):
 
 @app.get("/api/health")
 async def health_check() -> Dict[str, Any]:
-    return {"status": "ok", "runtime": "vercel" if os.environ.get("VERCEL") else "local"}
+    return {
+        "status": "ok",
+        "version": "2.1.0",
+        "runtime": "vercel" if os.environ.get("VERCEL") else "local",
+        "langchain": get_langchain_status(),
+    }
+
+
+@app.get("/api/ready")
+async def readiness_check() -> Dict[str, Any]:
+    """Production readiness probe checking DB, LangChain, and market universe."""
+    db_ok = True
+    try:
+        get_setting("gemini_api_key", "")
+    except Exception:
+        db_ok = False
+    lc = get_langchain_status()
+    return {
+        "ready": db_ok and lc["ready"],
+        "checks": {
+            "sqlite_store": "ok" if db_ok else "error",
+            "langchain_lcel": "ok" if lc["ready"] else "error",
+            "guardrails": "active",
+            "universe_symbols": len(SYMBOL_LOOKUP),
+        },
+        "market": get_nse_market_status(),
+    }
+
+
+@app.get("/api/metrics")
+async def service_metrics() -> Dict[str, Any]:
+    """Industry-scale observability metrics for requests, latency, guardrails, and LangChain."""
+    total = _METRICS["requests_total"]
+    avg_ms = round(_METRICS["latency_ms_sum"] / total, 2) if total else 0.0
+    return {
+        "uptime_sec": round(time.time() - _METRICS["started_at"], 1),
+        "requests_total": total,
+        "requests_2xx": _METRICS["requests_2xx"],
+        "requests_4xx": _METRICS["requests_4xx"],
+        "requests_5xx": _METRICS["requests_5xx"],
+        "rate_limited_total": _METRICS["rate_limited_total"],
+        "avg_latency_ms": avg_ms,
+        "chat_total": _METRICS["chat_total"],
+        "guardrail_blocks_total": _METRICS["guardrail_blocks_total"],
+        "langchain_llm_total": _METRICS["langchain_llm_total"],
+        "rate_limit_per_min": _RATE_LIMIT_PER_MIN,
+    }
 
 
 @app.get("/api/scanner/opportunities")
@@ -300,11 +411,6 @@ def _build_scanner_rows(quotes: Dict[str, Dict[str, Any]], sectors_out: List[Dic
 
     rows.sort(key=lambda x: x["score"], reverse=True)
     return rows
-
-
-@app.get("/api/health")
-async def health() -> Dict[str, Any]:
-    return {"status": "ok", "market": get_nse_market_status()}
 
 
 def _build_gold_live(quotes: Dict[str, Dict[str, Any]]) -> Optional[Dict[str, Any]]:
@@ -651,7 +757,7 @@ async def jarvis_chat(req: JarvisChatRequest) -> Dict[str, Any]:
     scanner_rows = _build_scanner_rows(quotes, sectors_out)
     portfolio_data = get_portfolio(live_prices)
 
-    return await answer_jarvis_query(
+    res = await answer_jarvis_query(
         message=req.message,
         active_symbol=req.active_symbol,
         market_overview=overview,
@@ -661,6 +767,12 @@ async def jarvis_chat(req: JarvisChatRequest) -> Dict[str, Any]:
         portfolio_data=portfolio_data,
         sharks_data=sharks_data,
     )
+    _METRICS["chat_total"] += 1
+    if not res.get("guardrails", {}).get("input", {}).get("allowed", True):
+        _METRICS["guardrail_blocks_total"] += 1
+    if res.get("langchain", {}).get("provider") not in (None, "deterministic", "blocked"):
+        _METRICS["langchain_llm_total"] += 1
+    return res
 
 
 @app.get("/api/heatmaps")

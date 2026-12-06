@@ -113,6 +113,8 @@ export default function JarvisCopilot({
           text: res.reply,
           suggested_symbol: res.suggested_symbol,
           grounding: res.grounding,
+          guardrails: res.guardrails,
+          langchain: res.langchain,
           citations: res.citations,
           pipeline_trace: res.pipeline_trace,
         },
@@ -343,10 +345,20 @@ export default function JarvisCopilot({
                 {renderLines(m.text)}
                 {m.grounding && (
                   <div style={{ marginTop: 6, paddingTop: 6, borderTop: "1px solid var(--border)" }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 10 }}>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 4, alignItems: "center", fontSize: 10 }}>
                       <span className={`badge ${m.grounding.zero_hallucination_pass ? "badge-green" : "badge-amber"}`} style={{ fontSize: 9 }}>
                         {m.grounding.grounding_score}% Grounded · {m.grounding.verified_numbers}/{m.grounding.total_numbers} Facts Verified
                       </span>
+                      {m.guardrails?.input && (
+                        <span className={`badge ${m.guardrails.input.allowed ? "badge-cyan" : "badge-red"}`} style={{ fontSize: 9 }}>
+                          Guardrail: {m.guardrails.input.allowed ? "PASS" : "BLOCKED"}
+                        </span>
+                      )}
+                      {m.langchain?.provider && (
+                        <span className="badge badge-purple" style={{ fontSize: 9 }}>
+                          LangChain: {m.langchain.provider}
+                        </span>
+                      )}
                     </div>
                     {m.citations?.length > 0 && (
                       <details style={{ marginTop: 4, fontSize: 10, color: "var(--text-secondary)" }}>

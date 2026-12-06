@@ -11,13 +11,13 @@ from __future__ import annotations
 
 from typing import Any, Dict, List
 
-from .connectors import gemini_grounded_synthesis
+from .guardrails import run_input_guardrails, run_output_guardrails
+from .langchain_pipeline import run_langchain_rag_synthesis
 from .market_data import fetch_live_news
 from .rag_engine import (
     _build_live_chunks,
     extract_verified_symbol,
     retrieve_rag_chunks,
-    verify_grounding,
 )
 from .screener_tools import fetch_screener
 
@@ -32,8 +32,29 @@ async def answer_jarvis_query(
     portfolio_data: Dict[str, Any],
     sharks_data: Dict[str, Any] | None = None,
 ) -> Dict[str, Any]:
-    q = message.lower().strip()
     pipeline_trace: List[Dict[str, str]] = []
+
+    # Stage 0: Input Guardrails (length, injection shield, compliance, PII/secret redaction)
+    ig = run_input_guardrails(message)
+    if not ig.allowed:
+        return {
+            "reply": f"**GUARDRAIL BLOCKED:** {ig.blocked_reason}",
+            "suggested_symbol": active_symbol,
+            "citations": [],
+            "grounding": {"grounding_score": 100.0, "verified_numbers": 0, "total_numbers": 0, "unverified_numbers": [], "zero_hallucination_pass": True},
+            "guardrails": {"input": ig.to_dict(), "output": {"passed": True, "flags": ["input_blocked"]}},
+            "langchain": {"provider": "blocked", "model": "guardrail", "latency_ms": ig.latency_ms, "guardrail_rejected": True},
+            "pipeline_trace": [{"stage": "0. Input Guardrail", "status": "BLOCKED", "detail": ", ".join(ig.flags) or ig.blocked_reason}],
+            "retrieved_chunks": [],
+        }
+
+    message = ig.sanitized_text
+    q = message.lower().strip()
+    pipeline_trace.append({
+        "stage": "0. Input Guardrail",
+        "status": "PASS",
+        "detail": f"Clean ({ig.latency_ms:.1f}ms" + (f", {ig.redactions_count} redacted)" if ig.redactions_count else ")"),
+    })
 
     # Stage 1: Entity & Symbol Resolution
     target_sym, err_msg = extract_verified_symbol(message, active_symbol)
@@ -81,17 +102,21 @@ async def answer_jarvis_query(
         "detail": f"Retrieved {len(retrieved)} chunks: {', '.join(c['id'] for c in retrieved)}",
     })
 
-    # Stage 3: Grounded Synthesis (try optional Gemini RAG synthesis first, else deterministic live-bound)
+    # Stage 3: LangChain LCEL Multi-Provider RAG Synthesis (with Deterministic Fallback)
     reply_text = ""
     synthesis_mode = "Deterministic Live-Bound Engine"
     suggested_sym = target_sym or active_symbol
 
-    llm_reply = gemini_grounded_synthesis(message, retrieved)
-    if llm_reply:
-        llm_check = verify_grounding(llm_reply, retrieved)
-        if llm_check["zero_hallucination_pass"]:
-            reply_text = llm_reply
-            synthesis_mode = "Gemini RAG (100% Guardrail Verified)"
+    lc_res = run_langchain_rag_synthesis(message, retrieved)
+    if lc_res["ok"] and lc_res["text"]:
+        reply_text = lc_res["text"]
+        synthesis_mode = f"LangChain LCEL ({lc_res['provider']}:{lc_res['model']}, {lc_res['latency_ms']}ms)"
+    elif lc_res.get("guardrail_rejected"):
+        pipeline_trace.append({
+            "stage": "3a. LLM Output Guardrail",
+            "status": "REJECTED",
+            "detail": f"{lc_res['provider']} output failed numeric grounding; falling back to Deterministic Engine",
+        })
 
     if not reply_text:
         nifty = next((b for b in market_overview.get("benchmarks", []) if b["symbol"] == "^NSEI"), None)
@@ -334,10 +359,12 @@ async def answer_jarvis_query(
         "detail": synthesis_mode,
     })
 
-    # Stage 4: Anti-Hallucination Numeric & Citation Guardrail
-    grounding = verify_grounding(reply_text, live_chunks + retrieved)
+    # Stage 4: Output Guardrails (Secret/PII Scan + Anti-Hallucination Numeric Verifier + Risk Disclaimer)
+    og = run_output_guardrails(reply_text, live_chunks + retrieved, enforce_disclaimer=True)
+    reply_text = og["reply"]
+    grounding = og["grounding"]
     pipeline_trace.append({
-        "stage": "4. Hallucination Guardrail",
+        "stage": "4. Output & Hallucination Guardrail",
         "status": "VERIFIED" if grounding["zero_hallucination_pass"] else "WARN",
         "detail": f"Grounding Score: {grounding['grounding_score']}% ({grounding['verified_numbers']}/{grounding['total_numbers']} live numbers verified)",
     })
@@ -347,6 +374,21 @@ async def answer_jarvis_query(
         "suggested_symbol": suggested_sym,
         "citations": [{"id": c["id"], "title": c["title"], "category": c["category"], "relevance": c["relevance"]} for c in retrieved],
         "grounding": grounding,
+        "guardrails": {
+            "input": ig.to_dict(),
+            "output": {
+                "passed": og["passed"],
+                "redactions_count": og["redactions_count"],
+                "flags": og["flags"],
+                "latency_ms": og["latency_ms"],
+            },
+        },
+        "langchain": {
+            "provider": lc_res["provider"],
+            "model": lc_res["model"],
+            "latency_ms": lc_res["latency_ms"],
+            "guardrail_rejected": lc_res.get("guardrail_rejected", False),
+        },
         "pipeline_trace": pipeline_trace,
         "retrieved_chunks": retrieved,
     }
