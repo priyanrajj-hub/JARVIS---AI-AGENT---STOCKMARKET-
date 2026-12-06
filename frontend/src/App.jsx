@@ -32,6 +32,7 @@ import LiveHomePulse from "./components/LiveHomePulse";
 import SymbolLogo, { getNewsDomain } from "./components/SymbolLogo";
 import SectorImage from "./components/SectorImage";
 import AiInsightsPanel from "./components/AiInsightsPanel";
+import EarlyWarningBanner from "./components/EarlyWarningBanner";
 
 const INTERVALS = ["1m", "5m", "15m", "1h", "1d"];
 
@@ -524,6 +525,9 @@ export default function App() {
                 onSelectSymbol={handleSelectSymbol}
                 onRefresh={() => loadOverviewAndSectors(true)}
               />
+
+              {/* Early-Warning ("Before the Fire Smell") Pre-Market & Trend Radar */}
+              <EarlyWarningBanner />
 
               {/* Active Stock Header Bar */}
               <div className="card" style={{ padding: "10px 14px" }}>

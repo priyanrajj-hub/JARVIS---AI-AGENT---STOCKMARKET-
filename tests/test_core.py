@@ -232,3 +232,26 @@ def test_autobot_sessions_and_new_indicators():
 
     sessions = get_all_market_sessions()
     assert set(sessions.keys()) == {"india", "us", "commodities"}
+
+
+def test_early_warning_and_seo_files():
+    import os
+    from backend.early_warning import compute_early_warning
+
+    ew = compute_early_warning(
+        quotes={
+            "^INDIAVIX": {"price": 21.5, "pct_change": 8.0},
+            "CL=F": {"price": 84.0, "pct_change": 2.5},
+            "^IXIC": {"price": 19000.0, "pct_change": -1.2},
+            "GC=F": {"price": 3600.0, "pct_change": 1.5},
+        },
+        fear_greed={"value": 15, "classification": "Extreme Fear"},
+        news_items=[{"title": "Global market crash fears rise on tariff war"}],
+    )
+    assert ew["regime"] == "FIRE_RISK_ALERT"
+    assert 5.0 <= ew["score"] <= 38.0
+    assert len(ew["signals"]) >= 4
+
+    root = os.path.dirname(os.path.dirname(__file__))
+    assert os.path.isfile(os.path.join(root, "frontend", "public", "robots.txt"))
+    assert os.path.isfile(os.path.join(root, "frontend", "public", "sitemap.xml"))

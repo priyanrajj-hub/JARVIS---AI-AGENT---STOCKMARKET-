@@ -198,6 +198,28 @@ async def answer_jarvis_query(
                 lines.append(f"- **ECB Reference FX ({ecb.get('date', '')}):** USD/INR `₹{rts.get('INR')}` · EUR `{rts.get('EUR')}` · GBP `£{rts.get('GBP')}`")
             reply_text = "\n".join(lines)
 
+        elif any(k in q for k in ("early warning", "fire", "crash", "ahead", "tomorrow", "gap up", "gap down", "trending")):
+            from .early_warning import compute_early_warning
+            from .market_data import fetch_all_quotes_sync
+            ew = compute_early_warning(
+                quotes=fetch_all_quotes_sync(force=False),
+                fear_greed=market_overview.get("fear_greed"),
+                news_items=news_items,
+            )
+            lines = [
+                f"**Early-Warning Market Radar ('Before the Fire') — `{ew['regime']}`** `[LIVE-EARLY-WARNING]`",
+                f"- **Early-Warning Score:** `{ew['score']}/100` — {ew['headline']}",
+                "",
+                "**Leading Cross-Asset & Trend Signals:**",
+            ]
+            for s in ew.get("signals", []):
+                lines.append(f"- **{s['name']} (`{s['bias']}`):** {s['detail']}")
+            if ew.get("trending_coins"):
+                tc = ", ".join(f"`{c['symbol']}` ({c['name']})" for c in ew["trending_coins"][:4])
+                lines.append(f"- **CoinGecko Live Trending:** {tc}")
+            lines.append(f"- **News Catalyst Balance:** `{ew.get('news_bull_hits', 0)}` bullish vs `{ew.get('news_risk_hits', 0)}` risk headlines.")
+            reply_text = "\n".join(lines)
+
         elif any(k in q for k in ("heavyweight", "sideways", "conflict", "regime", "nifty move", "expiry")):
             lines = [
                 f"**Nifty 50 Regime (`{vlogic.get('market_regime', 'SELECTIVE')}`)** `[LIVE-HEAVYWEIGHTS]` — Nifty `{nifty_price:,.2f}` ({nifty_pct:+.2f}%, {vlogic.get('nifty_sentiment', {}).get('label', '')})",

@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+
+Sitemap: https://jarvis-ai-stockmarket.vercel.app/sitemap.xml

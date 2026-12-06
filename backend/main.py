@@ -41,6 +41,7 @@ from .market_data import (
     search_symbols,
 )
 from .auto_trader import get_autobot_status, run_autobot_cycle, set_autobot_enabled
+from .early_warning import compute_early_warning
 from .paper_trader import close_position, get_portfolio, place_order, reset_account
 from .predictor import run_ml_prediction
 from .ai_insights import compute_ai_insights
@@ -109,6 +110,15 @@ async def macro_political_news(symbol: str = "^NSEI") -> Dict[str, Any]:
     """Live Market, Political/Policy & RBI Repo Rate / Fed Rate Watch news."""
     quotes = await fetch_all_quotes(force=False)
     return await fetch_macro_political_news(symbol=symbol, quotes=quotes)
+
+
+@app.get("/api/market/early-warning")
+async def market_early_warning() -> Dict[str, Any]:
+    """Early-Warning ('Before the Fire Smell') Pre-Market & Cross-Asset Lead Predictor."""
+    quotes = await fetch_all_quotes(force=False)
+    fg = fetch_fear_greed_sync()
+    macro = await fetch_macro_political_news(symbol="^NSEI", quotes=quotes)
+    return compute_early_warning(quotes=quotes, fear_greed=fg, news_items=macro.get("items", []))
 
 
 class PaperOrderRequest(BaseModel):

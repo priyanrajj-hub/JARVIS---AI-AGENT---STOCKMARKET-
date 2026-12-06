@@ -265,6 +265,30 @@ def _build_live_chunks(
             })
     except Exception:
         pass
+
+    # Early-Warning ("Before the Fire Smell") Cross-Asset & Online Trend Chunk
+    try:
+        from .early_warning import compute_early_warning
+        ew = compute_early_warning(
+            quotes={},
+            fear_greed=market_overview.get("fear_greed"),
+            news_items=news_items,
+        )
+        sig_txt = "; ".join(f"{s['name']} ({s['bias']}): {s['detail']}" for s in ew.get("signals", [])[:4])
+        coins_txt = ", ".join(f"{c['name']} ({c['symbol']})" for c in ew.get("trending_coins", [])[:4])
+        chunks.append({
+            "id": "LIVE-EARLY-WARNING",
+            "title": f"Early-Warning Market Radar ({ew.get('regime')})",
+            "category": "Pre-Market Lead & Trends",
+            "content": (
+                f"Early-Warning Score: {ew.get('score')}/100 ({ew.get('regime')}). "
+                f"{ew.get('headline')}. Signals: {sig_txt}. "
+                + (f"CoinGecko Trending: {coins_txt}. " if coins_txt else "")
+                + f"Risk headlines: {ew.get('news_risk_hits', 0)}, Bullish catalysts: {ew.get('news_bull_hits', 0)}."
+            ),
+        })
+    except Exception:
+        pass
     vl = market_overview.get("video_logic") or {}
     if vl:
         hw_txt = ", ".join(
@@ -422,6 +446,8 @@ def retrieve_rag_chunks(
             score += 0.35
         if ch["id"] == "LIVE-MACRO" and any(w in q_low for w in ("treasury", "macro", "yield", "bond", "dominance", "ecb", "crypto cap")):
             score += 0.35
+        if ch["id"] == "LIVE-EARLY-WARNING" and any(w in q_low for w in ("early", "fire", "crash", "rally", "warning", "trend", "buzz", "ahead", "tomorrow", "gap")):
+            score += 0.38
         scored.append((score, ch))
 
     scored.sort(key=lambda x: x[0], reverse=True)

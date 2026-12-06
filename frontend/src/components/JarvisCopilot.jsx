@@ -3,6 +3,7 @@ import { Bot, Send, Calculator, ShieldAlert, Mic, MicOff, Volume2, VolumeX, X } 
 import SymbolLogo from "./SymbolLogo";
 
 const QUICK_PROMPTS = [
+  "Early Warning (Before Fire)?",
   "Gold & Silver /g",
   "US Markets",
   "BTC Futures on Delta?",
