@@ -144,22 +144,26 @@ export default function TradingChart({ stockData, overlays, liveCandle }) {
       });
       medS.setData(cone.map((c) => ({ time: c.time, value: c.median })));
       if (cone.length >= 2) {
-        medS.setMarkers([
-          {
-            time: cone[0].time,
-            position: "inBar",
-            color: "#fbbf24",
-            shape: "circle",
-            text: "NOW",
-          },
-          {
-            time: cone[cone.length - 1].time,
-            position: bias === "BEARISH" ? "belowBar" : "aboveBar",
-            color: projColor,
-            shape: bias === "BEARISH" ? "arrowDown" : "arrowUp",
-            text: `PROJ ${cone[cone.length - 1].median}`,
-          },
-        ]);
+        try {
+          medS.setMarkers([
+            {
+              time: cone[0].time,
+              position: "inBar",
+              color: "#fbbf24",
+              shape: "circle",
+              text: "NOW",
+            },
+            {
+              time: cone[cone.length - 1].time,
+              position: bias === "BEARISH" ? "belowBar" : "aboveBar",
+              color: projColor,
+              shape: bias === "BEARISH" ? "arrowDown" : "arrowUp",
+              text: `PROJ ${cone[cone.length - 1].median}`,
+            },
+          ]);
+        } catch {
+          // ignore marker order edge cases
+        }
       }
 
       const lowerS = chart.addLineSeries({
