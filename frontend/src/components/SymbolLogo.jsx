@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 
 const COMPANY_DOMAINS = {
   // India Benchmarks & ETFs
@@ -7,11 +7,13 @@ const COMPANY_DOMAINS = {
   "^INDIAVIX": "nseindia.com",
   "GOLDBEES.NS": "nipponindiamf.com",
   "SILVERBEES.NS": "nipponindiamf.com",
-  // US Benchmarks
+  // US & Global Benchmarks
   "^GSPC": "spglobal.com",
   "^IXIC": "nasdaq.com",
   "^DJI": "spglobal.com",
-  // US Tech Mega-Caps
+  "^N225": "nikkei.com",
+  "^TNX": "treasury.gov",
+  // US Mega-Caps & Tech
   NVDA: "nvidia.com",
   AAPL: "apple.com",
   MSFT: "microsoft.com",
@@ -20,76 +22,171 @@ const COMPANY_DOMAINS = {
   META: "meta.com",
   TSLA: "tesla.com",
   AMD: "amd.com",
+  AVGO: "broadcom.com",
+  NFLX: "netflix.com",
+  JPM: "jpmorganchase.com",
+  V: "visa.com",
+  GS: "goldmansachs.com",
+  MS: "morganstanley.com",
+  "BRK-B": "berkshirehathaway.com",
+  UNH: "unitedhealthgroup.com",
+  LLY: "lilly.com",
+  XOM: "exxonmobil.com",
+  COST: "costco.com",
+  WMT: "walmart.com",
+  CRM: "salesforce.com",
+  ORCL: "oracle.com",
+  INTC: "intel.com",
+  QCOM: "qualcomm.com",
+  MU: "micron.com",
+  BA: "boeing.com",
+  DIS: "thewaltdisneycompany.com",
+  PYPL: "paypal.com",
+  PLTR: "palantir.com",
+  COIN: "coinbase.com",
   // Crypto
   "BTC-USD": "bitcoin.org",
   "ETH-USD": "ethereum.org",
   "SOL-USD": "solana.com",
-  // NSE Heavyweights & Sector Leaders
-  "RELIANCE.NS": "ril.com",
-  "HDFCBANK.NS": "hdfcbank.com",
-  "ICICIBANK.NS": "icicibank.com",
-  "INFY.NS": "infosys.com",
-  "BHARTIARTL.NS": "airtel.in",
-  "KOTAKBANK.NS": "kotak.com",
-  "AXISBANK.NS": "axisbank.com",
-  "LT.NS": "larsentoubro.com",
-  "HINDUNILVR.NS": "hul.co.in",
-  "BAJFINANCE.NS": "bajajfinserv.in",
-  "BAJAJFINSV.NS": "bajajfinserv.in",
-  "MARUTI.NS": "marutisuzuki.com",
-  "TATAMOTORS.NS": "tatamotors.com",
-  "TMPV.NS": "tatamotors.com",
-  "TMCV.NS": "tatamotors.com",
-  "M&M.NS": "mahindra.com",
-  "SUNPHARMA.NS": "sunpharma.com",
-  "WIPRO.NS": "wipro.com",
-  "TECHM.NS": "techmahindra.com",
-  "ASIANPAINT.NS": "asianpaints.com",
-  "TITAN.NS": "titan.co.in",
-  "BEL.NS": "bel-india.in",
-  "NTPC.NS": "ntpc.co.in",
-  "ONGC.NS": "ongcindia.com",
-  "POWERGRID.NS": "powergrid.in",
-  "COALINDIA.NS": "coalindia.in",
+  // All 131 NSE Stocks across 15 Sectors
+  "ACC.NS": "acclimited.com",
+  "ADANIENSOL.NS": "adanienergysolutions.com",
   "ADANIENT.NS": "adani.com",
+  "ADANIGREEN.NS": "adanigreenenergy.com",
   "ADANIPORTS.NS": "adaniports.com",
-  "JSWSTEEL.NS": "jsw.in",
-  "TATASTEEL.NS": "tatasteel.com",
-  "HINDALCO.NS": "hindalco.com",
-  "DRREDDY.NS": "drreddys.com",
-  "CIPLA.NS": "cipla.com",
-  "DIVISLAB.NS": "divislabs.com",
-  "ULTRACEMCO.NS": "ultratechcement.com",
-  "NESTLEIND.NS": "nestle.in",
-  "ETERNAL.NS": "zomato.com",
-  "INDIGO.NS": "goindigo.in",
+  "ADANIPOWER.NS": "adanipower.com",
+  "AMBUJACEM.NS": "ambujacement.com",
   "APOLLOHOSP.NS": "apollohospitals.com",
-  "DMART.NS": "dmartindia.com",
-  "MCX.NS": "mcxindia.com",
+  "ASHOKLEY.NS": "ashokleyland.com",
+  "ASIANPAINT.NS": "asianpaints.com",
+  "ATGL.NS": "adanitotalgas.com",
+  "AUROPHARMA.NS": "aurobindo.com",
+  "AXISBANK.NS": "axisbank.com",
   "BAJAJ-AUTO.NS": "bajajauto.com",
-  "EICHERMOT.NS": "eichermotors.com",
-  "HEROMOTOCO.NS": "heromotocorp.com",
-  "TVSMOTOR.NS": "tvsmotor.com",
-  "TATAPOWER.NS": "tatapower.com",
-  "SIEMENS.NS": "siemens.com",
-  "ABB.NS": "abb.com",
-  "CGPOWER.NS": "cgglobal.com",
-  "PIDILITIND.NS": "pidilite.com",
-  "BRITANNIA.NS": "britannia.co.in",
-  "DABUR.NS": "dabur.com",
-  "VBL.NS": "varunbeverages.com",
-  "DLF.NS": "dlf.in",
-  "LODHA.NS": "lodhagroup.in",
-  "OBEROIRLTY.NS": "oberoirealty.com",
-  "PFC.NS": "pfcindia.com",
-  "RECLTD.NS": "recindia.nic.in",
-  "IRFC.NS": "irfc.co.in",
-  "COFORGE.NS": "coforge.com",
-  "PERSISTENT.NS": "persistent.com",
-  "LTIM.NS": "ltimindtree.com",
-  "IOC.NS": "iocl.com",
+  "BAJAJFINSV.NS": "bajajfinserv.in",
+  "BAJFINANCE.NS": "bajajfinserv.in",
+  "BEL.NS": "bel-india.in",
+  "BHARATFORG.NS": "bharatforge.com",
+  "BHARTIARTL.NS": "airtel.in",
+  "BHARTIHEXA.NS": "bhartihexacom.in",
+  "BHEL.NS": "bhel.com",
+  "BLUESTARCO.NS": "bluestarindia.com",
+  "BOSCHLTD.NS": "bosch.in",
   "BPCL.NS": "bharatpetroleum.in",
+  "BRITANNIA.NS": "britannia.co.in",
+  "BSE.NS": "bseindia.com",
+  "CGPOWER.NS": "cgglobal.com",
+  "CIPLA.NS": "cipla.com",
+  "COALINDIA.NS": "coalindia.in",
+  "COFORGE.NS": "coforge.com",
+  "CONCOR.NS": "concorindia.co.in",
+  "CROMPTON.NS": "crompton.co.in",
+  "CUMMINSIND.NS": "cummins.com",
+  "DALBHARAT.NS": "dalmiabharat.com",
+  "DELHIVERY.NS": "delhivery.com",
+  "DIVISLAB.NS": "divislabs.com",
+  "DIXON.NS": "dixoninfo.com",
+  "DMART.NS": "dmartindia.com",
+  "DRREDDY.NS": "drreddys.com",
+  "EICHERMOT.NS": "eichermotors.com",
+  "ENGINERSIN.NS": "engineersindia.com",
+  "ETERNAL.NS": "zomato.com",
   "GAIL.NS": "gailonline.com",
+  "GMRAIRPORT.NS": "gmrgroup.in",
+  "GODREJCP.NS": "godrejcp.com",
+  "GRASIM.NS": "grasim.com",
+  "HAL.NS": "hal-india.co.in",
+  "HAVELLS.NS": "havells.com",
+  "HCLTECH.NS": "hcltech.com",
+  "HDFCBANK.NS": "hdfcbank.com",
+  "HEROMOTOCO.NS": "heromotocorp.com",
+  "HFCL.NS": "hfcl.com",
+  "HINDALCO.NS": "hindalco.com",
+  "HINDPETRO.NS": "hindustanpetroleum.com",
+  "HINDUNILVR.NS": "hul.co.in",
+  "HINDZINC.NS": "hzlindia.com",
+  "ICICIBANK.NS": "icicibank.com",
+  "IDEA.NS": "myvi.in",
+  "INDHOTEL.NS": "ihcltata.com",
+  "INDIGO.NS": "goindigo.in",
+  "INDUSTOWER.NS": "industowers.com",
+  "INFY.NS": "infosys.com",
+  "IOC.NS": "iocl.com",
+  "IRB.NS": "irb.co.in",
+  "ITC.NS": "itcportal.com",
+  "JINDALSTEL.NS": "jindalsteelpower.com",
+  "JKCEMENT.NS": "jkcement.com",
+  "JSWENERGY.NS": "jsw.in",
+  "JSWINFRA.NS": "jsw.in",
+  "JSWSTEEL.NS": "jsw.in",
+  "KALYANKJIL.NS": "kalyanjewellers.net",
+  "KEC.NS": "kecrpg.com",
+  "KOTAKBANK.NS": "kotak.com",
+  "KPIL.NS": "kalpatarupower.com",
+  "LAURUSLABS.NS": "lauruslabs.com",
+  "LT.NS": "larsentoubro.com",
+  "LTIM.NS": "ltimindtree.com",
+  "LTM.NS": "ltimindtree.com",
+  "LUPIN.NS": "lupin.com",
+  "M&M.NS": "mahindra.com",
+  "MARICO.NS": "marico.com",
+  "MARUTI.NS": "marutisuzuki.com",
+  "MAXHEALTH.NS": "maxhealthcare.in",
+  "MCX.NS": "mcxindia.com",
+  "MOTHERSON.NS": "motherson.com",
+  "MPHASIS.NS": "mphasis.com",
+  "NATIONALUM.NS": "nalcoindia.com",
+  "NAUKRI.NS": "infoedge.in",
+  "NBCC.NS": "nbccindia.in",
+  "NCC.NS": "ncclimited.com",
+  "NESTLEIND.NS": "nestle.in",
+  "NHPC.NS": "nhpcindia.com",
+  "NTPC.NS": "ntpc.co.in",
+  "NYKAA.NS": "nykaa.com",
+  "OFSS.NS": "oracle.com",
+  "OIL.NS": "oil-india.com",
+  "ONGC.NS": "ongcindia.com",
+  "PERSISTENT.NS": "persistent.com",
+  "PETRONET.NS": "petronetlng.in",
+  "PFC.NS": "pfcindia.com",
+  "PIDILITIND.NS": "pidilite.com",
+  "POLYCAB.NS": "polycab.com",
+  "POWERGRID.NS": "powergrid.in",
+  "RADICO.NS": "radicokhaitan.com",
+  "RAILTEL.NS": "railtel.in",
+  "RAMCOCEM.NS": "ramcocements.in",
+  "RECLTD.NS": "recindia.nic.in",
+  "REDINGTON.NS": "redingtongroup.com",
+  "RELIANCE.NS": "ril.com",
+  "RVNL.NS": "rvnl.org",
+  "SAIL.NS": "sail.co.in",
+  "SBIN.NS": "sbi.co.in",
+  "SHREECEM.NS": "shreecement.com",
+  "SHRIRAMFIN.NS": "shriramfinance.in",
+  "SIEMENS.NS": "siemens.com",
+  "SUNPHARMA.NS": "sunpharma.com",
+  "SUZLON.NS": "suzlon.com",
+  "SWIGGY.NS": "swiggy.com",
+  "TATACOMM.NS": "tatacommunications.com",
+  "TATACONSUM.NS": "tataconsumer.com",
+  "TATAMOTORS.NS": "tatamotors.com",
+  "TATAPOWER.NS": "tatapower.com",
+  "TATASTEEL.NS": "tatasteel.com",
+  "TCS.NS": "tcs.com",
+  "TECHM.NS": "techmahindra.com",
+  "TITAN.NS": "titan.co.in",
+  "TMCV.NS": "tatamotors.com",
+  "TMPV.NS": "tatamotors.com",
+  "TORNTPHARM.NS": "torrentpharma.com",
+  "TORNTPOWER.NS": "torrentpower.com",
+  "TRENT.NS": "trentlimited.com",
+  "TVSMOTOR.NS": "tvsmotor.com",
+  "ULTRACEMCO.NS": "ultratechcement.com",
+  "UNITDSPR.NS": "diageoindia.com",
+  "VBL.NS": "varunbeverages.com",
+  "VEDL.NS": "vedantalimited.com",
+  "VOLTAS.NS": "voltas.com",
+  "WIPRO.NS": "wipro.com",
 };
 
 const PALETTE = [
@@ -220,27 +317,34 @@ export default function SymbolLogo({
   size = 22,
   radius = 6,
 }) {
-  const [imgError, setImgError] = useState(false);
+  const [tier, setTier] = useState(0);
+
+  useEffect(() => {
+    setTier(0);
+  }, [symbol, domain, localSrc]);
 
   const customSvg = !localSrc && !domain ? CustomAssetSvg({ symbol, size, radius }) : null;
   if (customSvg) return customSvg;
 
-  let resolvedSrc = localSrc;
-  if (!resolvedSrc) {
-    if (symbol === "GC=F" || symbol === "GOLDBEES.NS") resolvedSrc = "/images/gold-bullion.jpg";
-    else if (symbol === "SI=F" || symbol === "SILVERBEES.NS") resolvedSrc = "/images/silver-bullion.jpg";
-    else {
-      const dom = domain || COMPANY_DOMAINS[symbol];
-      if (dom) {
-        resolvedSrc = `https://www.google.com/s2/favicons?domain=${encodeURIComponent(dom)}&sz=64`;
-      }
-    }
+  const dom = domain || COMPANY_DOMAINS[symbol] || "";
+  const candidates = [];
+  if (localSrc) {
+    candidates.push(localSrc);
+  } else if (symbol === "GC=F" || symbol === "GOLDBEES.NS") {
+    candidates.push("/images/gold-bullion.jpg");
+  } else if (symbol === "SI=F" || symbol === "SILVERBEES.NS") {
+    candidates.push("/images/silver-bullion.jpg");
+  }
+  if (dom) {
+    candidates.push(`https://www.google.com/s2/favicons?domain=${encodeURIComponent(dom)}&sz=128`);
+    candidates.push(`https://icons.duckduckgo.com/ip3/${encodeURIComponent(dom)}.ico`);
   }
 
+  const resolvedSrc = candidates[tier] || "";
   const [c1, c2] = getColors(symbol || name || domain);
   const initials = getInitials(symbol, name);
 
-  if (!resolvedSrc || imgError) {
+  if (!resolvedSrc) {
     return (
       <span
         style={{
@@ -272,15 +376,16 @@ export default function SymbolLogo({
       width={size}
       height={size}
       loading="lazy"
-      onError={() => setImgError(true)}
+      onError={() => setTier((t) => t + 1)}
       style={{
         width: size,
         height: size,
         minWidth: size,
         borderRadius: radius,
         objectFit: "cover",
-        background: "rgba(255, 255, 255, 0.06)",
-        border: "1px solid rgba(148, 163, 184, 0.22)",
+        background: "rgba(255, 255, 255, 0.92)",
+        padding: 1,
+        border: "1px solid rgba(148, 163, 184, 0.25)",
         flexShrink: 0,
       }}
     />
