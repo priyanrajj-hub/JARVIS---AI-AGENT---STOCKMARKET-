@@ -250,9 +250,20 @@ export default function JarvisCopilot({
 
       {tab === "copilot" ? (
         <div style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
-          <div style={{ padding: "8px 10px", display: "flex", gap: 5, flexWrap: "wrap", borderBottom: "1px solid var(--border)" }}>
+          <div
+            style={{
+              padding: "7px 10px",
+              display: "flex",
+              gap: 5,
+              flexWrap: "nowrap",
+              overflowX: "auto",
+              scrollbarWidth: "none",
+              borderBottom: "1px solid var(--border)",
+              flexShrink: 0,
+            }}
+          >
             {QUICK_PROMPTS.map((qp) => (
-              <button key={qp} className="chip" onClick={() => sendMessage(qp)}>
+              <button key={qp} className="chip" style={{ whiteSpace: "nowrap", flexShrink: 0 }} onClick={() => sendMessage(qp)}>
                 {qp}
               </button>
             ))}

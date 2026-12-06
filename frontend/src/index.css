@@ -258,7 +258,7 @@ body,
 /* Main Grid Layout */
 .workspace-grid {
   display: grid;
-  grid-template-columns: 1fr 350px;
+  grid-template-columns: minmax(0, 1fr) 340px;
   flex: 1;
   min-height: 0;
   overflow: hidden;
@@ -453,10 +453,11 @@ body,
 
 .terminal-top-grid {
   display: grid;
-  grid-template-columns: 1.85fr 1fr;
+  grid-template-columns: minmax(0, 1.55fr) minmax(380px, 1fr);
   gap: 12px;
+  align-items: start;
 }
-@media (max-width: 1380px) {
+@media (max-width: 1560px) {
   .terminal-top-grid {
     grid-template-columns: 1fr;
   }

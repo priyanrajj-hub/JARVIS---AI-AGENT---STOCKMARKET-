@@ -144,7 +144,7 @@ export default function TradingChart({ stockData, overlays, liveCandle }) {
           color: "#34d399",
           lineWidth: 1,
           lineStyle: 2,
-          axisLabelVisible: true,
+          axisLabelVisible: false,
           title: "AI Day High",
         });
       }
@@ -164,7 +164,7 @@ export default function TradingChart({ stockData, overlays, liveCandle }) {
           color: "#f87171",
           lineWidth: 1,
           lineStyle: 2,
-          axisLabelVisible: true,
+          axisLabelVisible: false,
           title: "AI Day Low",
         });
       }
