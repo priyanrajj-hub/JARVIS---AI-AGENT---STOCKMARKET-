@@ -58,8 +58,38 @@ GLOBAL_WATCHLIST = [
     {"symbol": "META", "name": "Meta Platforms", "sector": "US Mega-Cap"},
     {"symbol": "TSLA", "name": "Tesla Inc", "sector": "US Mega-Cap"},
     {"symbol": "AMD", "name": "AMD Inc", "sector": "US Mega-Cap"},
+    {"symbol": "AVGO", "name": "Broadcom Inc", "sector": "US Mega-Cap"},
+    {"symbol": "NFLX", "name": "Netflix Inc", "sector": "US Mega-Cap"},
+    {"symbol": "JPM", "name": "JPMorgan Chase", "sector": "US Financials"},
+    {"symbol": "V", "name": "Visa Inc", "sector": "US Financials"},
+    {"symbol": "GS", "name": "Goldman Sachs", "sector": "US Financials"},
+    {"symbol": "MS", "name": "Morgan Stanley", "sector": "US Financials"},
+    {"symbol": "BRK-B", "name": "Berkshire Hathaway", "sector": "US Financials"},
+    {"symbol": "UNH", "name": "UnitedHealth Group", "sector": "US Healthcare"},
+    {"symbol": "LLY", "name": "Eli Lilly & Co", "sector": "US Healthcare"},
+    {"symbol": "XOM", "name": "Exxon Mobil", "sector": "US Energy"},
+    {"symbol": "COST", "name": "Costco Wholesale", "sector": "US Consumer"},
+    {"symbol": "WMT", "name": "Walmart Inc", "sector": "US Consumer"},
+    {"symbol": "CRM", "name": "Salesforce Inc", "sector": "US Tech"},
+    {"symbol": "ORCL", "name": "Oracle Corp", "sector": "US Tech"},
+    {"symbol": "INTC", "name": "Intel Corp", "sector": "US Tech"},
+    {"symbol": "QCOM", "name": "Qualcomm Inc", "sector": "US Tech"},
+    {"symbol": "MU", "name": "Micron Technology", "sector": "US Tech"},
+    {"symbol": "BA", "name": "Boeing Co", "sector": "US Industrials"},
+    {"symbol": "DIS", "name": "Walt Disney Co", "sector": "US Media"},
+    {"symbol": "PYPL", "name": "PayPal Holdings", "sector": "US Fintech"},
+    {"symbol": "PLTR", "name": "Palantir Technologies", "sector": "US AI"},
+    {"symbol": "COIN", "name": "Coinbase Global", "sector": "US Crypto"},
     {"symbol": "BTC-USD", "name": "Bitcoin USD", "sector": "Crypto"},
 ]
+
+US_SCREENER_SYMBOLS = [
+    g["symbol"]
+    for g in GLOBAL_WATCHLIST
+    if g["sector"].startswith("US ")
+]
+
+COMMODITY_AND_INDEX_SYMBOLS = ["^NSEI", "^BSESN", "^NSEBANK", "GC=F", "SI=F", "CL=F", "BZ=F"]
 
 # Exact Nifty 50 top heavyweight drivers emphasized in the video (~42%+ combined index move)
 NIFTY_CORE_HEAVYWEIGHTS = [

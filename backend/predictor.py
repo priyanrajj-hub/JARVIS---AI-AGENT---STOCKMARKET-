@@ -182,12 +182,28 @@ def run_ml_prediction(df: pd.DataFrame, interval: str = "5m", steps_ahead: int =
     target_end = float(p50[-1])
     expected_move_pct = (target_end - last_price) / last_price * 100.0
 
+    # Today's AI Projected High, Low & Where Market Will End (Closing Target)
+    latest_date = df["date_ist"].iloc[-1] if "date_ist" in df.columns else None
+    today_bars = df[df["date_ist"] == latest_date] if latest_date is not None else df.tail(12)
+    curr_day_high = float(today_bars["high"].max()) if len(today_bars) else last_price
+    curr_day_low = float(today_bars["low"].min()) if len(today_bars) else last_price
+    atr_val = float(df["atr14"].iloc[-1]) if "atr14" in df.columns else last_price * 0.008
+
+    proj_high = max(curr_day_high, float(np.max(p90)), last_price + atr_val * 0.65)
+    proj_low = min(curr_day_low, float(np.min(p10)), last_price - atr_val * 0.65)
+    proj_close = float(p50[-1])
+    close_move_pct = (proj_close - last_price) / last_price * 100.0
+
     return {
         "model": model_used,
         "walk_forward_accuracy_pct": round(dir_accuracy, 1),
         "walk_forward_mae_pct": round(mae_pct, 3),
         "expected_move_pct": round(expected_move_pct, 2),
         "bias": "BULLISH" if expected_move_pct > 0.12 else ("BEARISH" if expected_move_pct < -0.12 else "NEUTRAL"),
+        "predicted_day_high": round(proj_high, 2),
+        "predicted_day_low": round(proj_low, 2),
+        "predicted_close": round(proj_close, 2),
+        "predicted_close_pct": round(close_move_pct, 2),
         "horizons": [
             {
                 "label": "+15m" if interval != "1d" else "+1D",

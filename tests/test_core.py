@@ -215,3 +215,20 @@ def test_ai_insights_and_attribution():
     assert insights["volatility_regime"] in ("LOW VOLATILITY", "NORMAL VOLATILITY", "HIGH VOLATILITY")
     assert insights["inference_ms"] == 42.5
     assert insights["mc_p10"] <= insights["mc_p90"]
+
+
+def test_autobot_sessions_and_new_indicators():
+    from backend.auto_trader import get_all_market_sessions
+
+    df = _make_sample_ohlcv(120)
+    tech = compute_technicals(df, interval="5m")
+    snap = tech["snapshot"]
+    for k in ("stoch_k", "stoch_d", "williams_r", "cci20", "mfi14"):
+        assert k in snap
+
+    ml = run_ml_prediction(tech["df"], interval="5m", steps_ahead=12)
+    assert ml["predicted_day_high"] >= ml["predicted_day_low"]
+    assert "predicted_close" in ml
+
+    sessions = get_all_market_sessions()
+    assert set(sessions.keys()) == {"india", "us", "commodities"}

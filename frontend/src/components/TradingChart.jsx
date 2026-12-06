@@ -137,6 +137,37 @@ export default function TradingChart({ stockData, overlays, liveCandle }) {
         title: "AI Low",
       });
       lowerS.setData(cone.map((c) => ({ time: c.time, value: c.lower })));
+
+      if (stockData.prediction?.predicted_day_high) {
+        candleSeries.createPriceLine({
+          price: stockData.prediction.predicted_day_high,
+          color: "#34d399",
+          lineWidth: 1,
+          lineStyle: 2,
+          axisLabelVisible: true,
+          title: "AI Day High",
+        });
+      }
+      if (stockData.prediction?.predicted_close) {
+        candleSeries.createPriceLine({
+          price: stockData.prediction.predicted_close,
+          color: "#22d3ee",
+          lineWidth: 2,
+          lineStyle: 1,
+          axisLabelVisible: true,
+          title: "AI End Target",
+        });
+      }
+      if (stockData.prediction?.predicted_day_low) {
+        candleSeries.createPriceLine({
+          price: stockData.prediction.predicted_day_low,
+          color: "#f87171",
+          lineWidth: 1,
+          lineStyle: 2,
+          axisLabelVisible: true,
+          title: "AI Day Low",
+        });
+      }
     }
 
     // CPR + PDH/PDL Horizontal Levels

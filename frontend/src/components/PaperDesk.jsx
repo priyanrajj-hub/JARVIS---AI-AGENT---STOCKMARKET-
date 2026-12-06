@@ -1,13 +1,189 @@
-import React from "react";
-import { Briefcase, Download, RotateCcw, XCircle } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { Bot, Briefcase, Download, Play, Power, RotateCcw, XCircle } from "lucide-react";
 import SymbolLogo from "./SymbolLogo";
 
-export default function PaperDesk({ portfolio, onClosePosition, onResetPortfolio, onSelectStock }) {
+export default function PaperDesk({
+  portfolio,
+  benchmarks = [],
+  commodities = [],
+  onClosePosition,
+  onResetPortfolio,
+  onSelectStock,
+  onPlaceOrder,
+  onPortfolioUpdate,
+}) {
+  const [botStatus, setBotStatus] = useState(null);
+  const [botRunning, setBotRunning] = useState(false);
+  const [botMsg, setBotMsg] = useState("");
+
+  const loadBot = async () => {
+    try {
+      const r = await fetch("/api/paper/autobot");
+      const d = await r.json();
+      setBotStatus(d);
+    } catch {
+      // ignore
+    }
+  };
+
+  useEffect(() => {
+    loadBot();
+  }, []);
+
   if (!portfolio) return null;
   const totalPnlPos = portfolio.total_pnl >= 0;
 
+  const toggleBot = async () => {
+    if (!botStatus) return;
+    try {
+      const r = await fetch(`/api/paper/autobot/toggle?enabled=${!botStatus.enabled}`, { method: "POST" });
+      const d = await r.json();
+      setBotStatus(d);
+    } catch {
+      // ignore
+    }
+  };
+
+  const runBotNow = async () => {
+    setBotRunning(true);
+    setBotMsg("Scanning Nifty 50, Sensex, Commodities & US Leaders...");
+    try {
+      const r = await fetch("/api/paper/autobot/run?force_scan=true", { method: "POST" });
+      const d = await r.json();
+      if (d.status) setBotStatus(d.status);
+      if (d.portfolio && onPortfolioUpdate) onPortfolioUpdate(d.portfolio);
+      const execCount = (d.executed || []).length;
+      setBotMsg(
+        execCount > 0
+          ? `Executed ${execCount} high-conviction (>=75%) paper trade(s)!`
+          : d.skipped_reason || `Scanned ${d.candidates_evaluated || 0} high-conviction setups.`
+      );
+    } catch (err) {
+      setBotMsg(`Error: ${err.message}`);
+    } finally {
+      setBotRunning(false);
+    }
+  };
+
+  const quickAssets = [
+    ...benchmarks.filter((b) => ["^NSEI", "^BSESN", "^NSEBANK"].includes(b.symbol)),
+    ...commodities,
+  ];
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      {/* Hybrid Autonomous Paper-Trading Bot Panel (Mon–Fri) */}
+      <div className="card" style={{ borderColor: "rgba(34,211,238,0.28)" }}>
+        <div className="card-header" style={{ flexWrap: "wrap", gap: 8 }}>
+          <div className="card-title">
+            <Bot size={15} className="cyan" />
+            Hybrid Auto-Bot — Nifty 50, Sensex, Commodities &amp; US (Mon–Fri)
+            {botStatus && (
+              <span className={`badge ${botStatus.enabled ? "badge-green" : "badge-muted"}`} style={{ fontSize: 9 }}>
+                {botStatus.enabled ? "AUTO-BOT ACTIVE (>=75%)" : "PAUSED"}
+              </span>
+            )}
+          </div>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            <button className="btn btn-sm" onClick={toggleBot} disabled={!botStatus}>
+              <Power size={12} /> {botStatus?.enabled ? "Pause Bot" : "Enable Bot"}
+            </button>
+            <button className="btn btn-primary btn-sm" onClick={runBotNow} disabled={botRunning}>
+              <Play size={12} /> {botRunning ? "Scanning..." : "Run Auto-Bot Scan Now"}
+            </button>
+          </div>
+        </div>
+
+        {/* Live Mon–Fri Market Sessions */}
+        {botStatus?.sessions && (
+          <div className="metrics-grid" style={{ marginBottom: 10 }}>
+            <div className="metric-box">
+              <div className="metric-label">India NSE / Sensex (Mon–Fri)</div>
+              <div className={`metric-val ${botStatus.sessions.india?.is_open ? "pos" : "amber"}`} style={{ fontSize: 12 }}>
+                {botStatus.sessions.india?.label}
+              </div>
+            </div>
+            <div className="metric-box">
+              <div className="metric-label">US NYSE / NASDAQ (Mon–Fri)</div>
+              <div className={`metric-val ${botStatus.sessions.us?.is_open ? "pos" : "amber"}`} style={{ fontSize: 12 }}>
+                {botStatus.sessions.us?.label}
+              </div>
+            </div>
+            <div className="metric-box">
+              <div className="metric-label">Commodities Gold/Silver/Oil</div>
+              <div className={`metric-val ${botStatus.sessions.commodities?.is_open ? "pos" : "amber"}`} style={{ fontSize: 12 }}>
+                {botStatus.sessions.commodities?.label}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* 1-Click Paper Trade Nifty 50, Sensex, Gold, Silver, Crude */}
+        {quickAssets.length > 0 && onPlaceOrder && (
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", marginBottom: botMsg || botStatus?.logs?.length ? 8 : 0 }}>
+            <span style={{ fontSize: 11, color: "var(--text-muted)", fontWeight: 700 }}>1-Click Index / Commodity Trade:</span>
+            {quickAssets.map((a) => {
+              const isPos = a.pct_change >= 0;
+              return (
+                <button
+                  key={a.symbol}
+                  className="btn btn-sm"
+                  style={{ display: "inline-flex", alignItems: "center", gap: 5 }}
+                  onClick={() =>
+                    onPlaceOrder({
+                      symbol: a.symbol,
+                      side: isPos ? "LONG" : "SHORT",
+                      qty: 1,
+                      product: "MIS",
+                      notes: `Quick Paper ${isPos ? "LONG" : "SHORT"}`,
+                    })
+                  }
+                  title={`Auto-direction (${isPos ? "LONG" : "SHORT"}) 1x Paper Order at ${a.price}`}
+                >
+                  <SymbolLogo symbol={a.symbol} size={14} radius={3} />
+                  <strong>{a.short || a.symbol}</strong>
+                  <span className={`mono ${isPos ? "pos" : "neg"}`} style={{ fontSize: 10 }}>
+                    {isPos ? "+" : ""}{Number(a.pct_change || 0).toFixed(2)}%
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {botMsg && <div style={{ fontSize: 11, color: "var(--cyan)", marginBottom: 6 }}>{botMsg}</div>}
+
+        {(botStatus?.logs || []).length > 0 && (
+          <div style={{ maxHeight: 150, overflowY: "auto", border: "1px solid var(--border)", borderRadius: 8 }}>
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Asset</th>
+                  <th>Market</th>
+                  <th>Side</th>
+                  <th>Conv</th>
+                  <th>Price</th>
+                  <th>Status</th>
+                  <th>Reason</th>
+                </tr>
+              </thead>
+              <tbody>
+                {botStatus.logs.slice(0, 6).map((lg) => (
+                  <tr key={lg.id}>
+                    <td style={{ fontWeight: 700 }}>{lg.symbol}</td>
+                    <td><span className="badge badge-muted" style={{ fontSize: 9 }}>{lg.market}</span></td>
+                    <td><span className={`badge ${lg.action === "LONG" ? "badge-green" : "badge-red"}`}>{lg.action}</span></td>
+                    <td className="mono">{lg.conviction}%</td>
+                    <td className="mono">{lg.price}</td>
+                    <td><span className={`badge ${lg.status === "EXECUTED" ? "badge-cyan" : "badge-amber"}`}>{lg.status}</span></td>
+                    <td style={{ fontSize: 10, color: "var(--text-muted)" }}>{lg.reason}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
       <div className="card">
         <div className="card-header">
           <div className="card-title">

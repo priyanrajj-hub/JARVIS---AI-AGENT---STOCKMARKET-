@@ -18,7 +18,14 @@ import numpy as np
 import pandas as pd
 from curl_cffi import requests as cffi_requests
 
-from .sectors import ALL_BENCHMARK_SYMBOLS, ALL_STOCK_SYMBOLS, SYMBOL_LOOKUP, GLOBAL_WATCHLIST
+from .sectors import (
+    ALL_BENCHMARK_SYMBOLS,
+    ALL_STOCK_SYMBOLS,
+    COMMODITY_AND_INDEX_SYMBOLS,
+    GLOBAL_WATCHLIST,
+    SYMBOL_LOOKUP,
+    US_SCREENER_SYMBOLS,
+)
 
 IST = timezone(timedelta(hours=5, minutes=30))
 
@@ -470,3 +477,198 @@ def fetch_live_news_sync(symbol: str = "^NSEI") -> List[Dict[str, Any]]:
 async def fetch_live_news(symbol: str = "^NSEI") -> List[Dict[str, Any]]:
     loop = asyncio.get_running_loop()
     return await loop.run_in_executor(None, fetch_live_news_sync, symbol)
+
+
+def _fetch_google_rss_topic(query_str: str, category: str, limit: int = 6) -> List[Dict[str, Any]]:
+    items: List[Dict[str, Any]] = []
+    try:
+        g_url = f"https://news.google.com/rss/search?q={quote(query_str)}&hl=en-IN&gl=IN&ceid=IN:en"
+        xml_text = _http_get_text(g_url, timeout=8)
+        root = ET.fromstring(xml_text)
+        for item in root.findall("./channel/item")[:limit]:
+            title = (item.findtext("title") or "").strip()
+            link = (item.findtext("link") or "").strip()
+            pub = (item.findtext("pubDate") or "").strip()
+            src_el = item.find("source")
+            src = src_el.text.strip() if src_el is not None and src_el.text else category
+            if title:
+                items.append({
+                    "title": title,
+                    "link": link,
+                    "published": pub,
+                    "source": src,
+                    "category": category,
+                    "sentiment": _score_headline(title),
+                })
+    except Exception:
+        pass
+    return items
+
+
+def fetch_macro_political_news_sync(symbol: str = "^NSEI", quotes: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Fetch combined Market, Political/Policy, and RBI Repo Rate / Fed Policy live news."""
+    cache_key = f"macro_news:{symbol}"
+    cached = _cache_get(cache_key, 180.0)
+    if cached is not None:
+        return cached
+
+    f_sym = _EXECUTOR.submit(fetch_live_news_sync, symbol)
+    f_pol = _EXECUTOR.submit(
+        _fetch_google_rss_topic,
+        "India government economic policy budget market parliament",
+        "Political & Policy",
+        6,
+    )
+    f_rbi = _EXECUTOR.submit(
+        _fetch_google_rss_topic,
+        "RBI repo rate MPC inflation OR Federal Reserve interest rate",
+        "RBI & Fed Rates",
+        6,
+    )
+    sym_news = [{**n, "category": "Market & Stock"} for n in f_sym.result()]
+    pol_news = f_pol.result()
+    rbi_news = f_rbi.result()
+
+    tnx = (quotes or {}).get("^TNX", {})
+    us_10y = tnx.get("price")
+    usdinr = (quotes or {}).get("USDINR=X", {}).get("price")
+
+    out = {
+        "policy_watch": {
+            "rbi_repo_rate": "6.50%",
+            "rbi_stance": "Neutral (Data-Dependent)",
+            "us_fed_funds": "4.50%–4.75%",
+            "us_10y_yield": f"{us_10y:.2f}%" if us_10y else "Live in Global",
+            "usdinr": f"₹{usdinr:.2f}" if usdinr else "Live in Global",
+        },
+        "items": sym_news + rbi_news + pol_news,
+    }
+    return _cache_set(cache_key, out)
+
+
+async def fetch_macro_political_news(symbol: str = "^NSEI", quotes: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    loop = asyncio.get_running_loop()
+    return await loop.run_in_executor(None, fetch_macro_political_news_sync, symbol, quotes)
+
+
+def fetch_52w_and_opportunities_sync(quotes: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
+    """
+    Scan India + US Mega-Caps + Commodities for 52-Week High/Low,
+    Best Buys, Attractive 52-Week Lows, and Live Intraday Momentum.
+    """
+    cached = _cache_get("opportunities_52w", 300.0)
+    if cached is not None:
+        # Refresh latest live prices into cached 52W bounds
+        refreshed_items = []
+        for it in cached["items"]:
+            q = quotes.get(it["symbol"])
+            if q and q.get("price"):
+                p = float(q["price"])
+                h52 = max(it["high_52w"], p)
+                l52 = min(it["low_52w"], p)
+                pct_from_low = ((p - l52) / l52 * 100.0) if l52 > 0 else 0.0
+                pct_from_high = ((p - h52) / h52 * 100.0) if h52 > 0 else 0.0
+                refreshed_items.append({
+                    **it,
+                    "price": round(p, 2),
+                    "pct_change": q.get("pct_change", it["pct_change"]),
+                    "high_52w": round(h52, 2),
+                    "low_52w": round(l52, 2),
+                    "pct_from_52w_low": round(pct_from_low, 2),
+                    "pct_from_52w_high": round(pct_from_high, 2),
+                })
+            else:
+                refreshed_items.append(it)
+        return {"items": refreshed_items, "count": len(refreshed_items)}
+
+    # Universe: Top 50 Nifty/Sector leaders + 30 US Mega-Caps + Commodities/Indices
+    india_top = [s for s in ALL_STOCK_SYMBOLS if SYMBOL_LOOKUP.get(s, {}).get("nifty50")][:45]
+    scan_syms = list(dict.fromkeys(india_top + US_SCREENER_SYMBOLS + COMMODITY_AND_INDEX_SYMBOLS))
+    batches = [scan_syms[i:i + 20] for i in range(0, len(scan_syms), 20)]
+
+    futures = [_EXECUTOR.submit(_fetch_spark_batch, b, "1y", "1d") for b in batches]
+    high_low_map: Dict[str, Tuple[float, float]] = {}
+    for fut in futures:
+        try:
+            payload = fut.result(timeout=18)
+            for sym, raw in payload.items():
+                closes = [float(c) for c in (raw.get("close") or []) if c is not None]
+                if closes:
+                    high_low_map[sym] = (max(closes), min(closes))
+        except Exception:
+            continue
+
+    items: List[Dict[str, Any]] = []
+    us_set = set(US_SCREENER_SYMBOLS)
+    comm_set = set(COMMODITY_AND_INDEX_SYMBOLS)
+    global_name_map = {g["symbol"]: g["name"] for g in GLOBAL_WATCHLIST}
+
+    for sym in scan_syms:
+        q = quotes.get(sym)
+        if not q or not q.get("price"):
+            continue
+        p = float(q["price"])
+        pct = float(q.get("pct_change", 0) or 0)
+        rng = float(q.get("intraday_range_pct", 0) or 0)
+        h52, l52 = high_low_map.get(sym, (float(q.get("day_high", p)), float(q.get("day_low", p))))
+        h52 = max(h52, p)
+        l52 = min(l52, p)
+        pct_from_low = ((p - l52) / l52 * 100.0) if l52 > 0 else 0.0
+        pct_from_high = ((p - h52) / h52 * 100.0) if h52 > 0 else 0.0
+
+        region = "COMMODITY" if sym in comm_set else ("US" if sym in us_set else "INDIA")
+        currency = "USD" if region == "US" or sym in ("GC=F", "SI=F", "CL=F", "BZ=F") else "INR"
+        name = SYMBOL_LOOKUP.get(sym, {}).get("name") or global_name_map.get(sym, sym)
+        sector = SYMBOL_LOOKUP.get(sym, {}).get("sector_name") or (
+            "Commodities & Indices" if region == "COMMODITY" else "US Mega-Cap"
+        )
+
+        # Classification tags: BEST_BUY, 52W_LOW_VALUE, MOMENTUM
+        tags: List[str] = []
+        if pct_from_low <= 18.0 and pct >= -2.5:
+            tags.append("52W_LOW_VALUE")
+        if pct >= 0.45 and pct_from_high >= -15.0:
+            tags.append("BEST_BUY")
+        if abs(pct) >= 0.85 or rng >= 1.5:
+            tags.append("MOMENTUM")
+        if not tags and pct >= 0:
+            tags.append("BEST_BUY")
+
+        # Attractiveness Score (0 - 100)
+        score = 52.0
+        if "BEST_BUY" in tags:
+            score += 18.0 + min(15.0, max(0.0, pct * 6.0))
+        if "52W_LOW_VALUE" in tags:
+            score += 16.0 + max(0.0, (18.0 - pct_from_low) * 0.8)
+        if "MOMENTUM" in tags:
+            score += min(12.0, abs(pct) * 4.5 + rng * 1.5)
+        score = round(min(96.0, max(30.0, score)), 1)
+
+        items.append({
+            "symbol": sym,
+            "name": name,
+            "region": region,
+            "currency": currency,
+            "sector": sector,
+            "price": round(p, 2),
+            "pct_change": round(pct, 2),
+            "day_high": q.get("day_high", p),
+            "day_low": q.get("day_low", p),
+            "high_52w": round(h52, 2),
+            "low_52w": round(l52, 2),
+            "pct_from_52w_low": round(pct_from_low, 2),
+            "pct_from_52w_high": round(pct_from_high, 2),
+            "intraday_range_pct": round(rng, 2),
+            "tags": tags,
+            "score": score,
+            "recommendation": "STRONG BUY" if score >= 78 else ("ACCUMULATE (52W LOW)" if "52W_LOW_VALUE" in tags else ("MOMENTUM BUY" if pct > 0 else "WATCH")),
+            "sparkline": q.get("sparkline", []),
+        })
+
+    items.sort(key=lambda x: x["score"], reverse=True)
+    return _cache_set("opportunities_52w", {"items": items, "count": len(items)})
+
+
+async def fetch_52w_and_opportunities(quotes: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
+    loop = asyncio.get_running_loop()
+    return await loop.run_in_executor(None, fetch_52w_and_opportunities_sync, quotes)

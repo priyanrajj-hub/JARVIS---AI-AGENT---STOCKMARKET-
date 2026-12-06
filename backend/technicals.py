@@ -274,6 +274,32 @@ def compute_technicals(df_raw: pd.DataFrame, interval: str = "5m") -> Dict[str, 
     df["vwap_upper"] = vwap_df["vwap_upper"]
     df["vwap_lower"] = vwap_df["vwap_lower"]
 
+    # Stochastic Oscillator (%K 14, %D 3)
+    low14 = df["low"].rolling(14, min_periods=1).min()
+    high14 = df["high"].rolling(14, min_periods=1).max()
+    denom14 = (high14 - low14).replace(0.0, np.nan)
+    df["stoch_k"] = (((df["close"] - low14) / denom14) * 100.0).fillna(50.0)
+    df["stoch_d"] = df["stoch_k"].rolling(3, min_periods=1).mean()
+
+    # Williams %R (14)
+    df["williams_r"] = (((high14 - df["close"]) / denom14) * -100.0).fillna(-50.0)
+
+    # CCI (20)
+    tp = (df["high"] + df["low"] + df["close"]) / 3.0
+    tp_sma = tp.rolling(20, min_periods=1).mean()
+    mad = (tp - tp_sma).abs().rolling(20, min_periods=1).mean().replace(0.0, np.nan)
+    df["cci20"] = ((tp - tp_sma) / (0.015 * mad)).fillna(0.0).clip(-300.0, 300.0)
+
+    # Money Flow Index (MFI 14)
+    raw_mf = tp * df["volume"]
+    tp_diff = tp.diff().fillna(0.0)
+    pos_mf = np.where(tp_diff > 0, raw_mf, 0.0)
+    neg_mf = np.where(tp_diff < 0, raw_mf, 0.0)
+    pos_sum = pd.Series(pos_mf, index=df.index).rolling(14, min_periods=1).sum()
+    neg_sum = pd.Series(neg_mf, index=df.index).rolling(14, min_periods=1).sum().replace(0.0, np.nan)
+    mfr = pos_sum / neg_sum
+    df["mfi14"] = (100.0 - (100.0 / (1.0 + mfr))).fillna(50.0)
+
     unique_dates = df["date_ist"].unique()
     latest_date = unique_dates[-1]
     today_df = df[df["date_ist"] == latest_date]
@@ -388,6 +414,11 @@ def compute_technicals(df_raw: pd.DataFrame, interval: str = "5m") -> Dict[str, 
         "supertrend_bias": "BULLISH" if int(last["supertrend_dir"]) == 1 else "BEARISH",
         "bb_upper": round(float(last["bb_upper"]), 2),
         "bb_lower": round(float(last["bb_lower"]), 2),
+        "stoch_k": round(float(last["stoch_k"]), 1),
+        "stoch_d": round(float(last["stoch_d"]), 1),
+        "williams_r": round(float(last["williams_r"]), 1),
+        "cci20": round(float(last["cci20"]), 1),
+        "mfi14": round(float(last["mfi14"]), 1),
         "rvol": round(float(rvol), 2),
         "open_eq_low": bool(open_low),
         "open_eq_high": bool(open_high),

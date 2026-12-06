@@ -31,13 +31,16 @@ from .connectors import (
 )
 from .jarvis_agent import answer_jarvis_query
 from .market_data import (
+    fetch_52w_and_opportunities,
     fetch_all_quotes,
     fetch_chart,
     fetch_live_news,
+    fetch_macro_political_news,
     get_nse_market_status,
     get_us_market_status,
     search_symbols,
 )
+from .auto_trader import get_autobot_status, run_autobot_cycle, set_autobot_enabled
 from .paper_trader import close_position, get_portfolio, place_order, reset_account
 from .predictor import run_ml_prediction
 from .ai_insights import compute_ai_insights
@@ -72,6 +75,40 @@ async def add_security_headers(request: Request, call_next):
 @app.get("/api/health")
 async def health_check() -> Dict[str, Any]:
     return {"status": "ok", "runtime": "vercel" if os.environ.get("VERCEL") else "local"}
+
+
+@app.get("/api/scanner/opportunities")
+async def scanner_opportunities(force: bool = False) -> Dict[str, Any]:
+    """India + US Screener, Best Buys, 52-Week Low Value Radar & Live Momentum."""
+    quotes = await fetch_all_quotes(force=force)
+    return await fetch_52w_and_opportunities(quotes)
+
+
+@app.get("/api/paper/autobot")
+async def paper_autobot_status() -> Dict[str, Any]:
+    return get_autobot_status()
+
+
+@app.post("/api/paper/autobot/toggle")
+async def paper_autobot_toggle(enabled: bool = Query(...)) -> Dict[str, Any]:
+    return set_autobot_enabled(enabled)
+
+
+@app.post("/api/paper/autobot/run")
+async def paper_autobot_run(force_scan: bool = Query(True)) -> Dict[str, Any]:
+    """Run a Hybrid Auto-Bot scan & high-conviction (>=75%) paper trade cycle."""
+    quotes = await fetch_all_quotes(force=False)
+    res = run_autobot_cycle(quotes, force_scan=force_scan)
+    live_prices = {s: q["price"] for s, q in quotes.items() if q.get("price")}
+    res["portfolio"] = get_portfolio(live_prices)
+    return res
+
+
+@app.get("/api/news/macro")
+async def macro_political_news(symbol: str = "^NSEI") -> Dict[str, Any]:
+    """Live Market, Political/Policy & RBI Repo Rate / Fed Rate Watch news."""
+    quotes = await fetch_all_quotes(force=False)
+    return await fetch_macro_political_news(symbol=symbol, quotes=quotes)
 
 
 class PaperOrderRequest(BaseModel):

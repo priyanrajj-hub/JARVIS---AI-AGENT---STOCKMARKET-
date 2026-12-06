@@ -70,6 +70,8 @@ export default function App() {
   const [searchQ, setSearchQ] = useState("");
   const [searchResults, setSearchResults] = useState([]);
   const [showDropdown, setShowDropdown] = useState(false);
+  const [macroPolicy, setMacroPolicy] = useState(null);
+  const [newsCatFilter, setNewsCatFilter] = useState("ALL");
 
   // Chart overlays
   const [overlays, setOverlays] = useState({
@@ -160,11 +162,12 @@ export default function App() {
     try {
       const [detail, news, sc] = await Promise.all([
         apiJson(`/api/stock/${encodeURIComponent(sym)}?interval=${intv}&force=${force}`),
-        apiJson(`/api/news/${encodeURIComponent(sym)}`).catch(() => ({ items: [] })),
+        apiJson(`/api/news/macro?symbol=${encodeURIComponent(sym)}`).catch(() => ({ items: [] })),
         apiJson(`/api/screener/${encodeURIComponent(sym)}`).catch(() => null),
       ]);
       setStockData(detail);
       setNewsItems(news.items || []);
+      if (news.policy_watch) setMacroPolicy(news.policy_watch);
       setScreenerData(sc?.screener || null);
     } catch (err) {
       setErrorMsg(err.message);
@@ -663,6 +666,24 @@ export default function App() {
                           {snap.orb?.status?.replaceAll("_", " ") || "—"}
                         </div>
                       </div>
+                      <div className="metric-box">
+                        <div className="metric-label">Stoch (%K / %D)</div>
+                        <div className="metric-val mono" style={{ fontSize: 11 }}>
+                          {snap.stoch_k ?? "—"} / {snap.stoch_d ?? "—"}
+                        </div>
+                      </div>
+                      <div className="metric-box">
+                        <div className="metric-label">CCI (20) / W%R</div>
+                        <div className="metric-val mono" style={{ fontSize: 11 }}>
+                          {snap.cci20 ?? "—"} / {snap.williams_r ?? "—"}
+                        </div>
+                      </div>
+                      <div className="metric-box">
+                        <div className="metric-label">Money Flow (MFI 14)</div>
+                        <div className={`metric-val mono ${(snap.mfi14 ?? 50) >= 60 ? "pos" : (snap.mfi14 ?? 50) <= 40 ? "neg" : ""}`}>
+                          {snap.mfi14 ?? "—"}
+                        </div>
+                      </div>
                     </div>
                   )}
 
@@ -799,6 +820,33 @@ export default function App() {
                             </div>
                           ))}
                         </div>
+                        {pred.predicted_close && (
+                          <div
+                            style={{
+                              marginTop: 8,
+                              paddingTop: 8,
+                              borderTop: "1px solid var(--border)",
+                              display: "grid",
+                              gridTemplateColumns: "repeat(3, 1fr)",
+                              gap: 6,
+                            }}
+                          >
+                            <div style={{ background: "rgba(16,185,129,0.08)", border: "1px solid rgba(16,185,129,0.25)", borderRadius: 6, padding: "5px 7px" }}>
+                              <div style={{ fontSize: 9.5, color: "var(--text-muted)" }}>AI Today High</div>
+                              <div className="mono pos" style={{ fontSize: 12, fontWeight: 700 }}>{pred.predicted_day_high}</div>
+                            </div>
+                            <div style={{ background: "rgba(34,211,238,0.1)", border: "1px solid rgba(34,211,238,0.35)", borderRadius: 6, padding: "5px 7px" }}>
+                              <div style={{ fontSize: 9.5, color: "var(--cyan)", fontWeight: 700 }}>Where Market Ends</div>
+                              <div className="mono cyan" style={{ fontSize: 12, fontWeight: 800 }}>
+                                {pred.predicted_close} ({pred.predicted_close_pct >= 0 ? "+" : ""}{pred.predicted_close_pct}%)
+                              </div>
+                            </div>
+                            <div style={{ background: "rgba(239,68,68,0.08)", border: "1px solid rgba(239,68,68,0.25)", borderRadius: 6, padding: "5px 7px" }}>
+                              <div style={{ fontSize: 9.5, color: "var(--text-muted)" }}>AI Today Low</div>
+                              <div className="mono neg" style={{ fontSize: 12, fontWeight: 700 }}>{pred.predicted_day_low}</div>
+                            </div>
+                          </div>
+                        )}
                       </div>
 
                       {/* Entry / Stop Loss / Targets */}
@@ -990,31 +1038,82 @@ export default function App() {
               onCustomScan={(custom) => loadScanner(scannerFilter, false, custom)}
               onRefresh={() => loadScanner(scannerFilter, true)}
               onSelectStock={handleSelectSymbol}
+              onPlaceOrder={handlePlaceOrder}
             />
           )}
 
           {activeTab === "paper" && (
             <PaperDesk
               portfolio={portfolio}
+              benchmarks={overview?.benchmarks || []}
+              commodities={(overview?.global || []).filter((g) => ["GC=F", "SI=F", "CL=F", "BZ=F"].includes(g.symbol))}
               onClosePosition={handleClosePosition}
               onResetPortfolio={handleResetPortfolio}
               onSelectStock={handleSelectSymbol}
+              onPlaceOrder={handlePlaceOrder}
+              onPortfolioUpdate={setPortfolio}
             />
           )}
 
           {activeTab === "news" && (
-            <div style={{ display: "grid", gridTemplateColumns: "1.4fr 1fr", gap: 12 }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+              {/* RBI Repo Rate, Fed Policy & Macro Watch */}
+              {macroPolicy && (
+                <div className="card">
+                  <div className="card-header" style={{ marginBottom: 8 }}>
+                    <div className="card-title">
+                      <Zap size={15} className="cyan" /> Central Bank Policy Watch — RBI Repo Rate, Fed Rate &amp; Macro
+                    </div>
+                  </div>
+                  <div className="metrics-grid">
+                    <div className="metric-box">
+                      <div className="metric-label">RBI Repo Rate</div>
+                      <div className="metric-val mono cyan">{macroPolicy.rbi_repo_rate}</div>
+                      <div style={{ fontSize: 10, color: "var(--text-muted)" }}>{macroPolicy.rbi_stance}</div>
+                    </div>
+                    <div className="metric-box">
+                      <div className="metric-label">US Fed Funds Rate</div>
+                      <div className="metric-val mono">{macroPolicy.us_fed_funds}</div>
+                      <div style={{ fontSize: 10, color: "var(--text-muted)" }}>FOMC Target Band</div>
+                    </div>
+                    <div className="metric-box">
+                      <div className="metric-label">US 10Y Bond Yield</div>
+                      <div className="metric-val mono">{macroPolicy.us_10y_yield}</div>
+                    </div>
+                    <div className="metric-box">
+                      <div className="metric-label">USD / INR Spot</div>
+                      <div className="metric-val mono">{macroPolicy.usdinr}</div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              <div style={{ display: "grid", gridTemplateColumns: "1.4fr 1fr", gap: 12 }}>
               <div className="card">
-                <div className="card-header">
+                <div className="card-header" style={{ flexWrap: "wrap", gap: 8 }}>
                   <div className="card-title">
-                    <Newspaper size={15} className="cyan" /> Live Market & Stock News ({activeSymbol})
+                    <Newspaper size={15} className="cyan" /> Live Market, Political &amp; RBI/Fed News ({activeSymbol})
+                  </div>
+                  <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+                    {["ALL", "Market & Stock", "RBI & Fed Rates", "Political & Policy"].map((cat) => (
+                      <button
+                        key={cat}
+                        className={`chip ${newsCatFilter === cat ? "active" : ""}`}
+                        onClick={() => setNewsCatFilter(cat)}
+                        style={{ fontSize: 10 }}
+                      >
+                        {cat}
+                      </button>
+                    ))}
                   </div>
                 </div>
                 {newsItems.length === 0 ? (
                   <div style={{ color: "var(--text-muted)", padding: 14 }}>No recent headlines returned for {activeSymbol}.</div>
                 ) : (
                   <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                    {newsItems.map((n, i) => (
+                    {newsItems
+                      .filter((n) => newsCatFilter === "ALL" || n.category === newsCatFilter)
+                      .map((n, i) => (
                       <a
                         key={i}
                         href={n.link}
@@ -1042,7 +1141,7 @@ export default function App() {
                           <div>
                             <div style={{ fontWeight: 600, fontSize: 13 }}>{n.title}</div>
                             <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 3 }}>
-                              {n.source} · {n.published}
+                              {n.category ? `[${n.category}] · ` : ""}{n.source} · {n.published}
                             </div>
                           </div>
                         </div>
@@ -1103,6 +1202,7 @@ export default function App() {
                     })}
                   </tbody>
                 </table>
+              </div>
               </div>
             </div>
           )}
