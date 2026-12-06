@@ -20,7 +20,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt pytest httpx
       - name: Run unit & RAG guardrail tests
-        run: pytest -v tests/
+        run: python -m pytest -v tests/
 
   frontend-build:
     runs-on: ubuntu-latest
