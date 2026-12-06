@@ -1,4 +1,4 @@
-﻿"""
+"""
 Zero-Hallucination RAG & Verified Evidence Pipeline for J.A.R.V.I.S.
 
 4-Stage Grounded Pipeline:
