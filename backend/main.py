@@ -472,7 +472,7 @@ async def get_stock_analysis(symbol: str, interval: str = "5m", force: bool = Fa
 
     t_ai_start = time.perf_counter()
     tech = compute_technicals(chart_data["df"], interval=interval)
-    ml_pred = run_ml_prediction(tech["df"], interval=interval, steps_ahead=12)
+    ml_pred = run_ml_prediction(tech["df"], interval=interval, steps_ahead=24)
 
     nifty_pct = quotes.get("^NSEI", {}).get("pct_change", 0.0)
     sectors_out = _build_sectors_summary(quotes)

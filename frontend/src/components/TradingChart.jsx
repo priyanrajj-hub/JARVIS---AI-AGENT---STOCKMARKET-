@@ -31,6 +31,7 @@ export default function TradingChart({ stockData, overlays, liveCandle }) {
         borderColor: "#1e293b",
         timeVisible: true,
         secondsVisible: false,
+        rightOffset: 10,
       },
       localization: {
         timeFormatter: (timestamp) => {
@@ -82,6 +83,8 @@ export default function TradingChart({ stockData, overlays, liveCandle }) {
       const e9 = chart.addLineSeries({
         color: "#06b6d4",
         lineWidth: 1,
+        lastValueVisible: false,
+        priceLineVisible: false,
         title: "EMA9",
       });
       e9.setData(stockData.series.ema9);
@@ -89,6 +92,8 @@ export default function TradingChart({ stockData, overlays, liveCandle }) {
       const e21 = chart.addLineSeries({
         color: "#a855f7",
         lineWidth: 1,
+        lastValueVisible: false,
+        priceLineVisible: false,
         title: "EMA21",
       });
       e21.setData(stockData.series.ema21);
@@ -99,6 +104,8 @@ export default function TradingChart({ stockData, overlays, liveCandle }) {
         color: "rgba(148, 163, 184, 0.45)",
         lineWidth: 1,
         lineStyle: 2,
+        lastValueVisible: false,
+        priceLineVisible: false,
         title: "BB+",
       });
       bbU.setData(stockData.series.bb_upper);
@@ -106,6 +113,8 @@ export default function TradingChart({ stockData, overlays, liveCandle }) {
         color: "rgba(148, 163, 184, 0.45)",
         lineWidth: 1,
         lineStyle: 2,
+        lastValueVisible: false,
+        priceLineVisible: false,
         title: "BB-",
       });
       bbL.setData(stockData.series.bb_lower);
@@ -114,26 +123,51 @@ export default function TradingChart({ stockData, overlays, liveCandle }) {
     // AI Forecast Cone (Median + Upper/Lower bounds)
     if (overlays.forecast && stockData.prediction?.cone?.length) {
       const cone = stockData.prediction.cone;
+      const bias = stockData.prediction.bias || "NEUTRAL";
+      const projColor = bias === "BULLISH" ? "#34d399" : bias === "BEARISH" ? "#f87171" : "#22d3ee";
+
       const upperS = chart.addLineSeries({
-        color: "rgba(6, 182, 212, 0.45)",
+        color: "rgba(52, 211, 153, 0.55)",
         lineWidth: 1,
         lineStyle: 2,
+        lastValueVisible: false,
+        priceLineVisible: false,
         title: "AI High",
       });
       upperS.setData(cone.map((c) => ({ time: c.time, value: c.upper })));
 
       const medS = chart.addLineSeries({
-        color: "#22d3ee",
-        lineWidth: 2,
+        color: projColor,
+        lineWidth: 3,
         lineStyle: 0,
-        title: "AI Forecast",
+        title: "AI Next",
       });
       medS.setData(cone.map((c) => ({ time: c.time, value: c.median })));
+      if (cone.length >= 2) {
+        medS.setMarkers([
+          {
+            time: cone[0].time,
+            position: "inBar",
+            color: "#fbbf24",
+            shape: "circle",
+            text: "NOW",
+          },
+          {
+            time: cone[cone.length - 1].time,
+            position: bias === "BEARISH" ? "belowBar" : "aboveBar",
+            color: projColor,
+            shape: bias === "BEARISH" ? "arrowDown" : "arrowUp",
+            text: `PROJ ${cone[cone.length - 1].median}`,
+          },
+        ]);
+      }
 
       const lowerS = chart.addLineSeries({
-        color: "rgba(6, 182, 212, 0.45)",
+        color: "rgba(248, 113, 113, 0.55)",
         lineWidth: 1,
         lineStyle: 2,
+        lastValueVisible: false,
+        priceLineVisible: false,
         title: "AI Low",
       });
       lowerS.setData(cone.map((c) => ({ time: c.time, value: c.lower })));
@@ -285,7 +319,16 @@ export default function TradingChart({ stockData, overlays, liveCandle }) {
       });
     }
 
-    chart.timeScale().fitContent();
+    const totalBars = stockData.series.candles.length;
+    const futureBars = overlays.forecast && stockData.prediction?.cone?.length ? stockData.prediction.cone.length : 0;
+    if (totalBars > 0 && futureBars > 0) {
+      chart.timeScale().setVisibleLogicalRange({
+        from: Math.max(0, totalBars - 80),
+        to: totalBars + futureBars + 4,
+      });
+    } else {
+      chart.timeScale().fitContent();
+    }
 
     const handleResize = () => {
       if (containerRef.current && chartRef.current) {
@@ -312,10 +355,49 @@ export default function TradingChart({ stockData, overlays, liveCandle }) {
     }
   }, [liveCandle]);
 
+  const pred = stockData?.prediction;
+  const currSym = stockData?.currency === "USD" ? "$" : "₹";
+
   return (
-    <div
-      ref={containerRef}
-      style={{ width: "100%", height: 410, borderRadius: 8, overflow: "hidden" }}
-    />
+    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      <div
+        ref={containerRef}
+        style={{ width: "100%", height: 410, borderRadius: 8, overflow: "hidden" }}
+      />
+      {pred?.horizons?.length > 0 && (
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
+            gap: 8,
+            background: "var(--bg-root)",
+            border: "1px solid rgba(34,211,238,0.28)",
+            borderRadius: 8,
+            padding: "8px 10px",
+          }}
+        >
+          <div style={{ display: "flex", flexDirection: "column", justifyContent: "center" }}>
+            <div style={{ fontSize: 9.5, color: "var(--cyan)", fontWeight: 800 }}>NEXT MOVE PROJECTION</div>
+            <div style={{ fontSize: 13, fontWeight: 800, color: pred.bias === "BULLISH" ? "var(--green)" : pred.bias === "BEARISH" ? "var(--red)" : "var(--cyan)" }}>
+              {pred.bias === "BULLISH" ? "▲" : pred.bias === "BEARISH" ? "▼" : "◆"} {pred.bias} ({pred.expected_move_pct >= 0 ? "+" : ""}{pred.expected_move_pct}%)
+            </div>
+          </div>
+          {pred.horizons.map((h) => (
+            <div key={h.label} style={{ background: "var(--bg-panel)", borderRadius: 6, padding: "5px 8px", border: "1px solid var(--border)" }}>
+              <div style={{ fontSize: 9.5, color: "var(--text-muted)" }}>{h.label} Target ({h.pct >= 0 ? "+" : ""}{h.pct}%)</div>
+              <div className="mono" style={{ fontSize: 12.5, fontWeight: 700 }}>{currSym}{h.price}</div>
+              <div style={{ fontSize: 9.5, color: "var(--text-muted)" }}>Band: {currSym}{h.low} – {currSym}{h.high}</div>
+            </div>
+          ))}
+          {pred.predicted_close && (
+            <div style={{ background: "rgba(34,211,238,0.08)", borderRadius: 6, padding: "5px 8px", border: "1px solid rgba(34,211,238,0.35)" }}>
+              <div style={{ fontSize: 9.5, color: "var(--cyan)", fontWeight: 700 }}>Where Market Ends</div>
+              <div className="mono cyan" style={{ fontSize: 13, fontWeight: 800 }}>{currSym}{pred.predicted_close}</div>
+              <div style={{ fontSize: 9.5, color: "var(--text-muted)" }}>H {currSym}{pred.predicted_day_high} · L {currSym}{pred.predicted_day_low}</div>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
