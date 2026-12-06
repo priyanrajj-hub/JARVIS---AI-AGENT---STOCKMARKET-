@@ -331,3 +331,45 @@ def test_langchain_pipeline_and_api_observability(monkeypatch):
     r_metrics = client.get("/api/metrics")
     assert r_metrics.status_code == 200
     assert r_metrics.json()["requests_total"] >= 2
+
+
+def test_websocket_live_handles_disconnect_cleanly(monkeypatch):
+    import asyncio
+    from fastapi import WebSocketDisconnect
+    import backend.main as main_mod
+
+    monkeypatch.setattr(main_mod, "get_nse_market_status", lambda: {"is_open": False, "label": "CLOSED"})
+
+    async def fake_chart(*_args, **_kwargs):
+        return {
+            "price": 100.0,
+            "change": 1.0,
+            "pct_change": 1.0,
+            "last_trade_ist": "15:30 IST",
+            "df": _make_sample_ohlcv(5),
+        }
+
+    async def fake_quotes(*_args, **_kwargs):
+        return {"^NSEI": {"symbol": "^NSEI", "price": 25000.0, "pct_change": 0.5}}
+
+    monkeypatch.setattr(main_mod, "fetch_chart", fake_chart)
+    monkeypatch.setattr(main_mod, "fetch_all_quotes", fake_quotes)
+    monkeypatch.setattr(main_mod, "get_portfolio", lambda _p: {"open_positions": []})
+    monkeypatch.setattr(main_mod, "_build_us_indices", lambda _q: [])
+    monkeypatch.setattr(main_mod, "_build_gold_live", lambda _q: {})
+    monkeypatch.setattr(main_mod, "_build_silver_live", lambda _q: {})
+
+    class DisconnectingWebSocket:
+        def __init__(self):
+            self.send_calls = 0
+
+        async def accept(self):
+            return None
+
+        async def send_json(self, _payload):
+            self.send_calls += 1
+            raise WebSocketDisconnect(code=1006)
+
+    ws = DisconnectingWebSocket()
+    asyncio.run(main_mod.websocket_live(ws, "^NSEI"))
+    assert ws.send_calls == 1
