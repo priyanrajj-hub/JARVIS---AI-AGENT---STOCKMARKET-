@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import {
   Activity,
   BarChart3,
@@ -19,14 +19,14 @@ import {
   Zap,
 } from "lucide-react";
 import TradingChart from "./components/TradingChart";
-import SectorHeatmap from "./components/SectorHeatmap";
-import ScannerView from "./components/ScannerView";
-import PaperDesk from "./components/PaperDesk";
+const SectorHeatmap = lazy(() => import("./components/SectorHeatmap"));
+const ScannerView = lazy(() => import("./components/ScannerView"));
+const PaperDesk = lazy(() => import("./components/PaperDesk"));
 import JarvisCopilot from "./components/JarvisCopilot";
-import HeatmapsHub from "./components/HeatmapsHub";
+const HeatmapsHub = lazy(() => import("./components/HeatmapsHub"));
 import KeyLevelsLadder from "./components/KeyLevelsLadder";
-import ConnectorsHub from "./components/ConnectorsHub";
-import SharksHub from "./components/SharksHub";
+const ConnectorsHub = lazy(() => import("./components/ConnectorsHub"));
+const SharksHub = lazy(() => import("./components/SharksHub"));
 import ScreenerToolsPanel from "./components/ScreenerToolsPanel";
 import LiveHomePulse from "./components/LiveHomePulse";
 import SymbolLogo, { getNewsDomain } from "./components/SymbolLogo";
@@ -332,7 +332,7 @@ export default function App() {
       <header className="top-bar">
         <div className="brand">
           <img
-            src="/images/jarvis-emblem.jpg"
+            src="/images/jarvis-emblem.webp"
             alt="J.A.R.V.I.S."
             width={26}
             height={26}
@@ -969,94 +969,106 @@ export default function App() {
           )}
 
           {activeTab === "sectors" && (
-            <SectorHeatmap
-              sectors={sectors}
-              onSelectStock={handleSelectSymbol}
-              onRefresh={() => loadOverviewAndSectors(true)}
-            />
+            <Suspense fallback={<div className="card" style={{ padding: 20 }}>Loading 15 Sectors…</div>}>
+              <SectorHeatmap
+                sectors={sectors}
+                onSelectStock={handleSelectSymbol}
+                onRefresh={() => loadOverviewAndSectors(true)}
+              />
+            </Suspense>
           )}
 
           {activeTab === "heatmaps" && (
-            <HeatmapsHub
-              heatmapData={heatmapData}
-              niftyBenchmark={overview?.benchmarks?.[0]}
-              onSelectStock={handleSelectSymbol}
-              onRefresh={() => loadOverviewAndSectors(true)}
-            />
+            <Suspense fallback={<div className="card" style={{ padding: 20 }}>Loading Heatmaps & Matrix…</div>}>
+              <HeatmapsHub
+                heatmapData={heatmapData}
+                niftyBenchmark={overview?.benchmarks?.[0]}
+                onSelectStock={handleSelectSymbol}
+                onRefresh={() => loadOverviewAndSectors(true)}
+              />
+            </Suspense>
           )}
 
           {activeTab === "sharks" && (
-            <SharksHub
-              sharksData={sharksData}
-              stockData={effectiveStockData}
-              onSelectStock={handleSelectSymbol}
-              onSelectStrategy={(id) => {
-                setSelectedStrategy(id);
-                setActiveTab("terminal");
-              }}
-              onRefresh={() => loadOverviewAndSectors(true)}
-            />
+            <Suspense fallback={<div className="card" style={{ padding: 20 }}>Loading Big Sharks & Quants…</div>}>
+              <SharksHub
+                sharksData={sharksData}
+                stockData={effectiveStockData}
+                onSelectStock={handleSelectSymbol}
+                onSelectStrategy={(id) => {
+                  setSelectedStrategy(id);
+                  setActiveTab("terminal");
+                }}
+                onRefresh={() => loadOverviewAndSectors(true)}
+              />
+            </Suspense>
           )}
 
           {activeTab === "connectors" && (
-            <ConnectorsHub
-              connectorsData={connectorsData}
-              onSelectStock={handleSelectSymbol}
-              onRefresh={async () => setConnectorsData(await apiJson("/api/connectors"))}
-              onSaveSettings={async (payload) => {
-                const updated = await apiJson("/api/connectors/settings", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify(payload),
-                });
-                setConnectorsData(updated);
-              }}
-              onTestAlert={async () => {
-                try {
-                  await apiJson("/api/connectors/test-alert", { method: "POST" });
-                  alert("Alert webhook dispatched!");
-                } catch (err) {
-                  alert(err.message);
-                }
-              }}
-              onSimulateWebhook={async (payload) => {
-                await apiJson("/api/webhook/tradingview", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify(payload),
-                });
-                setConnectorsData(await apiJson("/api/connectors"));
-              }}
-            />
+            <Suspense fallback={<div className="card" style={{ padding: 20 }}>Loading Plugins & CI…</div>}>
+              <ConnectorsHub
+                connectorsData={connectorsData}
+                onSelectStock={handleSelectSymbol}
+                onRefresh={async () => setConnectorsData(await apiJson("/api/connectors"))}
+                onSaveSettings={async (payload) => {
+                  const updated = await apiJson("/api/connectors/settings", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(payload),
+                  });
+                  setConnectorsData(updated);
+                }}
+                onTestAlert={async () => {
+                  try {
+                    await apiJson("/api/connectors/test-alert", { method: "POST" });
+                    alert("Alert webhook dispatched!");
+                  } catch (err) {
+                    alert(err.message);
+                  }
+                }}
+                onSimulateWebhook={async (payload) => {
+                  await apiJson("/api/webhook/tradingview", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(payload),
+                  });
+                  setConnectorsData(await apiJson("/api/connectors"));
+                }}
+              />
+            </Suspense>
           )}
 
           {activeTab === "scanner" && (
-            <ScannerView
-              items={scannerItems}
-              filter={scannerFilter}
-              loading={loadingScanner}
-              onFilterChange={(f) => {
-                setScannerFilter(f);
-                loadScanner(f, false);
-              }}
-              onCustomScan={(custom) => loadScanner(scannerFilter, false, custom)}
-              onRefresh={() => loadScanner(scannerFilter, true)}
-              onSelectStock={handleSelectSymbol}
-              onPlaceOrder={handlePlaceOrder}
-            />
+            <Suspense fallback={<div className="card" style={{ padding: 20 }}>Loading Intraday Scanner…</div>}>
+              <ScannerView
+                items={scannerItems}
+                filter={scannerFilter}
+                loading={loadingScanner}
+                onFilterChange={(f) => {
+                  setScannerFilter(f);
+                  loadScanner(f, false);
+                }}
+                onCustomScan={(custom) => loadScanner(scannerFilter, false, custom)}
+                onRefresh={() => loadScanner(scannerFilter, true)}
+                onSelectStock={handleSelectSymbol}
+                onPlaceOrder={handlePlaceOrder}
+              />
+            </Suspense>
           )}
 
           {activeTab === "paper" && (
-            <PaperDesk
-              portfolio={portfolio}
-              benchmarks={overview?.benchmarks || []}
-              commodities={(overview?.global || []).filter((g) => ["GC=F", "SI=F", "CL=F", "BZ=F"].includes(g.symbol))}
-              onClosePosition={handleClosePosition}
-              onResetPortfolio={handleResetPortfolio}
-              onSelectStock={handleSelectSymbol}
-              onPlaceOrder={handlePlaceOrder}
-              onPortfolioUpdate={setPortfolio}
-            />
+            <Suspense fallback={<div className="card" style={{ padding: 20 }}>Loading Paper Desk…</div>}>
+              <PaperDesk
+                portfolio={portfolio}
+                benchmarks={overview?.benchmarks || []}
+                commodities={(overview?.global || []).filter((g) => ["GC=F", "SI=F", "CL=F", "BZ=F"].includes(g.symbol))}
+                onClosePosition={handleClosePosition}
+                onResetPortfolio={handleResetPortfolio}
+                onSelectStock={handleSelectSymbol}
+                onPlaceOrder={handlePlaceOrder}
+                onPortfolioUpdate={setPortfolio}
+              />
+            </Suspense>
           )}
 
           {activeTab === "news" && (

@@ -275,7 +275,7 @@ export default function JarvisCopilot({
             {messages.length === 1 && (
               <div className="copilot-hero">
                 <img
-                  src="/images/jarvis-emblem.jpg"
+                  src="/images/jarvis-emblem.webp"
                   alt="J.A.R.V.I.S. AI"
                   width={36}
                   height={36}

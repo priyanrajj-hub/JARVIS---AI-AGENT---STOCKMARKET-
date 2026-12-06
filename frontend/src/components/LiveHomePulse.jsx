@@ -114,7 +114,7 @@ export default function LiveHomePulse({
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 <img
-                  src="/images/gold-bullion.jpg"
+                  src="/images/gold-bullion.webp"
                   alt="24K Gold"
                   width={28}
                   height={28}
@@ -190,7 +190,7 @@ export default function LiveHomePulse({
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 <img
-                  src="/images/silver-bullion.jpg"
+                  src="/images/silver-bullion.webp"
                   alt="Silver"
                   width={28}
                   height={28}

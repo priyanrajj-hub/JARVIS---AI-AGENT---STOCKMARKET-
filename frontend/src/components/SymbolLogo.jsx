@@ -326,23 +326,23 @@ export default function SymbolLogo({
   const customSvg = !localSrc && !domain ? CustomAssetSvg({ symbol, size, radius }) : null;
   if (customSvg) return customSvg;
 
+  const [c1, c2] = getColors(symbol || name || domain);
+  const initials = getInitials(symbol, name);
+
   const dom = domain || COMPANY_DOMAINS[symbol] || "";
   const candidates = [];
   if (localSrc) {
     candidates.push(localSrc);
   } else if (symbol === "GC=F" || symbol === "GOLDBEES.NS") {
-    candidates.push("/images/gold-bullion.jpg");
+    candidates.push("/images/gold-bullion.webp");
   } else if (symbol === "SI=F" || symbol === "SILVERBEES.NS") {
-    candidates.push("/images/silver-bullion.jpg");
+    candidates.push("/images/silver-bullion.webp");
   }
   if (dom) {
-    candidates.push(`https://www.google.com/s2/favicons?domain=${encodeURIComponent(dom)}&sz=128`);
-    candidates.push(`https://icons.duckduckgo.com/ip3/${encodeURIComponent(dom)}.ico`);
+    candidates.push(`/api/logo?domain=${encodeURIComponent(dom)}&label=${encodeURIComponent(initials)}`);
   }
 
   const resolvedSrc = candidates[tier] || "";
-  const [c1, c2] = getColors(symbol || name || domain);
-  const initials = getInitials(symbol, name);
 
   if (!resolvedSrc) {
     return (

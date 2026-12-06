@@ -11,6 +11,7 @@ import csv
 import io
 import logging
 import os
+import re
 import time
 import uuid
 from collections import defaultdict, deque
@@ -136,6 +137,75 @@ async def observability_and_security_middleware(request: Request, call_next):
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     response.headers["Permissions-Policy"] = "camera=(), geolocation=()"
     return response
+
+
+_LOGO_CACHE: Dict[str, tuple[bytes, str]] = {}
+_DOMAIN_RE = re.compile(r"^[a-z0-9][a-z0-9.-]{1,120}\.[a-z]{2,12}$")
+
+
+def _fallback_logo_svg(label: str) -> bytes:
+    safe = re.sub(r"[^A-Za-z0-9]", "", (label or "JV").upper())[:3] or "JV"
+    svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">'
+        '<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">'
+        '<stop offset="0%" stop-color="#0891b2"/><stop offset="100%" stop-color="#22d3ee"/>'
+        '</linearGradient></defs>'
+        '<rect width="64" height="64" rx="14" fill="url(#g)"/>'
+        f'<text x="32" y="40" text-anchor="middle" fill="#040810" font-size="24" font-weight="800" font-family="Inter,sans-serif">{safe}</text>'
+        '</svg>'
+    )
+    return svg.encode("utf-8")
+
+
+@app.get("/api/logo")
+async def proxy_company_logo(domain: str = Query(..., min_length=3, max_length=128), label: str = Query("JV", max_length=6)):
+    """First-party cookie-free, long-cached company logo proxy (eliminates 3P cookies & 404s)."""
+    dom = domain.strip().lower()
+    if not _DOMAIN_RE.match(dom):
+        return Response(
+            content=_fallback_logo_svg(label),
+            media_type="image/svg+xml",
+            headers={"Cache-Control": "public, max-age=2592000, immutable"},
+        )
+
+    cached = _LOGO_CACHE.get(dom)
+    if cached:
+        body, ctype = cached
+        return Response(
+            content=body,
+            media_type=ctype,
+            headers={"Cache-Control": "public, max-age=2592000, immutable"},
+        )
+
+    from curl_cffi import requests as cffi_requests
+
+    urls = [
+        f"https://www.google.com/s2/favicons?domain={dom}&sz=128",
+        f"https://icons.duckduckgo.com/ip3/{dom}.ico",
+    ]
+    for url in urls:
+        try:
+            resp = await asyncio.to_thread(cffi_requests.get, url, timeout=4)
+            if resp.status_code == 200 and resp.content and len(resp.content) > 80:
+                ctype = resp.headers.get("content-type", "image/png").split(";")[0].strip()
+                if len(_LOGO_CACHE) < 300:
+                    _LOGO_CACHE[dom] = (resp.content, ctype)
+                return Response(
+                    content=resp.content,
+                    media_type=ctype,
+                    headers={"Cache-Control": "public, max-age=2592000, immutable"},
+                )
+        except Exception:
+            continue
+
+    svg_bytes = _fallback_logo_svg(label)
+    if len(_LOGO_CACHE) < 300:
+        _LOGO_CACHE[dom] = (svg_bytes, "image/svg+xml")
+    return Response(
+        content=svg_bytes,
+        media_type="image/svg+xml",
+        headers={"Cache-Control": "public, max-age=2592000, immutable"},
+    )
 
 
 @app.get("/api/health")
@@ -1029,5 +1099,5 @@ if os.path.isdir(FRONTEND_DIST):
             return FileResponse(target)
         return FileResponse(
             os.path.join(FRONTEND_DIST, "index.html"),
-            headers={"Cache-Control": "no-cache, no-store, must-revalidate"},
+            headers={"Cache-Control": "no-cache, must-revalidate"},
         )

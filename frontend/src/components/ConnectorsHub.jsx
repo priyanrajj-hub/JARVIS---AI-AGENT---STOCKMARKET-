@@ -198,7 +198,7 @@ export default function ConnectorsHub({ connectorsData, onSaveSettings, onTestAl
           </div>
           <div className="metric-box">
             <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 3 }}>
-              <SymbolLogo localSrc="/images/jarvis-emblem.jpg" name="JARVIS" size={16} radius={4} />
+              <SymbolLogo localSrc="/images/jarvis-emblem.webp" name="JARVIS" size={16} radius={4} />
               <div className="metric-label" style={{ marginBottom: 0 }}>Remote Origin</div>
             </div>
             <div style={{ fontSize: 11, color: "var(--cyan)", wordBreak: "break-all" }}>{gh.remote || "Not linked"}</div>
@@ -422,7 +422,7 @@ export default function ConnectorsHub({ connectorsData, onSaveSettings, onTestAl
                   <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
                     <SymbolLogo
                       domain={CONNECTOR_DOMAINS[c.id] || ""}
-                      localSrc={c.id === "rag_verifier" ? "/images/jarvis-emblem.jpg" : ""}
+                      localSrc={c.id === "rag_verifier" ? "/images/jarvis-emblem.webp" : ""}
                       name={c.name}
                       size={20}
                       radius={5}
