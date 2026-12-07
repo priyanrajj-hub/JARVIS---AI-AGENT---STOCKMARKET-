@@ -50,6 +50,11 @@ export default function EarlyWarningBanner() {
           <span className={`badge ${isRisk ? "badge-red" : isBull ? "badge-green" : "badge-amber"}`} style={{ fontSize: 9.5 }}>
             {ew.regime.replaceAll("_", " ")} · {ew.score}/100
           </span>
+          {ew.smoke_level && (
+            <span className={`badge ${ew.smoke_level === "FIRE_IMMINENT" ? "badge-red" : ew.smoke_level === "SMOKE_DETECTED" ? "badge-amber" : "badge-muted"}`} style={{ fontSize: 9.5 }}>
+              SMOKE: {ew.smoke_level.replaceAll("_", " ")} · Fall {ew.crash_probability_pct ?? 0}% / Rise {ew.surge_probability_pct ?? 0}%
+            </span>
+          )}
           <span style={{ fontSize: 11, color: "var(--text-secondary)" }}>{ew.headline}</span>
         </div>
         <button className="btn btn-sm" onClick={load} disabled={loading} style={{ fontSize: 10 }}>

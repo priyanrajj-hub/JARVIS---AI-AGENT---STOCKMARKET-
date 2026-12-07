@@ -395,7 +395,14 @@ export default function TradingChart({ stockData, overlays, liveCandle }) {
           ))}
           {pred.predicted_close && (
             <div style={{ background: "rgba(34,211,238,0.08)", borderRadius: 6, padding: "5px 8px", border: "1px solid rgba(34,211,238,0.35)" }}>
-              <div style={{ fontSize: 9.5, color: "var(--cyan)", fontWeight: 700 }}>Where Market Ends</div>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 4 }}>
+                <span style={{ fontSize: 9.5, color: "var(--cyan)", fontWeight: 700 }}>Where Market Ends</span>
+                {pred.anchor_0930?.predicted_close && (
+                  <span className="mono" style={{ fontSize: 8.5, color: "var(--text-muted)" }}>
+                    09:30 Lock: {currSym}{pred.anchor_0930.predicted_close}
+                  </span>
+                )}
+              </div>
               <div className="mono cyan" style={{ fontSize: 13, fontWeight: 800 }}>{currSym}{pred.predicted_close}</div>
               <div style={{ fontSize: 9.5, color: "var(--text-muted)" }}>H {currSym}{pred.predicted_day_high} · L {currSym}{pred.predicted_day_low}</div>
             </div>

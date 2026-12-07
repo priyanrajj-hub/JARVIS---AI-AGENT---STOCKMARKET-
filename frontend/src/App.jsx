@@ -36,8 +36,13 @@ import EarlyWarningBanner from "./components/EarlyWarningBanner";
 
 const INTERVALS = ["1m", "5m", "15m", "1h", "1d"];
 
-async function apiJson(url, opts) {
-  const res = await fetch(url, opts);
+async function apiJson(url, opts = {}) {
+  const adminTok = typeof sessionStorage !== "undefined" ? sessionStorage.getItem("jarvis_admin_token") || "" : "";
+  const headers = {
+    ...(opts.headers || {}),
+    ...(adminTok ? { "X-Admin-Token": adminTok } : {}),
+  };
+  const res = await fetch(url, { credentials: "include", ...opts, headers });
   const data = await res.json();
   if (!res.ok) throw new Error(data.detail || "API request failed");
   return data;
@@ -60,6 +65,8 @@ export default function App() {
   const [connectorsData, setConnectorsData] = useState(null);
   const [sharksData, setSharksData] = useState(null);
   const [screenerData, setScreenerData] = useState(null);
+  const [fiscalData, setFiscalData] = useState(null);
+  const [tvFallback, setTvFallback] = useState(null);
   const [selectedStrategy, setSelectedStrategy] = useState("jarvis_youtube");
   const [loadingStock, setLoadingStock] = useState(false);
   const [loadingScanner, setLoadingScanner] = useState(false);
@@ -161,15 +168,25 @@ export default function App() {
     setErrorMsg("");
     setLiveCandle(null);
     try {
-      const [detail, news, sc] = await Promise.all([
+      const [detailRes, newsRes, scRes] = await Promise.allSettled([
         apiJson(`/api/stock/${encodeURIComponent(sym)}?interval=${intv}&force=${force}`),
-        apiJson(`/api/news/macro?symbol=${encodeURIComponent(sym)}`).catch(() => ({ items: [] })),
-        apiJson(`/api/screener/${encodeURIComponent(sym)}`).catch(() => null),
+        apiJson(`/api/news/macro?symbol=${encodeURIComponent(sym)}`),
+        apiJson(`/api/screener/${encodeURIComponent(sym)}`),
       ]);
-      setStockData(detail);
-      setNewsItems(news.items || []);
-      if (news.policy_watch) setMacroPolicy(news.policy_watch);
-      setScreenerData(sc?.screener || null);
+      if (detailRes.status === "fulfilled") {
+        setStockData(detailRes.value);
+      } else {
+        setErrorMsg(detailRes.reason?.message || "Failed to load live feed");
+      }
+      if (newsRes.status === "fulfilled") {
+        setNewsItems(newsRes.value.items || []);
+        if (newsRes.value.policy_watch) setMacroPolicy(newsRes.value.policy_watch);
+      }
+      if (scRes.status === "fulfilled" && scRes.value) {
+        setScreenerData(scRes.value.screener || null);
+        setFiscalData(scRes.value.fiscal_scorecard || null);
+        setTvFallback(scRes.value.tradingview_ta || null);
+      }
     } catch (err) {
       setErrorMsg(err.message);
     } finally {
@@ -825,30 +842,72 @@ export default function App() {
                           ))}
                         </div>
                         {pred.predicted_close && (
-                          <div
-                            style={{
-                              marginTop: 8,
-                              paddingTop: 8,
-                              borderTop: "1px solid var(--border)",
-                              display: "grid",
-                              gridTemplateColumns: "repeat(3, 1fr)",
-                              gap: 6,
-                            }}
-                          >
-                            <div style={{ background: "rgba(16,185,129,0.08)", border: "1px solid rgba(16,185,129,0.25)", borderRadius: 6, padding: "5px 7px" }}>
-                              <div style={{ fontSize: 9.5, color: "var(--text-muted)" }}>AI Today High</div>
-                              <div className="mono pos" style={{ fontSize: 12, fontWeight: 700 }}>{pred.predicted_day_high}</div>
-                            </div>
-                            <div style={{ background: "rgba(34,211,238,0.1)", border: "1px solid rgba(34,211,238,0.35)", borderRadius: 6, padding: "5px 7px" }}>
-                              <div style={{ fontSize: 9.5, color: "var(--cyan)", fontWeight: 700 }}>Where Market Ends</div>
-                              <div className="mono cyan" style={{ fontSize: 12, fontWeight: 800 }}>
-                                {pred.predicted_close} ({pred.predicted_close_pct >= 0 ? "+" : ""}{pred.predicted_close_pct}%)
+                          <div style={{ marginTop: 8, paddingTop: 8, borderTop: "1px solid var(--border)", display: "flex", flexDirection: "column", gap: 6 }}>
+                            <div
+                              style={{
+                                display: "grid",
+                                gridTemplateColumns: "repeat(3, 1fr)",
+                                gap: 6,
+                              }}
+                            >
+                              <div style={{ background: "rgba(16,185,129,0.08)", border: "1px solid rgba(16,185,129,0.25)", borderRadius: 6, padding: "5px 7px" }}>
+                                <div style={{ fontSize: 9.5, color: "var(--text-muted)" }}>AI Today High</div>
+                                <div className="mono pos" style={{ fontSize: 12, fontWeight: 700 }}>{pred.predicted_day_high}</div>
+                              </div>
+                              <div style={{ background: "rgba(34,211,238,0.1)", border: "1px solid rgba(34,211,238,0.35)", borderRadius: 6, padding: "5px 7px" }}>
+                                <div style={{ fontSize: 9.5, color: "var(--cyan)", fontWeight: 700 }}>Where Market Ends</div>
+                                <div className="mono cyan" style={{ fontSize: 12, fontWeight: 800 }}>
+                                  {pred.predicted_close} ({pred.predicted_close_pct >= 0 ? "+" : ""}{pred.predicted_close_pct}%)
+                                </div>
+                              </div>
+                              <div style={{ background: "rgba(239,68,68,0.08)", border: "1px solid rgba(239,68,68,0.25)", borderRadius: 6, padding: "5px 7px" }}>
+                                <div style={{ fontSize: 9.5, color: "var(--text-muted)" }}>AI Today Low</div>
+                                <div className="mono neg" style={{ fontSize: 12, fontWeight: 700 }}>{pred.predicted_day_low}</div>
                               </div>
                             </div>
-                            <div style={{ background: "rgba(239,68,68,0.08)", border: "1px solid rgba(239,68,68,0.25)", borderRadius: 6, padding: "5px 7px" }}>
-                              <div style={{ fontSize: 9.5, color: "var(--text-muted)" }}>AI Today Low</div>
-                              <div className="mono neg" style={{ fontSize: 12, fontWeight: 700 }}>{pred.predicted_day_low}</div>
-                            </div>
+
+                            {pred.anchor_0930 && (
+                              <div style={{ background: "var(--bg-panel)", border: "1px solid rgba(34,211,238,0.22)", borderRadius: 6, padding: "6px 8px", fontSize: 10.5 }}>
+                                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 3 }}>
+                                  <span style={{ color: "var(--cyan)", fontWeight: 700 }}>
+                                    09:30 AM LOCKED EOD ({pred.anchor_0930.time_ist})
+                                  </span>
+                                  <span className={`badge ${pred.anchor_0930.bias === "BULLISH" ? "badge-green" : pred.anchor_0930.bias === "BEARISH" ? "badge-red" : "badge-muted"}`} style={{ fontSize: 8.5 }}>
+                                    {pred.anchor_0930.bias} · {pred.anchor_0930.confidence}%
+                                  </span>
+                                </div>
+                                <div className="mono" style={{ display: "flex", justifyContent: "space-between", color: "var(--text-secondary)", fontSize: 10.5 }}>
+                                  <span>End: <strong style={{ color: "var(--text-primary)" }}>{pred.anchor_0930.predicted_close}</strong></span>
+                                  <span>H: <strong className="pos">{pred.anchor_0930.predicted_day_high}</strong></span>
+                                  <span>L: <strong className="neg">{pred.anchor_0930.predicted_day_low}</strong></span>
+                                </div>
+                                {pred.backtest_audit?.days_audited > 0 && (
+                                  <div style={{ fontSize: 9.5, color: "var(--text-muted)", marginTop: 3 }}>
+                                    Walk-Forward Audit ({pred.backtest_audit.days_audited}d): Dir {pred.backtest_audit.dir_acc_pct}% · Close MAE {pred.backtest_audit.close_mae_pct}% · Range Hit {pred.backtest_audit.range_capture_pct}%
+                                  </div>
+                                )}
+                              </div>
+                            )}
+
+                            {pred.smoke_alert && (
+                              <div
+                                style={{
+                                  background: pred.smoke_alert.crash_smoke_pct >= 45 ? "rgba(239,68,68,0.08)" : pred.smoke_alert.surge_smoke_pct >= 45 ? "rgba(16,185,129,0.08)" : "var(--bg-panel)",
+                                  border: `1px solid ${pred.smoke_alert.crash_smoke_pct >= 45 ? "rgba(239,68,68,0.35)" : pred.smoke_alert.surge_smoke_pct >= 45 ? "rgba(16,185,129,0.35)" : "var(--border)"}`,
+                                  borderRadius: 6,
+                                  padding: "6px 8px",
+                                  fontSize: 10.5,
+                                }}
+                              >
+                                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 2 }}>
+                                  <span style={{ fontWeight: 700 }}>SMOKE DETECTOR ({pred.smoke_alert.status})</span>
+                                  <span className="mono" style={{ fontSize: 10 }}>
+                                    <span className="neg">Fall {pred.smoke_alert.crash_smoke_pct}%</span> · <span className="pos">Rise {pred.smoke_alert.surge_smoke_pct}%</span>
+                                  </span>
+                                </div>
+                                <div style={{ fontSize: 10, color: "var(--text-secondary)" }}>{pred.smoke_alert.headline}</div>
+                              </div>
+                            )}
                           </div>
                         )}
                       </div>
@@ -963,6 +1022,8 @@ export default function App() {
               <ScreenerToolsPanel
                 symbol={stockData?.symbol || activeSymbol}
                 screenerData={screenerData}
+                tradingviewTa={stockData?.tradingview_ta || tvFallback}
+                fiscalScorecard={fiscalData}
                 tools={stockData?.tools}
               />
             </>

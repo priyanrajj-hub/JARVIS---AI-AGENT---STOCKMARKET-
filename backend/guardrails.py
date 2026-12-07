@@ -40,6 +40,7 @@ _REDACTION_PATTERNS: List[Tuple[str, re.Pattern[str], str]] = [
     ("hf_token", re.compile(r"\bhf_[A-Za-z0-9]{16,}\b"), "[REDACTED_HF_TOKEN]"),
     ("openai_key", re.compile(r"\bsk-[A-Za-z0-9_-]{16,}\b"), "[REDACTED_API_KEY]"),
     ("google_key", re.compile(r"\bAIza[0-9A-Za-z_-]{20,}\b"), "[REDACTED_GOOGLE_KEY]"),
+    ("google_aq_key", re.compile(r"\bAQ\.[A-Za-z0-9_-]{24,}\b"), "[REDACTED_GOOGLE_KEY]"),
     ("bearer_token", re.compile(r"\bBearer\s+[A-Za-z0-9._-]{16,}\b", re.I), "Bearer [REDACTED_TOKEN]"),
     ("email", re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"), "[REDACTED_EMAIL]"),
     ("pan_card", re.compile(r"\b[A-Z]{5}[0-9]{4}[A-Z]\b"), "[REDACTED_PAN]"),

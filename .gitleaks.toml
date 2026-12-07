@@ -1,0 +1,18 @@
+title = "J.A.R.V.I.S. AI Stock Market Predictor Gitleaks Configuration"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Allow intentional redacted test fixtures and documentation placeholders"
+paths = [
+  '''^tests/''',
+  '''^\.env\.example$''',
+  '''^README\.md$''',
+  '''^SECURITY\.md$''',
+]
+regexTarget = "match"
+regexes = [
+  '''sk-1234567890abcdef1234''',
+  '''AQ\.Ab8RN6TESTKEY1234567890abcdef12345678''',
+]

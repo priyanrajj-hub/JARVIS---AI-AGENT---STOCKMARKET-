@@ -72,6 +72,9 @@ class JarvisTraceCallbackHandler(BaseCallbackHandler):
 
 
 def _resolve_setting(key: str, default: str = "") -> str:
+    # Secret API keys must only be loaded from environment variables; non-secret settings can use DB
+    if key.endswith(("_key", "_token", "_secret")):
+        return os.environ.get(key.upper(), default)
     try:
         from .connectors import get_setting
         val = get_setting(key, "")
@@ -89,14 +92,25 @@ def _build_provider_chains() -> List[Tuple[str, str, Runnable]]:
 
     gemini_key = _resolve_setting("gemini_api_key")
     if gemini_key and ChatGoogleGenerativeAI is not None:
-        llm = ChatGoogleGenerativeAI(
-            model="gemini-2.5-flash",
-            google_api_key=gemini_key,
-            temperature=0.1,
-            max_output_tokens=900,
-            timeout=12,
-        )
-        providers.append(("gemini", "gemini-2.5-flash", _RAG_PROMPT | llm | parser))
+        gemini_models = [
+            _resolve_setting("gemini_model", "gemini-flash-latest"),
+            "gemini-flash-lite-latest",
+            "gemini-3-flash-preview",
+            "gemma-4-31b-it",
+        ]
+        seen_gm = set()
+        for gm in gemini_models:
+            if not gm or gm in seen_gm:
+                continue
+            seen_gm.add(gm)
+            llm = ChatGoogleGenerativeAI(
+                model=gm,
+                google_api_key=gemini_key,
+                temperature=0.1,
+                max_output_tokens=900,
+                timeout=12,
+            )
+            providers.append(("gemini", gm, _RAG_PROMPT | llm | parser))
 
     openai_key = _resolve_setting("openai_api_key")
     if openai_key and ChatOpenAI is not None:

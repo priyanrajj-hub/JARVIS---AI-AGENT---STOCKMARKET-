@@ -12,16 +12,26 @@ import io
 import logging
 import os
 import re
+import secrets
 import time
 import uuid
 from collections import defaultdict, deque
 from typing import Any, Deque, Dict, List, Optional
 
-from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator
+
+from .auth import (
+    extract_client_ip,
+    generate_signed_session,
+    get_optional_session_id,
+    require_admin,
+    require_paper_session_or_admin,
+    sign_session_id,
+)
 
 from .connectors import (
     dispatch_alert_webhook,
@@ -45,7 +55,8 @@ from .market_data import (
     get_us_market_status,
     search_symbols,
 )
-from .auto_trader import get_autobot_status, run_autobot_cycle, set_autobot_enabled
+from .auto_trader import get_autobot_status, maybe_autobot_tick, run_autobot_cycle, set_autobot_enabled
+from .db import get_db_health, get_recent_prediction_calibration, get_session_prediction
 from .early_warning import compute_early_warning
 from .paper_trader import close_position, get_portfolio, place_order, reset_account
 from .predictor import run_ml_prediction
@@ -55,6 +66,7 @@ from .screener_tools import compute_trading_tools, fetch_screener
 from .sectors import BENCHMARK_INDICES, CORE_SECTOR_IDS, GLOBAL_WATCHLIST, SECTORS, SYMBOL_LOOKUP, US_BENCHMARK_INDICES
 from .sharks_intel import fetch_sharks_intel
 from .technicals import compute_technicals
+from .tradingview_fiscal import build_fiscal_scorecard, fetch_tradingview_technicals_sync
 from .video_logic import analyze_video_market_logic
 
 app = FastAPI(title="J.A.R.V.I.S. Live Trading & AI Predictor", version="2.1.0")
@@ -74,30 +86,98 @@ _METRICS: Dict[str, Any] = {
 }
 
 _RATE_LIMIT_PER_MIN = int(os.environ.get("JARVIS_RATE_LIMIT_PER_MIN", "60"))
+_WRITE_RATE_LIMIT_PER_MIN = int(os.environ.get("JARVIS_WRITE_RATE_LIMIT_PER_MIN", "20"))
+_AI_RATE_LIMIT_PER_MIN = int(os.environ.get("JARVIS_AI_RATE_LIMIT_PER_MIN", "15"))
+
+# NOTE: In-memory sliding-window buckets are per serverless instance on Vercel.
+# Set ENABLE_REDIS_RATE_LIMIT=1 with UPSTASH_REDIS_REST_URL + UPSTASH_REDIS_REST_TOKEN
+# for shared cross-instance rate limiting across serverless workers.
 _RATE_BUCKETS: Dict[str, Deque[float]] = defaultdict(deque)
-_RATE_PROTECTED_PREFIXES = ("/api/jarvis/chat", "/api/paper/", "/api/connectors/")
+_RATE_PROTECTED_PREFIXES = ("/api/jarvis/chat", "/api/paper/", "/api/connectors/", "/api/webhook/")
 
 
-def _check_rate_limit(client_ip: str, path: str) -> Optional[int]:
+def _check_redis_rate_limit(key: str, limit: int) -> Optional[int]:
+    if os.environ.get("ENABLE_REDIS_RATE_LIMIT") != "1":
+        return None
+    upstash_url = os.environ.get("UPSTASH_REDIS_REST_URL", "").rstrip("/")
+    upstash_token = os.environ.get("UPSTASH_REDIS_REST_TOKEN", "")
+    if not upstash_url or not upstash_token:
+        return None
+    try:
+        from curl_cffi import requests as cffi_requests
+
+        r = cffi_requests.post(
+            f"{upstash_url}/pipeline",
+            headers={"Authorization": f"Bearer {upstash_token}"},
+            json=[["INCR", f"jarvis:rl:{key}"], ["EXPIRE", f"jarvis:rl:{key}", 60, "NX"]],
+            timeout=1.5,
+        )
+        if r.status_code == 200:
+            count = int((r.json() or [{}])[0].get("result", 0) or 0)
+            if count > limit:
+                return 60
+            return 0
+    except Exception:
+        pass
+    return None
+
+
+def _check_rate_limit(client_ip: str, path: str, method: str = "GET") -> Optional[int]:
     if _RATE_LIMIT_PER_MIN <= 0 or not path.startswith(_RATE_PROTECTED_PREFIXES):
         return None
+    if path.startswith("/api/jarvis/chat"):
+        limit = max(1, _AI_RATE_LIMIT_PER_MIN)
+    elif method.upper() == "POST" or path.startswith("/api/webhook/"):
+        limit = max(1, _WRITE_RATE_LIMIT_PER_MIN)
+    else:
+        limit = _RATE_LIMIT_PER_MIN
+
+    bucket_key = f"{client_ip}:{path.split('/')[2]}:{'W' if method.upper() == 'POST' else 'R'}"
+    redis_res = _check_redis_rate_limit(bucket_key, limit)
+    if redis_res is not None:
+        return redis_res if redis_res > 0 else None
+
     now = time.time()
-    bucket = _RATE_BUCKETS[f"{client_ip}:{path.split('/')[2]}"]
+    bucket = _RATE_BUCKETS[bucket_key]
     while bucket and now - bucket[0] > 60.0:
         bucket.popleft()
-    if len(bucket) >= _RATE_LIMIT_PER_MIN:
+    if len(bucket) >= limit:
         retry_after = max(1, int(60 - (now - bucket[0])))
         return retry_after
     bucket.append(now)
     return None
 
 
+_DEFAULT_CORS_ORIGINS = (
+    "https://jarvis-ai-stockmarket.vercel.app,"
+    "http://localhost:5173,"
+    "http://127.0.0.1:8000,"
+    "http://127.0.0.1:5173"
+)
+_CORS_ORIGINS = [
+    o.strip()
+    for o in os.environ.get("CORS_ORIGINS", _DEFAULT_CORS_ORIGINS).split(",")
+    if o.strip()
+]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=_CORS_ORIGINS,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type", "X-Admin-Token", "X-Session-Token", "X-Request-ID"],
+)
+
+_CSP_POLICY = (
+    "default-src 'self'; "
+    "script-src 'self'; "
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+    "font-src 'self' data: https://fonts.gstatic.com; "
+    "img-src 'self' data: blob: https:; "
+    "connect-src 'self' https: wss: ws:; "
+    "object-src 'none'; "
+    "base-uri 'self'; "
+    "frame-ancestors 'none'"
 )
 
 
@@ -105,9 +185,14 @@ app.add_middleware(
 async def observability_and_security_middleware(request: Request, call_next):
     request_id = request.headers.get("X-Request-ID") or uuid.uuid4().hex[:12]
     t0 = time.perf_counter()
-    client_ip = request.client.host if request.client else "unknown"
+    client_ip = extract_client_ip(request)
 
-    retry_after = _check_rate_limit(client_ip, request.url.path)
+    if request.url.path.startswith("/api/webhook/"):
+        cl_hdr = request.headers.get("content-length")
+        if cl_hdr and cl_hdr.isdigit() and int(cl_hdr) > 16384:
+            return JSONResponse(status_code=413, content={"detail": "Webhook payload too large", "request_id": request_id})
+
+    retry_after = _check_rate_limit(client_ip, request.url.path, method=request.method)
     if retry_after is not None:
         _METRICS["requests_total"] += 1
         _METRICS["requests_4xx"] += 1
@@ -132,6 +217,8 @@ async def observability_and_security_middleware(request: Request, call_next):
 
     response.headers["X-Request-ID"] = request_id
     response.headers["X-Process-Time-Ms"] = str(elapsed_ms)
+    response.headers["Content-Security-Policy"] = _CSP_POLICY
+    response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
@@ -223,18 +310,20 @@ async def readiness_check() -> Dict[str, Any]:
     """Production readiness probe checking DB, LangChain, and market universe."""
     db_ok = True
     try:
-        get_setting("gemini_api_key", "")
+        get_setting("broker_mode", "PAPER_LIVE")
     except Exception:
         db_ok = False
     lc = get_langchain_status()
+    db_health = get_db_health()
     return {
-        "ready": db_ok and lc["ready"],
+        "ready": db_ok and lc["ready"] and db_health["ok"],
         "checks": {
-            "sqlite_store": "ok" if db_ok else "error",
+            "sqlite_store": f"ok ({db_health['journal_mode']})" if db_ok else "error",
             "langchain_lcel": "ok" if lc["ready"] else "error",
             "guardrails": "active",
             "universe_symbols": len(SYMBOL_LOOKUP),
         },
+        "db": db_health,
         "market": get_nse_market_status(),
     }
 
@@ -271,12 +360,12 @@ async def paper_autobot_status() -> Dict[str, Any]:
     return get_autobot_status()
 
 
-@app.post("/api/paper/autobot/toggle")
+@app.post("/api/paper/autobot/toggle", dependencies=[Depends(require_admin)])
 async def paper_autobot_toggle(enabled: bool = Query(...)) -> Dict[str, Any]:
     return set_autobot_enabled(enabled)
 
 
-@app.post("/api/paper/autobot/run")
+@app.post("/api/paper/autobot/run", dependencies=[Depends(require_admin)])
 async def paper_autobot_run(force_scan: bool = Query(True)) -> Dict[str, Any]:
     """Run a Hybrid Auto-Bot scan & high-conviction (>=75%) paper trade cycle."""
     quotes = await fetch_all_quotes(force=False)
@@ -322,54 +411,43 @@ class ResetPortfolioRequest(BaseModel):
 
 
 class ConnectorSettingsRequest(BaseModel):
-    gemini_api_key: Optional[str] = None
-    openai_api_key: Optional[str] = None
-    openai_base_url: Optional[str] = None
-    alert_webhook_url: Optional[str] = None
-    telegram_bot_token: Optional[str] = None
-    telegram_chat_id: Optional[str] = None
-    tradingview_secret: Optional[str] = None
-    kite_api_key: Optional[str] = None
-    dhan_client_id: Optional[str] = None
-    alpaca_key_id: Optional[str] = None
-    alpaca_secret_key: Optional[str] = None
-    delta_api_key: Optional[str] = None
-    delta_api_secret: Optional[str] = None
-    finnhub_api_key: Optional[str] = None
-    alpha_vantage_api_key: Optional[str] = None
-    news_api_key: Optional[str] = None
-    fred_api_key: Optional[str] = None
-    huggingface_api_token: Optional[str] = None
-    ollama_url: Optional[str] = None
-    ollama_model: Optional[str] = None
-    anthropic_api_key: Optional[str] = None
-    groq_api_key: Optional[str] = None
-    angel_api_key: Optional[str] = None
-    upstox_api_key: Optional[str] = None
-    fyers_app_id: Optional[str] = None
-    polygon_api_key: Optional[str] = None
-    twelvedata_api_key: Optional[str] = None
-    broker_mode: Optional[str] = None
+    """Non-secret connector configuration only; API keys/tokens MUST come from env vars."""
+    openai_base_url: Optional[str] = Field(default=None, max_length=256)
+    alert_webhook_url: Optional[str] = Field(default=None, max_length=1024)
+    telegram_chat_id: Optional[str] = Field(default=None, max_length=64)
+    dhan_client_id: Optional[str] = Field(default=None, max_length=64)
+    ollama_url: Optional[str] = Field(default=None, max_length=256)
+    ollama_model: Optional[str] = Field(default=None, max_length=128)
+    fyers_app_id: Optional[str] = Field(default=None, max_length=64)
+    broker_mode: Optional[str] = Field(default=None, max_length=32)
 
 
 class BroadcastSignalRequest(BaseModel):
-    symbol: str
-    action: str
-    entry: float
-    stop_loss: float
-    target_1: float
-    target_2: float
-    conviction: float
+    symbol: str = Field(..., max_length=24)
+    action: str = Field(..., max_length=16)
+    entry: float = Field(..., gt=0)
+    stop_loss: float = Field(..., gt=0)
+    target_1: float = Field(..., gt=0)
+    target_2: float = Field(..., gt=0)
+    conviction: float = Field(..., ge=0, le=100)
 
 
 class TradingViewWebhookRequest(BaseModel):
-    symbol: str
-    action: str
-    price: Optional[float] = None
-    qty: int = 2
-    secret: Optional[str] = None
+    symbol: str = Field(..., min_length=1, max_length=24, pattern=r"^[A-Za-z0-9^.=_-]{1,24}$")
+    action: str = Field(..., min_length=1, max_length=16)
+    price: Optional[float] = Field(default=None, gt=0, le=10_000_000)
+    qty: int = Field(default=2, ge=1, le=1000)
+    secret: Optional[str] = Field(default=None, max_length=256)
     auto_execute_paper: bool = False
-    strategy: str = "TradingView Alert"
+    strategy: str = Field(default="TradingView Alert", max_length=100)
+
+    @field_validator("action")
+    @classmethod
+    def _validate_action(cls, v: str) -> str:
+        norm = v.strip().upper()
+        if norm not in {"BUY", "SELL", "LONG", "SHORT"}:
+            raise ValueError("action must be one of BUY, SELL, LONG, SHORT")
+        return norm
 
 
 def _build_sectors_summary(quotes: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -642,13 +720,36 @@ async def get_stock_analysis(symbol: str, interval: str = "5m", force: bool = Fa
     try:
         chart_task = fetch_chart(symbol, interval=interval, force=force)
         quotes_task = fetch_all_quotes(force=False)
-        chart_data, quotes = await asyncio.gather(chart_task, quotes_task)
+        if interval != "5m":
+            canon_task = fetch_chart(symbol, interval="5m", force=False)
+            results = await asyncio.gather(chart_task, quotes_task, canon_task, return_exceptions=True)
+            if isinstance(results[0], Exception):
+                raise results[0]
+            chart_data = results[0]
+            quotes = {} if isinstance(results[1], Exception) else results[1]
+            canon_chart = chart_data if isinstance(results[2], Exception) else results[2]
+        else:
+            chart_data, quotes = await asyncio.gather(chart_task, quotes_task)
+            canon_chart = chart_data
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     t_ai_start = time.perf_counter()
     tech = compute_technicals(chart_data["df"], interval=interval)
-    ml_pred = run_ml_prediction(tech["df"], interval=interval, steps_ahead=24)
+    if interval != "5m":
+        canon_tech = compute_technicals(canon_chart["df"], interval="5m")
+        canon_df = canon_tech["df"]
+    else:
+        canon_df = tech["df"]
+
+    ml_pred = run_ml_prediction(
+        tech["df"],
+        interval=interval,
+        steps_ahead=24,
+        symbol=chart_data["symbol"],
+        canonical_df=canon_df,
+        quotes=quotes,
+    )
 
     nifty_pct = quotes.get("^NSEI", {}).get("pct_change", 0.0)
     sectors_out = _build_sectors_summary(quotes)
@@ -694,6 +795,7 @@ async def get_stock_analysis(symbol: str, interval: str = "5m", force: bool = Fa
         pdl=(tech["snapshot"].get("cpr") or {}).get("pdl"),
         capital=10000.0,
     )
+    tv_ta = await asyncio.to_thread(fetch_tradingview_technicals_sync, chart_data["symbol"], tech["snapshot"])
 
     return {
         "market": get_nse_market_status(),
@@ -724,7 +826,17 @@ async def get_stock_analysis(symbol: str, interval: str = "5m", force: bool = Fa
         "blueprint": blueprint,
         "strategy_options": strategy_bundle,
         "ai_insights": ai_insights,
+        "tradingview_ta": tv_ta,
         "tools": tools,
+    }
+
+
+@app.get("/api/predictions/{symbol}/history")
+async def prediction_history(symbol: str, limit: int = 20) -> Dict[str, Any]:
+    """Return DB-persisted 09:30 AM predictions and live self-correction residual audit."""
+    return {
+        "symbol": symbol,
+        "calibration": get_recent_prediction_calibration(symbol, limit=limit),
     }
 
 
@@ -741,14 +853,32 @@ async def stock_news(symbol: str) -> Dict[str, Any]:
 
 
 @app.get("/api/paper/portfolio")
-async def paper_portfolio() -> Dict[str, Any]:
+async def paper_portfolio(
+    response: Response,
+    session_id: Optional[str] = Depends(get_optional_session_id),
+) -> Dict[str, Any]:
     quotes = await fetch_all_quotes(force=False)
+    await asyncio.to_thread(maybe_autobot_tick, quotes, 120.0)
     live_prices = {sym: q["price"] for sym, q in quotes.items()}
-    return get_portfolio(live_prices)
+    port = get_portfolio(live_prices)
+    if session_id is None:
+        _, signed_tok = generate_signed_session()
+        response.set_cookie(
+            key="jarvis_session",
+            value=signed_tok,
+            httponly=True,
+            samesite="lax",
+            secure=bool(os.getenv("VERCEL")),
+            max_age=86400 * 7,
+        )
+    return port
 
 
 @app.post("/api/paper/order")
-async def paper_place_order(req: PaperOrderRequest) -> Dict[str, Any]:
+async def paper_place_order(
+    req: PaperOrderRequest,
+    _actor: str = Depends(require_paper_session_or_admin),
+) -> Dict[str, Any]:
     quotes = await fetch_all_quotes(force=False)
     live_price = quotes.get(req.symbol, {}).get("price")
     if live_price is None:
@@ -774,7 +904,10 @@ async def paper_place_order(req: PaperOrderRequest) -> Dict[str, Any]:
 
 
 @app.post("/api/paper/close/{position_id}")
-async def paper_close(position_id: int) -> Dict[str, Any]:
+async def paper_close(
+    position_id: int,
+    _actor: str = Depends(require_paper_session_or_admin),
+) -> Dict[str, Any]:
     quotes = await fetch_all_quotes(force=False)
     live_prices = {sym: q["price"] for sym, q in quotes.items()}
     port = get_portfolio(live_prices)
@@ -792,15 +925,20 @@ async def paper_close(position_id: int) -> Dict[str, Any]:
     return {"closed": res, "portfolio": get_portfolio(live_prices)}
 
 
-@app.post("/api/paper/reset")
+@app.post("/api/paper/reset", dependencies=[Depends(require_admin)])
 async def paper_reset(req: ResetPortfolioRequest) -> Dict[str, Any]:
     return reset_account(req.capital)
 
 
 @app.get("/api/screener/{symbol}")
 async def get_screener_data(symbol: str, capital: float = 10000.0) -> Dict[str, Any]:
-    screener = await fetch_screener(symbol)
-    quotes = await fetch_all_quotes(force=False)
+    from .indian_feeds import fetch_tickertape_stock_sync
+    screener_task = fetch_screener(symbol)
+    tt_task = asyncio.to_thread(fetch_tickertape_stock_sync, symbol)
+    tv_task = asyncio.to_thread(fetch_tradingview_technicals_sync, symbol, None)
+    quotes_task = fetch_all_quotes(force=False)
+    screener, tickertape, tv_ta, quotes = await asyncio.gather(screener_task, tt_task, tv_task, quotes_task)
+    fiscal_scorecard = build_fiscal_scorecard(symbol, tv_data=tv_ta, screener_data=screener)
     q = quotes.get(symbol)
     tools = None
     if q:
@@ -810,7 +948,13 @@ async def get_screener_data(symbol: str, capital: float = 10000.0) -> Dict[str, 
             day_low=q["day_low"],
             capital=capital,
         )
-    return {"screener": screener, "tools": tools}
+    return {
+        "screener": screener,
+        "tickertape": tickertape,
+        "tradingview_ta": tv_ta,
+        "fiscal_scorecard": fiscal_scorecard,
+        "tools": tools,
+    }
 
 
 @app.get("/api/sharks")
@@ -836,6 +980,8 @@ async def jarvis_chat(req: JarvisChatRequest) -> Dict[str, Any]:
         stock_detail_fn=get_stock_analysis,
         portfolio_data=portfolio_data,
         sharks_data=sharks_data,
+        quotes=quotes,
+        autobot_status=get_autobot_status(),
     )
     _METRICS["chat_total"] += 1
     if not res.get("guardrails", {}).get("input", {}).get("allowed", True):
@@ -928,28 +1074,29 @@ async def delta_live_feed() -> Dict[str, Any]:
     }
 
 
-@app.post("/api/connectors/settings")
+@app.post("/api/connectors/settings", dependencies=[Depends(require_admin)])
 async def update_connector_settings(req: ConnectorSettingsRequest) -> Dict[str, Any]:
     fields = [
-        "gemini_api_key", "openai_api_key", "openai_base_url",
-        "alert_webhook_url", "telegram_bot_token", "telegram_chat_id",
-        "tradingview_secret", "kite_api_key", "dhan_client_id",
-        "alpaca_key_id", "alpaca_secret_key", "delta_api_key", "delta_api_secret",
-        "finnhub_api_key",
-        "alpha_vantage_api_key", "news_api_key", "fred_api_key",
-        "huggingface_api_token", "ollama_url", "ollama_model",
-        "anthropic_api_key", "groq_api_key", "angel_api_key",
-        "upstox_api_key", "fyers_app_id", "polygon_api_key", "twelvedata_api_key",
+        "openai_base_url",
+        "alert_webhook_url",
+        "telegram_chat_id",
+        "dhan_client_id",
+        "ollama_url",
+        "ollama_model",
+        "fyers_app_id",
         "broker_mode",
     ]
-    for f in fields:
-        val = getattr(req, f)
-        if val is not None:
-            set_setting(f, val.strip())
+    try:
+        for f in fields:
+            val = getattr(req, f)
+            if val is not None:
+                set_setting(f, val.strip())
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     return get_connectors_overview()
 
 
-@app.post("/api/connectors/test-alert")
+@app.post("/api/connectors/test-alert", dependencies=[Depends(require_admin)])
 async def test_alert_webhook() -> Dict[str, Any]:
     try:
         res = dispatch_alert_webhook(
@@ -961,11 +1108,11 @@ async def test_alert_webhook() -> Dict[str, Any]:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@app.post("/api/connectors/broadcast-signal")
+@app.post("/api/connectors/broadcast-signal", dependencies=[Depends(require_admin)])
 async def broadcast_signal(req: BroadcastSignalRequest) -> Dict[str, Any]:
     try:
         msg = (
-            f"Signal: {req.action} (Conviction {req.conviction}%)\n"
+            f"Signal: {req.action} (Score {req.conviction}%)\n"
             f"Entry: {req.entry} | Stop Loss: {req.stop_loss}\n"
             f"Target 1: {req.target_1} | Target 2: {req.target_2}"
         )
@@ -998,9 +1145,15 @@ async def export_paper_csv() -> Response:
 
 
 @app.post("/api/webhook/tradingview")
-async def tradingview_webhook(req: TradingViewWebhookRequest) -> Dict[str, Any]:
-    expected = get_setting("tradingview_secret", "jarvis-live-secret")
-    if expected and req.secret and req.secret != expected:
+async def tradingview_webhook(request: Request, req: TradingViewWebhookRequest) -> Dict[str, Any]:
+    raw_body = await request.body()
+    if len(raw_body) > 16384:
+        raise HTTPException(status_code=413, detail="Webhook payload exceeds 16KB limit")
+
+    expected = os.getenv("TRADINGVIEW_SECRET", "")
+    if not expected:
+        raise HTTPException(status_code=503, detail="TradingView webhook secret is not configured")
+    if not req.secret or not secrets.compare_digest(req.secret, expected):
         raise HTTPException(status_code=403, detail="Invalid TradingView webhook secret")
 
     sym = req.symbol.upper().strip()

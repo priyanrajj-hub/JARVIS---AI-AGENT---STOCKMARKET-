@@ -33,12 +33,12 @@ IST = timezone(timedelta(hours=5, minutes=30))
 INTERVAL_RANGE_MAP: Dict[str, str] = {
     "1m": "5d",
     "2m": "5d",
-    "5m": "1mo",
-    "15m": "1mo",
-    "30m": "1mo",
+    "5m": "60d",
+    "15m": "60d",
+    "30m": "60d",
     "60m": "3mo",
     "1h": "3mo",
-    "1d": "1y",
+    "1d": "2y",
 }
 
 _EXECUTOR = ThreadPoolExecutor(max_workers=10)
@@ -207,7 +207,7 @@ def fetch_all_quotes_sync(force: bool = False) -> Dict[str, Dict[str, Any]]:
     results: Dict[str, Dict[str, Any]] = {}
     for fut in futures:
         try:
-            payload = fut.result(timeout=18)
+            payload = fut.result(timeout=8)
             for sym, raw in payload.items():
                 parsed = _parse_spark_quote(sym, raw)
                 if parsed:
@@ -215,7 +215,50 @@ def fetch_all_quotes_sync(force: bool = False) -> Dict[str, Dict[str, Any]]:
         except Exception:
             continue
 
-    return _cache_set("all_quotes", results)
+    if not results:
+        from .fallback_feeds import fetch_delta_crypto_chart, fetch_google_finance_quotes_batch
+
+        fallback_syms = list(dict.fromkeys(
+            ALL_BENCHMARK_SYMBOLS
+            + ALL_STOCK_SYMBOLS[:20]
+            + [g["symbol"] for g in GLOBAL_WATCHLIST][:12]
+        ))
+        try:
+            results.update(fetch_google_finance_quotes_batch(fallback_syms))
+        except Exception:
+            pass
+        for crypto_sym in ("BTC-USD", "ETH-USD", "SOL-USD"):
+            if crypto_sym not in results:
+                try:
+                    dc = fetch_delta_crypto_chart(crypto_sym, "15m")
+                    if dc:
+                        df_dc = dc["df"]
+                        rng_pct = ((dc["day_high"] - dc["day_low"]) / dc["day_low"] * 100.0) if dc["day_low"] else 0.0
+                        results[crypto_sym] = {
+                            "symbol": crypto_sym,
+                            "name": dc["name"],
+                            "sector_id": dc["sector_id"],
+                            "sector_name": dc["sector_name"],
+                            "sector_share": 0.0,
+                            "nifty50": False,
+                            "price": dc["price"],
+                            "prev_close": dc["prev_close"],
+                            "change": dc["change"],
+                            "pct_change": dc["pct_change"],
+                            "day_open": dc["day_open"],
+                            "day_high": dc["day_high"],
+                            "day_low": dc["day_low"],
+                            "intraday_range_pct": round(rng_pct, 2),
+                            "last_trade_epoch": dc["last_trade_epoch"],
+                            "last_trade_ist": dc["last_trade_ist"],
+                            "sparkline": [round(float(x), 2) for x in df_dc["close"].tail(25).tolist()],
+                        }
+                except Exception:
+                    continue
+
+    if results:
+        return _cache_set("all_quotes", results)
+    return results
 
 
 async def fetch_all_quotes(force: bool = False) -> Dict[str, Dict[str, Any]]:
@@ -241,8 +284,48 @@ def fetch_chart_sync(symbol: str, interval: str = "5m", range_override: Optional
             return cached
 
     encoded_sym = quote(symbol, safe="")
-    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{encoded_sym}?interval={interval}&range={range_str}&includePrePost=false"
-    raw = _http_get_json(url, timeout=15)
+    urls = [
+        f"https://query1.finance.yahoo.com/v8/finance/chart/{encoded_sym}?interval={interval}&range={range_str}&includePrePost=false",
+        f"https://query2.finance.yahoo.com/v8/finance/chart/{encoded_sym}?interval={interval}&range={range_str}&includePrePost=false",
+    ]
+    raw = None
+    last_exc: Optional[Exception] = None
+    for url in urls:
+        try:
+            candidate = _http_get_json(url, timeout=4)
+            if (candidate.get("chart") or {}).get("result"):
+                raw = candidate
+                break
+        except Exception as exc:
+            last_exc = exc
+            continue
+    if raw is None and range_str == "60d":
+        try:
+            candidate = _http_get_json(
+                f"https://query1.finance.yahoo.com/v8/finance/chart/{encoded_sym}?interval={interval}&range=1mo&includePrePost=false",
+                timeout=4,
+            )
+            if (candidate.get("chart") or {}).get("result"):
+                raw = candidate
+        except Exception as exc:
+            last_exc = exc
+
+    if raw is None or not (raw.get("chart") or {}).get("result"):
+        from .fallback_feeds import fetch_delta_crypto_chart, fetch_google_finance_chart
+
+        fb_payload = None
+        try:
+            fb_payload = fetch_delta_crypto_chart(symbol, interval=interval)
+        except Exception as exc:
+            last_exc = exc
+        if fb_payload is None:
+            try:
+                fb_payload = fetch_google_finance_chart(symbol, interval=interval)
+            except Exception as exc:
+                last_exc = exc
+        if fb_payload is not None:
+            return _cache_set(cache_key, fb_payload)
+        raise last_exc or ValueError(f"Failed to fetch chart for {symbol}")
 
     chart = raw.get("chart") or {}
     if chart.get("error"):
@@ -471,7 +554,20 @@ def fetch_live_news_sync(symbol: str = "^NSEI") -> List[Dict[str, Any]]:
         except Exception:
             pass
 
-    return _cache_set(cache_key, items[:12])
+    # 3. Moneycontrol public RSS for Indian market / NSE symbols
+    if symbol == "^NSEI" or symbol.endswith(".NS") or symbol.endswith(".BO"):
+        try:
+            from .indian_feeds import fetch_moneycontrol_rss_sync
+            mc_items = fetch_moneycontrol_rss_sync(limit=6)
+            seen_titles = {it["title"] for it in items}
+            for it in mc_items:
+                if it["title"] not in seen_titles:
+                    seen_titles.add(it["title"])
+                    items.append(it)
+        except Exception:
+            pass
+
+    return _cache_set(cache_key, items[:15])
 
 
 async def fetch_live_news(symbol: str = "^NSEI") -> List[Dict[str, Any]]:

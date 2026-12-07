@@ -1,26 +1,28 @@
 """
-Zero-Hallucination RAG & Verified Evidence Pipeline for J.A.R.V.I.S.
+Zero-Hallucination Hybrid RAG & Verified Evidence Pipeline for J.A.R.V.I.S.
 
-4-Stage Grounded Pipeline:
+5-Stage Grounded Pipeline:
   1. Entity & Symbol Resolution (verifies ticker against live feed; refuses ungrounded tickers)
-  2. Hybrid Retrieval (TF-IDF cosine + symbol/intent boost over Strategy KB + Live Snapshot Docs)
-  3. Grounded Synthesis (Deterministic live-bound synthesis or strict-prompt Gemini if configured)
-  4. Numerical & Citation Guardrail Verification (every claim must map to retrieved evidence)
+  2. Persistent DB Memory + Live Snapshot Indexing (stores 09:30 AM predictions, smoke
+     warnings, and execution context into SQLite `rag_documents`)
+  3. Hybrid Sparse (TF-IDF) + Dense Semantic (TruncatedSVD Latent Embeddings) Retrieval
+     combined via Reciprocal Rank Fusion (RRF) + Domain/Recency Boosts
+  4. Grounded Synthesis (LangChain LCEL multi-provider or Deterministic Live-Bound Engine)
+  5. Numerical & Citation Guardrail Verification (every claim maps to retrieved evidence)
 """
 
 from __future__ import annotations
 
 import re
-from datetime import datetime, timezone, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
+from sklearn.decomposition import TruncatedSVD
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
+from .db import load_rag_documents, upsert_rag_document
 from .sectors import SECTORS, SYMBOL_LOOKUP
-
-IST = timezone(timedelta(hours=5, minutes=30))
 
 
 def _build_static_kb() -> List[Dict[str, str]]:
@@ -71,9 +73,9 @@ def _build_static_kb() -> List[Dict[str, str]]:
             "title": "Intraday Session Windows & 5x MIS Practice (Video 25YYLfgI0Kk)",
             "category": "Execution Rule",
             "content": (
-                "09:15-09:30 AM IST: Observe Nifty, sectors, and heavyweights without rushing. 09:30-10:00 AM IST: "
-                "Prime entry window on the strongest/weakest sector heavyweight. Trade Cash Equity Intraday with "
-                "5x MIS leverage, but beginners must practice 50-100 trades using 2-3 shares first."
+                "09:15-09:30 AM IST: Observe Nifty, sectors, and heavyweights without rushing, and lock the 09:30 AM "
+                "End-of-Day prediction baseline. 09:30-10:00 AM IST: Prime entry window on the strongest/weakest sector "
+                "heavyweight. Trade Cash Equity Intraday with 5x MIS leverage."
             ),
         },
         {
@@ -98,12 +100,22 @@ def _build_static_kb() -> List[Dict[str, str]]:
         },
         {
             "id": "KB-ML-01",
-            "title": "Walk-Forward ML Ensemble & Monte Carlo Cone",
+            "title": "09:30 Anchored Deep Learning & ML Ensemble",
             "category": "AI Model",
             "content": (
-                "JARVIS trains a HistGradientBoosting + Ridge ensemble on multi-day intraday features using "
-                "strictly temporal 72/28 train/test walk-forward split (no future leakage) and projects 400 "
-                "Monte Carlo volatility paths to form P15/P50/P85 forecast bands."
+                "JARVIS trains a 4-paradigm walk-forward ensemble (HistGradientBoosting + ExtraTrees + Deep "
+                "TemporalResNet + MLP + Huber/Ridge) on 60 days of canonical 5m bars directly targeting Today's Close, "
+                "Day High, and Day Low, locks a 09:30 AM session anchor in SQLite, and applies online residual self-correction."
+            ),
+        },
+        {
+            "id": "KB-SMOKE-01",
+            "title": "Smoke Before Fire (Drastic Fall & Surge Early Warning)",
+            "category": "Early Warning",
+            "content": (
+                "JARVIS detects impending drastic falls or surges using Bollinger volatility squeeze percentile, "
+                "Garman-Klass tail volatility acceleration, high-RVOL distribution/accumulation absorption, "
+                "RSI divergence, India VIX spikes, and Nifty heavyweight fracture."
             ),
         },
         {
@@ -174,6 +186,8 @@ def _build_live_chunks(
     portfolio_data: Dict[str, Any],
     sharks_data: Optional[Dict[str, Any]] = None,
     screener_data: Optional[Dict[str, Any]] = None,
+    quotes: Optional[Dict[str, Dict[str, Any]]] = None,
+    autobot_status: Optional[Dict[str, Any]] = None,
 ) -> List[Dict[str, str]]:
     chunks: List[Dict[str, str]] = []
 
@@ -185,20 +199,21 @@ def _build_live_chunks(
     silver = market_overview.get("silver_live") or {}
     us_idx = market_overview.get("us_indices") or []
     fg = market_overview.get("fear_greed") or {}
-    # Delta Exchange live crypto futures
+
     try:
         from .connectors import fetch_delta_live_sync
         delta_instruments = fetch_delta_live_sync()
     except Exception:
         delta_instruments = []
+
     gold_txt = (
-        f" Live Gold Rate: â‚¹{gold.get('inr_24k_1g')}/g 24K, â‚¹{gold.get('inr_22k_1g')}/g 22K "
-        f"(${gold.get('usd_per_oz')}/oz, {gold.get('pct_change', 0):+.2f}%, GOLDBEES â‚¹{gold.get('goldbees_price')})."
+        f" Live Gold Rate: ₹{gold.get('inr_24k_1g')}/g 24K, ₹{gold.get('inr_22k_1g')}/g 22K "
+        f"(${gold.get('usd_per_oz')}/oz, {gold.get('pct_change', 0):+.2f}%, GOLDBEES ₹{gold.get('goldbees_price')})."
         if gold else ""
     )
     silver_txt = (
-        f" Live Silver Rate: â‚¹{silver.get('inr_1g')}/g (â‚¹{silver.get('inr_1kg', 0):,.0f}/kg, "
-        f"${silver.get('usd_per_oz')}/oz, {silver.get('pct_change', 0):+.2f}%, SILVERBEES â‚¹{silver.get('silverbees_price')})."
+        f" Live Silver Rate: ₹{silver.get('inr_1g')}/g (₹{silver.get('inr_1kg', 0):,.0f}/kg, "
+        f"${silver.get('usd_per_oz')}/oz, {silver.get('pct_change', 0):+.2f}%, SILVERBEES ₹{silver.get('silverbees_price')})."
         if silver else ""
     )
     us_txt = (" US Markets: " + "; ".join(f"{u['short']}: {u['price']} ({u['pct_change']:+.2f}%)" for u in us_idx) + ".") if us_idx else ""
@@ -214,7 +229,6 @@ def _build_live_chunks(
         ),
     })
 
-    # Delta Exchange live RAG chunk
     if delta_instruments:
         d_parts = []
         for inst in delta_instruments:
@@ -234,7 +248,6 @@ def _build_live_chunks(
             ),
         })
 
-    # Global Crypto Dominance, US Treasury & ECB FX Macro RAG chunk
     try:
         from .connectors import fetch_crypto_global_sync, fetch_us_treasury_rates_sync, fetch_frankfurter_fx_sync
         cg_glob = fetch_crypto_global_sync()
@@ -266,22 +279,23 @@ def _build_live_chunks(
     except Exception:
         pass
 
-    # Early-Warning ("Before the Fire Smell") Cross-Asset & Online Trend Chunk
+    # Early-Warning ("Before the Fire Smell") Cross-Asset & Smoke Chunk (with REAL quotes!)
     try:
         from .early_warning import compute_early_warning
         ew = compute_early_warning(
-            quotes={},
+            quotes=quotes or {},
             fear_greed=market_overview.get("fear_greed"),
             news_items=news_items,
         )
-        sig_txt = "; ".join(f"{s['name']} ({s['bias']}): {s['detail']}" for s in ew.get("signals", [])[:4])
+        sig_txt = "; ".join(f"{s['name']} ({s['bias']}): {s['detail']}" for s in ew.get("signals", [])[:5])
         coins_txt = ", ".join(f"{c['name']} ({c['symbol']})" for c in ew.get("trending_coins", [])[:4])
         chunks.append({
             "id": "LIVE-EARLY-WARNING",
-            "title": f"Early-Warning Market Radar ({ew.get('regime')})",
-            "category": "Pre-Market Lead & Trends",
+            "title": f"Early-Warning Smoke Radar ({ew.get('regime')} · {ew.get('smoke_level', 'CLEAR')})",
+            "category": "Pre-Market Lead & Smoke",
             "content": (
-                f"Early-Warning Score: {ew.get('score')}/100 ({ew.get('regime')}). "
+                f"Early-Warning Score: {ew.get('score')}/100 ({ew.get('regime')}, Smoke Level: {ew.get('smoke_level')}). "
+                f"Crash/Fall Risk: {ew.get('crash_probability_pct')}%, Drastic Surge Prob: {ew.get('surge_probability_pct')}%. "
                 f"{ew.get('headline')}. Signals: {sig_txt}. "
                 + (f"CoinGecko Trending: {coins_txt}. " if coins_txt else "")
                 + f"Risk headlines: {ew.get('news_risk_hits', 0)}, Bullish catalysts: {ew.get('news_bull_hits', 0)}."
@@ -289,6 +303,7 @@ def _build_live_chunks(
         })
     except Exception:
         pass
+
     vl = market_overview.get("video_logic") or {}
     if vl:
         hw_txt = ", ".join(
@@ -301,7 +316,7 @@ def _build_live_chunks(
             "category": "Live Video Logic",
             "content": (
                 f"Regime: {vl.get('market_regime')} | Sideways Conflict: {vl.get('is_sideways_conflict')}. "
-                f"Session: {vl.get('session_phase', {}).get('title', '')} â€” {vl.get('regime_reason', '')}. "
+                f"Session: {vl.get('session_phase', {}).get('title', '')} — {vl.get('regime_reason', '')}. "
                 f"Heavyweights: {hw_txt}."
             ),
         })
@@ -338,7 +353,7 @@ def _build_live_chunks(
         res = sr.get("resistance", [{}])[0] if sr.get("resistance") else {}
         chunks.append({
             "id": "LIVE-STOCK",
-            "title": f"Live Technicals & ML Forecast: {stock_detail['symbol']}",
+            "title": f"Live Technicals & ML+DL Forecast: {stock_detail['symbol']}",
             "category": "Live Stock Data",
             "content": (
                 f"{stock_detail['symbol']} ({stock_detail['name']}) LTP {stock_detail['price']} "
@@ -348,11 +363,81 @@ def _build_live_chunks(
                 f"RVOL {snap['rvol']}x, Supertrend {snap['supertrend_bias']}. "
                 f"CPR Pivot {cpr.get('pivot')}, TC {cpr.get('tc')}, BC {cpr.get('bc')} ({cpr.get('type')}). "
                 f"Support Zone {sup.get('low')} to {sup.get('high')}, Resistance Zone {res.get('low')} to {res.get('high')}. "
-                f"ML Forecast {pred['expected_move_pct']:+.2f}% ({pred['bias']}), Walk-Forward Accuracy {pred['walk_forward_accuracy_pct']}%. "
+                f"ML+DL Forecast {pred['expected_move_pct']:+.2f}% ({pred['bias']}), Walk-Forward Accuracy {pred['walk_forward_accuracy_pct']}%, "
+                f"Today Projected Close {pred.get('predicted_close')}, Day High {pred.get('predicted_day_high')}, Day Low {pred.get('predicted_day_low')}. "
                 f"Blueprint: {bp['action']} (Conviction {bp['conviction']}%) Entry {bp['entry']}, SL {bp['stop_loss']} ({bp['sl_pct']}%), "
                 f"T1 {bp['target_1']}, T2 {bp['target_2']}, R:R 1:{bp['risk_reward']}."
             ),
         })
+
+        # Dedicated 09:30 Anchor + Accuracy Audit + Smoke Chunk (and persist in DB RAG memory!)
+        anc = pred.get("anchor_0930") or {}
+        smoke = pred.get("smoke_alert") or {}
+        audit = pred.get("backtest_audit") or {}
+        trig_txt = "; ".join(f"{t['signal']}: {t['detail']}" for t in smoke.get("triggers", [])[:3])
+        audit_content = (
+            f"09:30 AM Locked Session Baseline ({anc.get('session_date', '')} @ {anc.get('time_ist', '09:30 IST')}): "
+            f"Anchor Price {anc.get('anchor_price')}, Locked End Target {anc.get('predicted_close')} ({anc.get('predicted_close_pct', 0):+.2f}%), "
+            f"Locked Day High {anc.get('predicted_day_high')}, Locked Day Low {anc.get('predicted_day_low')}, Bias {anc.get('bias')} ({anc.get('confidence')}% conf). "
+            f"Live Adaptive End Target {pred.get('predicted_close')}, High {pred.get('predicted_day_high')}, Low {pred.get('predicted_day_low')}. "
+            f"Model: {pred.get('model')} | Backtest Audit ({audit.get('days_audited', 0)} days): Dir Acc {audit.get('dir_acc_pct')}%, "
+            f"Close MAE {audit.get('close_mae_pct')}%, Range Capture {audit.get('range_capture_pct')}%. "
+            f"Stock Smoke Alert: {smoke.get('status', 'CLEAR')} ({smoke.get('dominant', 'BALANCED')}) — "
+            f"Fall Risk {smoke.get('crash_smoke_pct', 0)}%, Surge Prob {smoke.get('surge_smoke_pct', 0)}%. "
+            f"{smoke.get('headline', '')}. {trig_txt}"
+        )
+        chunks.append({
+            "id": "LIVE-PREDICTION-AUDIT",
+            "title": f"09:30 AM Anchor, Smoke Detector & Backtest Audit ({stock_detail['symbol']})",
+            "category": "09:30 Anchor & Smoke",
+            "content": audit_content,
+        })
+        try:
+            upsert_rag_document(
+                doc_id=f"DB-PRED-{stock_detail['symbol']}",
+                title=f"Persisted 09:30 Prediction & Smoke Audit: {stock_detail['symbol']}",
+                category="DB Prediction Memory",
+                content=audit_content,
+                symbol=stock_detail["symbol"],
+            )
+        except Exception:
+            pass
+
+        if stock_detail.get("tradingview_ta"):
+            tv = stock_detail["tradingview_ta"]
+            osc = tv.get("oscillators") or {}
+            ma = tv.get("moving_averages") or {}
+            chunks.append({
+                "id": "LIVE-TRADINGVIEW-TA",
+                "title": f"TradingView Technical Rating Matrix ({stock_detail['symbol']})",
+                "category": "TradingView TA",
+                "content": (
+                    f"Summary Rating: {tv.get('summary_rating')} (Score {tv.get('summary_score')}). "
+                    f"Oscillators: {osc.get('rating')} ({osc.get('buy', 0)} Buy, {osc.get('neutral', 0)} Neutral, {osc.get('sell', 0)} Sell). "
+                    f"Moving Averages: {ma.get('rating')} ({ma.get('buy', 0)} Buy, {ma.get('neutral', 0)} Neutral, {ma.get('sell', 0)} Sell). "
+                    f"Source: {tv.get('source')}."
+                ),
+            })
+
+        try:
+            from .tradingview_fiscal import build_fiscal_scorecard
+            fc = build_fiscal_scorecard(stock_detail["symbol"], tv_data=stock_detail.get("tradingview_ta"), screener_data=screener_data)
+            pil = fc["pillars"]
+            met = fc["metrics"]
+            chunks.append({
+                "id": "LIVE-FISCAL-SCREENER",
+                "title": f"Fiscal.ai Fundamental Quality Scorecard ({stock_detail['symbol']})",
+                "category": "Fiscal.ai Quality",
+                "content": (
+                    f"Fiscal Quality Score: {fc['fiscal_score']}/100 ({fc['quality_tier']}). "
+                    f"Pillars (out of 25): Profitability {pil['profitability']}, Growth {pil['growth']}, "
+                    f"Valuation {pil['valuation']}, Financial Health {pil['financial_health']}. "
+                    f"Metrics: P/E {met.get('pe_ttm')}, ROE {met.get('roe_pct')}%, ROIC/ROCE {met.get('roic_or_roce_pct')}%, "
+                    f"OPM {met.get('op_margin_pct')}%, Debt/Eq {met.get('debt_to_equity')}."
+                ),
+            })
+        except Exception:
+            pass
 
         if stock_detail.get("strategy_options"):
             strats = stock_detail["strategy_options"]["strategies"]
@@ -393,27 +478,86 @@ def _build_live_chunks(
     if screener_data and screener_data.get("available"):
         rat = screener_data.get("ratios", {})
         sh = screener_data.get("shareholding", {})
+        q_res = screener_data.get("quarterly_latest", {})
         rat_txt = ", ".join(f"{k}: {v}" for k, v in rat.items())
         sh_txt = ", ".join(f"{k}: {v}" for k, v in sh.items())
+        q_txt = (" Quarterly (" + screener_data.get("quarterly_period", "Latest") + "): " + ", ".join(f"{k}: {v}" for k, v in q_res.items()) + ".") if q_res else ""
         chunks.append({
             "id": "LIVE-SCREENER",
             "title": f"Live Screener.in Fundamentals ({screener_data.get('symbol')})",
             "category": "Live Fundamentals",
-            "content": f"Ratios: {rat_txt}. Shareholding: {sh_txt}.",
+            "content": f"Ratios: {rat_txt}. Shareholding: {sh_txt}.{q_txt}",
         })
 
+    # Tickertape MMI + Moneycontrol RSS Indian Market Context
+    try:
+        from .indian_feeds import fetch_moneycontrol_rss_sync, fetch_tickertape_mmi_sync
+        tt_mmi = fetch_tickertape_mmi_sync()
+        if tt_mmi.get("available"):
+            chunks.append({
+                "id": "LIVE-TICKERTAPE",
+                "title": "Tickertape India Market Mood Index (MMI)",
+                "category": "India Sentiment",
+                "content": f"Tickertape India MMI is {tt_mmi['value']}/100 ({tt_mmi['zone']}), previous day {tt_mmi.get('last_day')}, last week {tt_mmi.get('last_week')}.",
+            })
+        mc_items = fetch_moneycontrol_rss_sync(limit=4)
+        if mc_items:
+            mc_txt = " | ".join(f"[{m['sentiment']}] {m['title']}" for m in mc_items)
+            chunks.append({
+                "id": "LIVE-MONEYCONTROL",
+                "title": "Moneycontrol Live Market & Buzzing Stocks RSS",
+                "category": "India Market News",
+                "content": mc_txt,
+            })
+    except Exception:
+        pass
+
+    bot_txt = ""
+    if autobot_status:
+        bot_txt = (
+            f" Auto-Bot: {'ACTIVE' if autobot_status.get('enabled') else 'PAUSED'}, "
+            f"Min Conv {autobot_status.get('min_conviction', 75)}%, Last Run {autobot_status.get('last_run_ist', 'N/A')}."
+        )
     chunks.append({
         "id": "LIVE-PORTFOLIO",
-        "title": "Live Paper Trading Portfolio",
+        "title": "Live Paper Trading Portfolio & Auto-Bot",
         "category": "Live Portfolio",
         "content": (
-            f"Total Equity â‚¹{portfolio_data.get('total_equity', 0):,.2f}, Available Cash â‚¹{portfolio_data.get('available_cash', 0):,.2f}, "
-            f"Used Margin â‚¹{portfolio_data.get('used_margin', 0):,.2f}, Open Positions {len(portfolio_data.get('open_positions', []))}, "
-            f"Unrealized MTM â‚¹{portfolio_data.get('unrealized_pnl', 0):+,.2f}, Realized P&L â‚¹{portfolio_data.get('realized_pnl', 0):+,.2f}, "
-            f"Win Rate {portfolio_data.get('win_rate', 0)}%."
+            f"Total Equity ₹{portfolio_data.get('total_equity', 0):,.2f}, Available Cash ₹{portfolio_data.get('available_cash', 0):,.2f}, "
+            f"Used Margin ₹{portfolio_data.get('used_margin', 0):,.2f}, Open Positions {len(portfolio_data.get('open_positions', []))}, "
+            f"Unrealized MTM ₹{portfolio_data.get('unrealized_pnl', 0):+,.2f}, Realized P&L ₹{portfolio_data.get('realized_pnl', 0):+,.2f}, "
+            f"Win Rate {portfolio_data.get('win_rate', 0)}%.{bot_txt}"
         ),
     })
+
+    # Include persistent DB RAG documents (deduplicated against live IDs)
+    try:
+        active_sym = stock_detail["symbol"] if stock_detail else None
+        db_docs = load_rag_documents(symbol=active_sym, limit=12)
+        seen_ids = {c["id"] for c in chunks}
+        for d in db_docs:
+            if d["id"] not in seen_ids:
+                chunks.append(d)
+                seen_ids.add(d["id"])
+    except Exception:
+        pass
+
     return chunks
+
+
+def _expand_query(query: str) -> str:
+    """Expand trader shorthand into canonical retrieval terms for higher recall."""
+    q_low = query.lower()
+    expansions: List[str] = [query]
+    if any(w in q_low for w in ("smoke", "fall", "crash", "drop", "dump", "fire", "risk", "plunge")):
+        expansions.append("smoke early warning crash risk fall probability volatility squeeze vix")
+    if any(w in q_low for w in ("rise", "surge", "rally", "moon", "breakout", "spike", "pump")):
+        expansions.append("surge breakout probability accumulation bullish smoke")
+    if any(w in q_low for w in ("9:30", "9 30", "09:30", "end", "close", "high", "low", "today", "predict", "target")):
+        expansions.append("09:30 anchor predicted close day high day low backtest audit")
+    if any(w in q_low for w in ("trade", "bot", "autobot", "buy", "sell", "order", "portfolio", "database")):
+        expansions.append("portfolio paper trading autobot open positions margin")
+    return " ".join(expansions)
 
 
 def retrieve_rag_chunks(
@@ -421,33 +565,74 @@ def retrieve_rag_chunks(
     live_chunks: List[Dict[str, str]],
     top_k: int = 5,
 ) -> List[Dict[str, Any]]:
-    """Hybrid TF-IDF + keyword/recency retrieval across Strategy KB and Live Market Snapshot."""
+    """
+    Hybrid Sparse (TF-IDF) + Dense Semantic (TruncatedSVD Latent Embeddings)
+    Retrieval combined via Reciprocal Rank Fusion (RRF) + Domain/Intent Boosts.
+    """
     all_chunks = live_chunks + STATIC_KB_CHUNKS
+    if not all_chunks:
+        return []
+
     corpus = [f"{c['title']} {c['content']}" for c in all_chunks]
+    expanded_q = _expand_query(query)
 
-    vec = TfidfVectorizer(stop_words="english", ngram_range=(1, 2))
-    mat = vec.fit_transform(corpus + [query])
-    sims = cosine_similarity(mat[-1], mat[:-1]).flatten()
+    # 1. Sparse Lexical Similarity (TF-IDF bigrams)
+    vec = TfidfVectorizer(stop_words="english", ngram_range=(1, 2), sublinear_tf=True)
+    mat = vec.fit_transform(corpus + [expanded_q])
+    sparse_sims = cosine_similarity(mat[-1], mat[:-1]).flatten()
 
+    # 2. Dense Semantic Similarity (TruncatedSVD LSA embeddings)
+    n_docs, n_terms = mat[:-1].shape
+    n_comp = min(24, max(2, min(n_docs - 1, n_terms - 1)))
+    if n_docs >= 4 and n_comp >= 2:
+        try:
+            svd = TruncatedSVD(n_components=n_comp, random_state=42)
+            doc_emb = svd.fit_transform(mat[:-1])
+            q_emb = svd.transform(mat[-1])
+            dense_sims = cosine_similarity(q_emb, doc_emb).flatten()
+        except Exception:
+            dense_sims = sparse_sims
+    else:
+        dense_sims = sparse_sims
+
+    # Reciprocal Rank Fusion (RRF) combining sparse + dense ranks
+    sparse_order = np.argsort(-sparse_sims)
+    dense_order = np.argsort(-dense_sims)
+    sparse_rank = np.empty_like(sparse_order)
+    dense_rank = np.empty_like(dense_order)
+    sparse_rank[sparse_order] = np.arange(len(all_chunks))
+    dense_rank[dense_order] = np.arange(len(all_chunks))
+
+    k_rrf = 15.0
     q_low = query.lower()
     scored: List[Tuple[float, Dict[str, str]]] = []
     for idx, ch in enumerate(all_chunks):
-        score = float(sims[idx])
-        # Boost live feed chunks and exact category matches
-        if ch["id"].startswith("LIVE-"):
-            score += 0.14
-        if "stock" in ch["id"].lower() and any(w in q_low for w in ("analyze", "predict", "target", "stop", "entry", "buy", "sell")):
-            score += 0.18
-        if "heavyweight" in ch["id"].lower() and any(w in q_low for w in ("heavyweight", "sideways", "conflict", "nifty", "expiry")):
+        rrf_score = (1.0 / (k_rrf + sparse_rank[idx])) + (0.85 / (k_rrf + dense_rank[idx]))
+        lex_sim = float(sparse_sims[idx])
+        sem_sim = max(0.0, float(dense_sims[idx]))
+        score = 0.75 * lex_sim + 0.25 * sem_sim + 1.5 * rrf_score
+
+        cid = ch["id"]
+        if cid.startswith("LIVE-"):
+            score += 0.16
+        if cid == "LIVE-MARKET" and any(w in q_low for w in ("price", "nifty", "sensex", "banknifty", "benchmark", "market", "breadth", "level")):
+            score += 0.30
+        if cid == "LIVE-PREDICTION-AUDIT" and any(w in q_low for w in ("9:30", "9 30", "09:30", "end", "close", "high", "low", "smoke", "fall", "rise", "accuracy", "predict", "target")):
+            score += 0.42
+        if "stock" in cid.lower() and any(w in q_low for w in ("analyze", "predict", "target", "stop", "entry", "buy", "sell", "high", "low", "end")):
+            score += 0.22
+        if "heavyweight" in cid.lower() and any(w in q_low for w in ("heavyweight", "sideways", "conflict", "nifty", "expiry")):
             score += 0.25
-        if "sector" in ch["id"].lower() and any(w in q_low for w in ("sector", "leading", "rotation", "heatmap")):
+        if "sector" in cid.lower() and any(w in q_low for w in ("sector", "leading", "rotation", "heatmap")):
             score += 0.25
-        if ch["id"] == "LIVE-DELTA" and any(w in q_low for w in ("delta", "btc", "eth", "sol", "xrp", "perpetual", "funding", "futures")):
+        if cid == "LIVE-DELTA" and any(w in q_low for w in ("delta", "btc", "eth", "sol", "xrp", "perpetual", "funding", "futures")):
             score += 0.35
-        if ch["id"] == "LIVE-MACRO" and any(w in q_low for w in ("treasury", "macro", "yield", "bond", "dominance", "ecb", "crypto cap")):
+        if cid == "LIVE-MACRO" and any(w in q_low for w in ("treasury", "macro", "yield", "bond", "dominance", "ecb", "crypto cap")):
             score += 0.35
-        if ch["id"] == "LIVE-EARLY-WARNING" and any(w in q_low for w in ("early", "fire", "crash", "rally", "warning", "trend", "buzz", "ahead", "tomorrow", "gap")):
-            score += 0.38
+        if cid == "LIVE-EARLY-WARNING" and any(w in q_low for w in ("early", "fire", "crash", "rally", "warning", "trend", "buzz", "ahead", "tomorrow", "gap", "smoke", "fall", "rise", "surge")):
+            score += 0.40
+        if cid == "LIVE-PORTFOLIO" and any(w in q_low for w in ("portfolio", "pnl", "trade", "bot", "autobot", "position", "margin")):
+            score += 0.32
         scored.append((score, ch))
 
     scored.sort(key=lambda x: x[0], reverse=True)
@@ -464,7 +649,6 @@ def verify_grounding(reply_text: str, retrieved_chunks: List[Dict[str, Any]]) ->
     live/KB evidence chunks (with tolerance for formatted commas/decimals).
     """
     evidence_blob = " ".join(f"{c['title']} {c['content']}" for c in retrieved_chunks)
-    # Normalize commas out of numbers for comparison
     norm_blob = evidence_blob.replace(",", "")
     evidence_nums = set(re.findall(r"-?\d+(?:\.\d+)?", norm_blob))
 
@@ -477,7 +661,6 @@ def verify_grounding(reply_text: str, retrieved_chunks: List[Dict[str, Any]]) ->
         if num in evidence_nums or num.lstrip("+") in evidence_nums:
             verified += 1
         else:
-            # Allow rounding differences (e.g. 25607.2 vs 25607.20)
             try:
                 f_val = float(num)
                 if any(abs(f_val - float(ev)) <= 0.05 for ev in evidence_nums):
@@ -503,7 +686,6 @@ def extract_verified_symbol(message: str, active_symbol: str) -> Tuple[Optional[
     Resolve explicit ticker symbols strictly against known NSE/Global universe.
     Returns (resolved_symbol, unknown_symbol_error).
     """
-    # Check if user explicitly typed a .NS or uppercase ticker like XYZ or XYZ.NS
     explicit_ns = re.findall(r"\b([A-Z0-9&-]{2,15}\.NS)\b", message.upper())
     if explicit_ns:
         sym = explicit_ns[0]
@@ -520,6 +702,7 @@ def extract_verified_symbol(message: str, active_symbol: str) -> Tuple[Optional[
         "BLACKROCK", "JANE", "STREET", "JPMORGAN", "MORGAN", "CITADEL", "ALADDIN", "BUFFETT",
         "WARREN", "DALIO", "BURRY", "CATHIE", "WOOD", "SHARK", "SHARKS", "QUANT", "QUANTS",
         "ALGO", "ALGOS", "FII", "DII", "KEDIA", "DAMANI", "JHUNJHUNWALA", "ACKMAN", "BIG",
+        "SMOKE", "FALL", "RISE", "CRASH", "SURGE", "END", "CLOSE", "HIGH", "LOW", "BOT", "AUTOBOT",
     }
     for tok in tokens:
         if tok in stop_words:
@@ -534,4 +717,3 @@ def extract_verified_symbol(message: str, active_symbol: str) -> Tuple[Optional[
                 return sym, None
 
     return active_symbol, None
-

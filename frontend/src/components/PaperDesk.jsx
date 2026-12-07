@@ -33,14 +33,27 @@ export default function PaperDesk({
   if (!portfolio) return null;
   const totalPnlPos = portfolio.total_pnl >= 0;
 
+  const _adminHeaders = () => {
+    const tok = typeof sessionStorage !== "undefined" ? sessionStorage.getItem("jarvis_admin_token") || "" : "";
+    return tok ? { "X-Admin-Token": tok } : {};
+  };
+
   const toggleBot = async () => {
     if (!botStatus) return;
     try {
-      const r = await fetch(`/api/paper/autobot/toggle?enabled=${!botStatus.enabled}`, { method: "POST" });
+      const r = await fetch(`/api/paper/autobot/toggle?enabled=${!botStatus.enabled}`, {
+        method: "POST",
+        credentials: "include",
+        headers: _adminHeaders(),
+      });
       const d = await r.json();
+      if (!r.ok) {
+        setBotMsg(`Error (${r.status}): ${d.detail || "Admin token required (set in Plugins & CI tab)"}`);
+        return;
+      }
       setBotStatus(d);
-    } catch {
-      // ignore
+    } catch (err) {
+      setBotMsg(`Error: ${err.message}`);
     }
   };
 
@@ -48,15 +61,23 @@ export default function PaperDesk({
     setBotRunning(true);
     setBotMsg("Scanning Nifty 50, Sensex, Commodities & US Leaders...");
     try {
-      const r = await fetch("/api/paper/autobot/run?force_scan=true", { method: "POST" });
+      const r = await fetch("/api/paper/autobot/run?force_scan=true", {
+        method: "POST",
+        credentials: "include",
+        headers: _adminHeaders(),
+      });
       const d = await r.json();
+      if (!r.ok) {
+        setBotMsg(`Error (${r.status}): ${d.detail || "Admin token required (set X-Admin-Token in Plugins & CI)"}`);
+        return;
+      }
       if (d.status) setBotStatus(d.status);
       if (d.portfolio && onPortfolioUpdate) onPortfolioUpdate(d.portfolio);
       const execCount = (d.executed || []).length;
       setBotMsg(
         execCount > 0
-          ? `Executed ${execCount} high-conviction (>=75%) paper trade(s)!`
-          : d.skipped_reason || `Scanned ${d.candidates_evaluated || 0} high-conviction setups.`
+          ? `Executed ${execCount} signal-based paper trade(s)!`
+          : d.skipped_reason || `Scanned ${d.candidates_evaluated || 0} candidate setups.`
       );
     } catch (err) {
       setBotMsg(`Error: ${err.message}`);

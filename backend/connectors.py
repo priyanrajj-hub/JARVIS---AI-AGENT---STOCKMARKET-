@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import json
 import os
-import sqlite3
 import subprocess
 import time
 from datetime import datetime, timezone, timedelta
@@ -22,10 +21,47 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from curl_cffi import requests as cffi_requests
 
+from .auth import validate_webhook_url
+from .db import DB_PATH, db_session, init_all_tables
+
+ALLOWED_NON_SECRET_SETTINGS = {
+    "broker_mode",
+    "openai_base_url",
+    "openai_model",
+    "gemini_model",
+    "ollama_url",
+    "ollama_model",
+    "telegram_chat_id",
+    "dhan_client_id",
+    "fyers_app_id",
+    "alert_webhook_url",
+}
+
+_LEGACY_SECRET_KEYS = (
+    "gemini_api_key",
+    "openai_api_key",
+    "anthropic_api_key",
+    "groq_api_key",
+    "huggingface_api_token",
+    "finnhub_api_key",
+    "alpha_vantage_api_key",
+    "news_api_key",
+    "fred_api_key",
+    "polygon_api_key",
+    "twelvedata_api_key",
+    "telegram_bot_token",
+    "tradingview_secret",
+    "kite_api_key",
+    "alpaca_key_id",
+    "alpaca_secret_key",
+    "delta_api_key",
+    "delta_api_secret",
+    "angel_api_key",
+    "upstox_api_key",
+)
+
 IST = timezone(timedelta(hours=5, minutes=30))
 ROOT_DIR = os.path.dirname(os.path.dirname(__file__))
-_IS_SERVERLESS = bool(os.environ.get("VERCEL") or os.environ.get("AWS_LAMBDA_FUNCTION_NAME"))
-DB_PATH = "/tmp/jarvis_trading.db" if _IS_SERVERLESS else os.path.join(ROOT_DIR, "data", "jarvis_trading.db")
 
 _CRYPTO_CACHE: Tuple[float, List[Dict[str, Any]]] | None = None
 _FG_CACHE: Tuple[float, Dict[str, Any]] | None = None
@@ -151,67 +187,46 @@ def fetch_frankfurter_fx_sync() -> Dict[str, Any]:
     return _ECB_FX_CACHE[1] if _ECB_FX_CACHE else {}
 
 
-def _get_conn() -> sqlite3.Connection:
-    os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
-    conn = sqlite3.connect(DB_PATH, check_same_thread=False)
-    conn.row_factory = sqlite3.Row
-    return conn
-
-
 def init_connectors_db() -> None:
-    conn = _get_conn()
+    init_all_tables()
+    # Purge any legacy plaintext secret rows from SQLite (secrets are env-only)
     try:
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS connector_settings (
-                key TEXT PRIMARY KEY,
-                value TEXT NOT NULL,
-                updated_at TEXT NOT NULL
-            )
-        """)
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS webhook_events (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                source TEXT NOT NULL,
-                symbol TEXT NOT NULL,
-                action TEXT NOT NULL,
-                price REAL,
-                payload TEXT NOT NULL,
-                executed INTEGER DEFAULT 0,
-                received_at TEXT NOT NULL
-            )
-        """)
-        conn.commit()
-    finally:
-        conn.close()
+        placeholders = ",".join("?" for _ in _LEGACY_SECRET_KEYS)
+        with db_session(write=True) as conn:
+            conn.execute(f"DELETE FROM connector_settings WHERE key IN ({placeholders})", _LEGACY_SECRET_KEYS)
+    except Exception:
+        pass
 
 
 init_connectors_db()
 
 
 def get_setting(key: str, default: str = "") -> str:
-    conn = _get_conn()
-    try:
+    if key in _LEGACY_SECRET_KEYS:
+        return ""
+    init_all_tables()
+    with db_session(write=False) as conn:
         row = conn.execute("SELECT value FROM connector_settings WHERE key = ?", (key,)).fetchone()
         return str(row["value"]) if row else default
-    finally:
-        conn.close()
 
 
 def set_setting(key: str, value: str) -> None:
-    conn = _get_conn()
-    try:
-        now = datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S IST")
+    if key in _LEGACY_SECRET_KEYS or key not in ALLOWED_NON_SECRET_SETTINGS:
+        raise ValueError(f"Setting '{key}' is not writable via API; manage secrets via environment variables only.")
+    cleaned = value.strip()
+    if key == "alert_webhook_url":
+        cleaned = validate_webhook_url(cleaned)
+    init_all_tables()
+    now = datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S IST")
+    with db_session(write=True) as conn:
         conn.execute(
             """
             INSERT INTO connector_settings (key, value, updated_at)
             VALUES (?, ?, ?)
             ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
             """,
-            (key, value, now),
+            (key, cleaned, now),
         )
-        conn.commit()
-    finally:
-        conn.close()
 
 
 def log_webhook_event(
@@ -222,9 +237,9 @@ def log_webhook_event(
     payload: Dict[str, Any],
     executed: bool = False,
 ) -> int:
-    conn = _get_conn()
-    try:
-        now = datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S IST")
+    init_all_tables()
+    now = datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S IST")
+    with db_session(write=True) as conn:
         cur = conn.execute(
             """
             INSERT INTO webhook_events (source, symbol, action, price, payload, executed, received_at)
@@ -232,19 +247,14 @@ def log_webhook_event(
             """,
             (source, symbol, action, price, json.dumps(payload), 1 if executed else 0, now),
         )
-        conn.commit()
         return int(cur.lastrowid)
-    finally:
-        conn.close()
 
 
 def get_webhook_events(limit: int = 20) -> List[Dict[str, Any]]:
-    conn = _get_conn()
-    try:
+    init_all_tables()
+    with db_session(write=False) as conn:
         rows = conn.execute("SELECT * FROM webhook_events ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
         return [dict(r) for r in rows]
-    finally:
-        conn.close()
 
 
 def fetch_live_crypto_sync() -> List[Dict[str, Any]]:
@@ -418,32 +428,33 @@ def _get_git_status() -> Dict[str, Any]:
 
 
 def get_connectors_overview() -> Dict[str, Any]:
-    gemini_key = get_setting("gemini_api_key") or os.environ.get("GEMINI_API_KEY", "")
-    openai_key = get_setting("openai_api_key") or os.environ.get("OPENAI_API_KEY", "")
-    openai_base = get_setting("openai_base_url", "https://api.openai.com/v1")
-    alert_webhook = get_setting("alert_webhook_url")
-    tg_token = get_setting("telegram_bot_token")
-    tg_chat = get_setting("telegram_chat_id")
-    tv_secret = get_setting("tradingview_secret", "jarvis-live-secret")
-    kite_key = get_setting("kite_api_key") or os.environ.get("ZERODHA_API_KEY", "")
-    dhan_id = get_setting("dhan_client_id")
-    alpaca_key = get_setting("alpaca_key_id") or os.environ.get("ALPACA_API_KEY", "")
-    delta_key = get_setting("delta_api_key") or os.environ.get("DELTA_API_KEY", "")
-    delta_secret = get_setting("delta_api_secret") or os.environ.get("DELTA_API_SECRET", "")
-    finnhub_key = get_setting("finnhub_api_key") or os.environ.get("FINNHUB_API_KEY", "")
-    av_key = get_setting("alpha_vantage_api_key") or os.environ.get("ALPHA_VANTAGE_API_KEY", "")
-    newsapi_key = get_setting("news_api_key") or os.environ.get("NEWS_API_KEY", "")
-    fred_key = get_setting("fred_api_key") or os.environ.get("FRED_API_KEY", "")
-    hf_token = get_setting("huggingface_api_token") or os.environ.get("HUGGINGFACE_API_TOKEN", "")
+    # All API secrets & credentials are read from environment variables ONLY
+    gemini_key = os.environ.get("GEMINI_API_KEY", "")
+    openai_key = os.environ.get("OPENAI_API_KEY", "")
+    openai_base = get_setting("openai_base_url") or os.environ.get("OPENAI_BASE_URL", "https://api.openai.com/v1")
+    alert_webhook = get_setting("alert_webhook_url") or os.environ.get("ALERT_WEBHOOK_URL", "")
+    tg_token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
+    tg_chat = get_setting("telegram_chat_id") or os.environ.get("TELEGRAM_CHAT_ID", "")
+    tv_secret = os.environ.get("TRADINGVIEW_SECRET", "")
+    admin_token = os.environ.get("ADMIN_TOKEN", "")
+    kite_key = os.environ.get("ZERODHA_API_KEY", "") or os.environ.get("KITE_API_KEY", "")
+    dhan_id = get_setting("dhan_client_id") or os.environ.get("DHAN_CLIENT_ID", "")
+    alpaca_key = os.environ.get("ALPACA_API_KEY", "")
+    delta_key = os.environ.get("DELTA_API_KEY", "")
+    finnhub_key = os.environ.get("FINNHUB_API_KEY", "")
+    av_key = os.environ.get("ALPHA_VANTAGE_API_KEY", "")
+    newsapi_key = os.environ.get("NEWS_API_KEY", "")
+    fred_key = os.environ.get("FRED_API_KEY", "")
+    hf_token = os.environ.get("HUGGINGFACE_API_TOKEN", "")
     ollama_url = get_setting("ollama_url") or os.environ.get("OLLAMA_URL", "http://localhost:11434")
     ollama_model = get_setting("ollama_model") or os.environ.get("OLLAMA_MODEL", "qwen2.5:3b")
-    anthropic_key = get_setting("anthropic_api_key") or os.environ.get("ANTHROPIC_API_KEY", "")
-    groq_key = get_setting("groq_api_key") or os.environ.get("GROQ_API_KEY", "")
-    angel_key = get_setting("angel_api_key") or os.environ.get("ANGEL_API_KEY", "")
-    upstox_key = get_setting("upstox_api_key") or os.environ.get("UPSTOX_API_KEY", "")
+    anthropic_key = os.environ.get("ANTHROPIC_API_KEY", "")
+    groq_key = os.environ.get("GROQ_API_KEY", "")
+    angel_key = os.environ.get("ANGEL_API_KEY", "")
+    upstox_key = os.environ.get("UPSTOX_API_KEY", "")
     fyers_id = get_setting("fyers_app_id") or os.environ.get("FYERS_APP_ID", "")
-    polygon_key = get_setting("polygon_api_key") or os.environ.get("POLYGON_API_KEY", "")
-    twelvedata_key = get_setting("twelvedata_api_key") or os.environ.get("TWELVEDATA_API_KEY", "")
+    polygon_key = os.environ.get("POLYGON_API_KEY", "")
+    twelvedata_key = os.environ.get("TWELVEDATA_API_KEY", "")
     broker_mode = get_setting("broker_mode", "PAPER_LIVE")
 
     from concurrent.futures import ThreadPoolExecutor
@@ -698,6 +709,7 @@ def get_connectors_overview() -> Dict[str, Any]:
             },
         ],
         "settings": {
+            "has_admin_token": bool(admin_token),
             "has_gemini_key": bool(gemini_key),
             "has_openai_key": bool(openai_key),
             "openai_base_url": openai_base,
@@ -712,7 +724,7 @@ def get_connectors_overview() -> Dict[str, Any]:
             "has_hf_token": bool(hf_token),
             "has_polygon_key": bool(polygon_key),
             "has_twelvedata_key": bool(twelvedata_key),
-            "alert_webhook_url": alert_webhook,
+            "has_alert_webhook": bool(alert_webhook),
             "telegram_chat_id": tg_chat,
             "has_telegram_token": bool(tg_token),
             "has_tradingview_secret": bool(tv_secret),
@@ -730,27 +742,29 @@ def get_connectors_overview() -> Dict[str, Any]:
 
 
 def dispatch_alert_webhook(title: str, message: str) -> Dict[str, Any]:
-    """Dispatch alert to all configured channels (Discord/Slack webhook and/or Telegram Bot)."""
+    """Dispatch alert to SSRF-validated webhook URL and/or env-configured Telegram Bot."""
     results: Dict[str, Any] = {}
-    url = get_setting("alert_webhook_url")
+    url = get_setting("alert_webhook_url") or os.environ.get("ALERT_WEBHOOK_URL", "")
     if url:
+        safe_url = validate_webhook_url(url)
         payload = {"content": f"**{title}**\n{message}", "text": f"*{title}*\n{message}"}
-        resp = cffi_requests.post(url, json=payload, timeout=8)
+        resp = cffi_requests.post(safe_url, json=payload, timeout=8, allow_redirects=False)
         results["webhook"] = {"status_code": resp.status_code, "ok": 200 <= resp.status_code < 300}
 
-    tg_token = get_setting("telegram_bot_token")
-    tg_chat = get_setting("telegram_chat_id")
+    tg_token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
+    tg_chat = get_setting("telegram_chat_id") or os.environ.get("TELEGRAM_CHAT_ID", "")
     if tg_token and tg_chat:
         tg_url = f"https://api.telegram.org/bot{tg_token}/sendMessage"
         tg_resp = cffi_requests.post(
             tg_url,
             json={"chat_id": tg_chat, "text": f"*{title}*\n{message}", "parse_mode": "Markdown"},
             timeout=8,
+            allow_redirects=False,
         )
         results["telegram"] = {"status_code": tg_resp.status_code, "ok": 200 <= tg_resp.status_code < 300}
 
     if not results:
-        raise ValueError("Configure a Discord/Slack Webhook URL or Telegram Bot Token + Chat ID first.")
+        raise ValueError("Configure an HTTPS Discord/Slack Webhook URL or Telegram Bot Token + Chat ID env var first.")
     return results
 
 
@@ -769,24 +783,25 @@ def gemini_grounded_synthesis(query: str, retrieved_chunks: List[Dict[str, Any]]
         f"EVIDENCE:\n{context_str}\n\nUSER QUESTION: {query}"
     )
 
-    api_key = get_setting("gemini_api_key") or os.environ.get("GEMINI_API_KEY", "")
+    api_key = os.environ.get("GEMINI_API_KEY", "")
     if api_key:
-        try:
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={api_key}"
-            resp = cffi_requests.post(
-                url,
-                json={"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"temperature": 0.1}},
-                timeout=12,
-            )
-            if resp.status_code == 200:
-                data = resp.json()
-                return data["candidates"][0]["content"]["parts"][0]["text"].strip()
-        except Exception:
-            pass
+        for gm in (get_setting("gemini_model", "gemini-flash-latest"), "gemini-flash-lite-latest", "gemini-3-flash-preview"):
+            try:
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/{gm}:generateContent?key={api_key}"
+                resp = cffi_requests.post(
+                    url,
+                    json={"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"temperature": 0.1}},
+                    timeout=12,
+                )
+                if resp.status_code == 200:
+                    data = resp.json()
+                    return data["candidates"][0]["content"]["parts"][0]["text"].strip()
+            except Exception:
+                continue
 
-    openai_key = get_setting("openai_api_key") or os.environ.get("OPENAI_API_KEY", "")
+    openai_key = os.environ.get("OPENAI_API_KEY", "")
     if openai_key:
-        base_url = get_setting("openai_base_url", "https://api.openai.com/v1").rstrip("/")
+        base_url = (get_setting("openai_base_url") or os.environ.get("OPENAI_BASE_URL", "https://api.openai.com/v1")).rstrip("/")
         model = get_setting("openai_model", "gpt-4o-mini")
         try:
             resp = cffi_requests.post(
@@ -805,7 +820,7 @@ def gemini_grounded_synthesis(query: str, retrieved_chunks: List[Dict[str, Any]]
         except Exception:
             pass
 
-    groq_key = get_setting("groq_api_key") or os.environ.get("GROQ_API_KEY", "")
+    groq_key = os.environ.get("GROQ_API_KEY", "")
     if groq_key:
         try:
             resp = cffi_requests.post(
@@ -823,7 +838,7 @@ def gemini_grounded_synthesis(query: str, retrieved_chunks: List[Dict[str, Any]]
         except Exception:
             pass
 
-    anthropic_key = get_setting("anthropic_api_key") or os.environ.get("ANTHROPIC_API_KEY", "")
+    anthropic_key = os.environ.get("ANTHROPIC_API_KEY", "")
     if anthropic_key:
         try:
             resp = cffi_requests.post(

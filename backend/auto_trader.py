@@ -1,65 +1,30 @@
 """
 Hybrid Autonomous Paper-Trading Engine (Mon–Fri Market-Session Aware).
 Monitors Nifty 50, Sensex, Commodities (Gold, Silver, Crude Oil), India NSE Heavyweights,
-and Top US Mega-Caps. Auto-executes high-conviction (>=75%) setups with 1% capital risk
-and automatic Stop-Loss / Target exits.
+and Top US Mega-Caps. Validates top candidates with the ML+DL Predictor & Smoke
+Detector before auto-executing high-conviction (>=75%) paper trades under a
+unified thread-safe SQLite WAL lock (zero 'database is locked' errors).
 """
 
 from __future__ import annotations
 
-import os
-import sqlite3
-from datetime import datetime, timezone, timedelta
+import threading
+import time as _time
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List
 
-from .market_data import get_nse_market_status, get_us_market_status
-from .paper_trader import DB_PATH, get_portfolio, place_order
+from .db import DB_PATH, db_session, init_all_tables, upsert_rag_document
+from .market_data import fetch_chart_sync, get_nse_market_status, get_us_market_status
+from .paper_trader import get_portfolio, place_order_in_conn
+from .predictor import run_ml_prediction
 from .sectors import COMMODITY_AND_INDEX_SYMBOLS, NIFTY_CORE_HEAVYWEIGHTS, US_SCREENER_SYMBOLS
+from .technicals import compute_technicals
 
 IST = timezone(timedelta(hours=5, minutes=30))
 
 
-def _get_conn() -> sqlite3.Connection:
-    os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
-    conn = sqlite3.connect(DB_PATH, check_same_thread=False)
-    conn.row_factory = sqlite3.Row
-    return conn
-
-
 def init_autobot_db() -> None:
-    conn = _get_conn()
-    try:
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS autobot_state (
-                id INTEGER PRIMARY KEY CHECK (id = 1),
-                enabled INTEGER NOT NULL DEFAULT 1,
-                min_conviction REAL NOT NULL DEFAULT 75.0,
-                max_positions INTEGER NOT NULL DEFAULT 6,
-                last_run_ist TEXT
-            )
-        """)
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS autobot_logs (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                symbol TEXT NOT NULL,
-                market TEXT NOT NULL,
-                action TEXT NOT NULL,
-                conviction REAL NOT NULL,
-                price REAL NOT NULL,
-                qty INTEGER NOT NULL,
-                status TEXT NOT NULL,
-                reason TEXT NOT NULL,
-                created_at TEXT NOT NULL
-            )
-        """)
-        row = conn.execute("SELECT id FROM autobot_state WHERE id = 1").fetchone()
-        if not row:
-            conn.execute(
-                "INSERT INTO autobot_state (id, enabled, min_conviction, max_positions) VALUES (1, 1, 75.0, 6)"
-            )
-        conn.commit()
-    finally:
-        conn.close()
+    init_all_tables()
 
 
 init_autobot_db()
@@ -68,7 +33,7 @@ init_autobot_db()
 def get_commodity_market_status() -> Dict[str, Any]:
     """COMEX / MCX Commodities run Mon–Fri nearly 24x5 (closed Sat–Sun)."""
     now = datetime.now(IST)
-    wd = now.weekday()  # 0=Mon .. 4=Fri
+    wd = now.weekday()
     is_open = wd < 5
     return {
         "status": "LIVE" if is_open else "CLOSED",
@@ -87,30 +52,25 @@ def get_all_market_sessions() -> Dict[str, Any]:
 
 
 def set_autobot_enabled(enabled: bool) -> Dict[str, Any]:
-    conn = _get_conn()
-    try:
+    init_all_tables()
+    with db_session(write=True) as conn:
         conn.execute("UPDATE autobot_state SET enabled = ? WHERE id = 1", (1 if enabled else 0,))
-        conn.commit()
-    finally:
-        conn.close()
     return get_autobot_status()
 
 
 def get_autobot_status() -> Dict[str, Any]:
-    conn = _get_conn()
-    try:
+    init_all_tables()
+    with db_session(write=False) as conn:
         st = conn.execute("SELECT * FROM autobot_state WHERE id = 1").fetchone()
         logs = conn.execute("SELECT * FROM autobot_logs ORDER BY id DESC LIMIT 15").fetchall()
-        return {
-            "enabled": bool(st["enabled"]) if st else True,
-            "min_conviction": float(st["min_conviction"]) if st else 75.0,
-            "max_positions": int(st["max_positions"]) if st else 6,
-            "last_run_ist": st["last_run_ist"] if st else None,
-            "sessions": get_all_market_sessions(),
-            "logs": [dict(r) for r in logs],
-        }
-    finally:
-        conn.close()
+    return {
+        "enabled": bool(st["enabled"]) if st else True,
+        "min_conviction": float(st["min_conviction"]) if st else 75.0,
+        "max_positions": int(st["max_positions"]) if st else 6,
+        "last_run_ist": st["last_run_ist"] if st else None,
+        "sessions": get_all_market_sessions(),
+        "logs": [dict(r) for r in logs],
+    }
 
 
 def _classify_market(symbol: str) -> str:
@@ -128,9 +88,8 @@ def _score_quote_for_bot(q: Dict[str, Any]) -> Dict[str, Any]:
     hi = float(q.get("day_high", price) or price)
     lo = float(q.get("day_low", price) or price)
     span = max(0.01, hi - lo)
-    pos_in_range = (price - lo) / span  # 1.0 = near day high, 0.0 = near day low
+    pos_in_range = (price - lo) / span
 
-    # Directional momentum conviction
     if pct >= 0.45 and pos_in_range >= 0.58:
         side = "LONG"
         conv = min(92.0, 62.0 + abs(pct) * 7.5 + pos_in_range * 14.0 + min(8.0, rng * 2.0))
@@ -142,6 +101,61 @@ def _score_quote_for_bot(q: Dict[str, Any]) -> Dict[str, Any]:
         conv = 50.0 + min(20.0, abs(pct) * 6.0)
 
     return {"side": side, "conviction": round(conv, 1), "pos_in_range": round(pos_in_range, 2)}
+
+
+def _validate_candidate_with_ml_smoke(
+    cand: Dict[str, Any],
+    quotes: Dict[str, Dict[str, Any]],
+) -> Dict[str, Any]:
+    """
+    Confirm top Auto-Bot candidates using the canonical 5m ML+DL Predictor & Smoke Detector
+    to prevent trading into crash/surge traps. Falls back cleanly if chart fetch fails.
+    """
+    sym = cand["symbol"]
+    side = cand["side"]
+    conv = float(cand["conviction"])
+    price = float(cand["price"])
+    sl_dist = max(price * 0.008, abs(float(cand.get("day_high", price)) - float(cand.get("day_low", price))) * 0.35)
+    sl = round(price - sl_dist if side == "LONG" else price + sl_dist, 2)
+    tp = round(price + sl_dist * 2.0 if side == "LONG" else price - sl_dist * 2.0, 2)
+    ml_note = ""
+
+    try:
+        ch = fetch_chart_sync(sym, interval="5m", force=False)
+        tech = compute_technicals(ch["df"], interval="5m")
+        pred = run_ml_prediction(tech["df"], interval="5m", steps_ahead=12, symbol=sym, canonical_df=tech["df"], quotes=quotes)
+        smoke = pred.get("smoke_alert") or {}
+        crash_smoke = float(smoke.get("crash_smoke_pct", 0) or 0)
+        surge_smoke = float(smoke.get("surge_smoke_pct", 0) or 0)
+        atr = max(float(tech["snapshot"].get("atr14", price * 0.006)), price * 0.004)
+
+        if side == "LONG" and crash_smoke >= 62.0 and crash_smoke > surge_smoke + 12.0:
+            return {**cand, "blocked": True, "block_reason": f"Blocked by Crash Smoke ({crash_smoke:.0f}% fall risk)"}
+        if side == "SHORT" and surge_smoke >= 62.0 and surge_smoke > crash_smoke + 12.0:
+            return {**cand, "blocked": True, "block_reason": f"Blocked by Surge Smoke ({surge_smoke:.0f}% breakout prob)"}
+
+        # Boost or trim conviction if ML+DL EOD agrees/disagrees
+        if (side == "LONG" and pred["bias"] == "BULLISH") or (side == "SHORT" and pred["bias"] == "BEARISH"):
+            conv = min(96.0, conv + 4.0)
+        elif (side == "LONG" and pred["bias"] == "BEARISH") or (side == "SHORT" and pred["bias"] == "BULLISH"):
+            conv = max(50.0, conv - 6.0)
+
+        sl_dist = max(price * 0.005, 1.5 * atr)
+        sl = round(price - sl_dist if side == "LONG" else price + sl_dist, 2)
+        tp = round(price + sl_dist * 2.2 if side == "LONG" else price - sl_dist * 2.2, 2)
+        ml_note = f" | ML EOD {pred['expected_move_pct']:+.2f}% | Smoke F:{crash_smoke:.0f}%/R:{surge_smoke:.0f}%"
+    except Exception:
+        pass
+
+    return {
+        **cand,
+        "conviction": round(conv, 1),
+        "sl": sl,
+        "tp": tp,
+        "sl_dist": sl_dist,
+        "ml_note": ml_note,
+        "blocked": False,
+    }
 
 
 def run_autobot_cycle(quotes: Dict[str, Dict[str, Any]], force_scan: bool = False) -> Dict[str, Any]:
@@ -185,30 +199,65 @@ def run_autobot_cycle(quotes: Dict[str, Dict[str, Any]], force_scan: bool = Fals
     executed: List[Dict[str, Any]] = []
     avail_cash = float(portfolio.get("available_cash", 0))
     total_eq = float(portfolio.get("total_equity", 10000.0))
-    risk_budget = max(100.0, total_eq * 0.01)  # 1% risk per trade
+    risk_budget = max(100.0, total_eq * 0.01)
 
-    conn = _get_conn()
+    # Validate top 4 candidates outside DB lock first (network + ML+DL inference)
+    validated: List[Dict[str, Any]] = []
+    for cand in scored[:4]:
+        validated.append(_validate_candidate_with_ml_smoke(cand, quotes))
+
     now_ist = datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S IST")
-    try:
+    with db_session(write=True) as conn:
         conn.execute("UPDATE autobot_state SET last_run_ist = ? WHERE id = 1", (now_ist,))
-        for cand in scored[:2]:  # Execute top 2 setups per cycle
-            if len(open_syms) >= state["max_positions"]:
+        for cand in validated:
+            if len(open_syms) >= state["max_positions"] or len(executed) >= 2:
                 break
+
             price = float(cand["price"])
             side = cand["side"]
-            sl_dist = max(price * 0.008, abs(float(cand.get("day_high", price)) - float(cand.get("day_low", price))) * 0.35)
-            sl = round(price - sl_dist if side == "LONG" else price + sl_dist, 2)
-            tp = round(price + sl_dist * 2.0 if side == "LONG" else price - sl_dist * 2.0, 2)
+            if cand.get("blocked"):
+                conn.execute(
+                    """
+                    INSERT INTO autobot_logs (symbol, market, action, conviction, price, qty, status, reason, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, 'SKIPPED', ?, ?)
+                    """,
+                    (cand["symbol"], cand["market"].upper(), side, cand["conviction"], price, 0, cand["block_reason"], now_ist),
+                )
+                continue
 
-            # 1% risk qty capped by 25% of 5x MIS buying power
+            if cand["conviction"] < state["min_conviction"]:
+                conn.execute(
+                    """
+                    INSERT INTO autobot_logs (symbol, market, action, conviction, price, qty, status, reason, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, 'SKIPPED', ?, ?)
+                    """,
+                    (cand["symbol"], cand["market"].upper(), side, cand["conviction"], price, 0, f"ML conviction dropped to {cand['conviction']}%", now_ist),
+                )
+                continue
+
+            sl_dist = float(cand["sl_dist"])
+            sl = float(cand["sl"])
+            tp = float(cand["tp"])
+
             qty_risk = int(max(1, risk_budget // max(0.5, sl_dist)))
             max_affordable = int(max(0, (avail_cash * 5.0 * 0.28) // price))
+            # If 1 share is affordable under 90% MIS buying power, allow 1 share for high-price indices
+            if max_affordable == 0 and (price / 5.0) <= avail_cash * 0.9:
+                max_affordable = 1
             qty = min(qty_risk, max_affordable)
             if qty <= 0:
+                conn.execute(
+                    """
+                    INSERT INTO autobot_logs (symbol, market, action, conviction, price, qty, status, reason, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, 'SKIPPED', ?, ?)
+                    """,
+                    (cand["symbol"], cand["market"].upper(), side, cand["conviction"], price, 0, f"Margin > available ₹{avail_cash:,.0f}", now_ist),
+                )
                 continue
 
             try:
-                pos = place_order(
+                pos = place_order_in_conn(
+                    conn=conn,
                     symbol=cand["symbol"],
                     side=side,
                     qty=qty,
@@ -220,13 +269,13 @@ def run_autobot_cycle(quotes: Dict[str, Dict[str, Any]], force_scan: bool = Fals
                 )
                 open_syms.add(cand["symbol"])
                 avail_cash -= (qty * price) / 5.0
-                reason = f"Conviction {cand['conviction']}% | Move {cand['pct_change']:+.2f}% | RangePos {cand['pos_in_range']}"
+                reason = f"Conv {cand['conviction']}% | Move {cand['pct_change']:+.2f}%{cand.get('ml_note', '')}"
                 conn.execute(
                     """
                     INSERT INTO autobot_logs (symbol, market, action, conviction, price, qty, status, reason, created_at)
                     VALUES (?, ?, ?, ?, ?, ?, 'EXECUTED', ?, ?)
                     """,
-                    (cand["symbol"], cand["market"].upper(), side, cand["conviction"], price, qty, reason, now_ist),
+                    (cand["symbol"], cand["market"].upper(), side, cand["conviction"], price, qty, reason[:140], now_ist),
                 )
                 executed.append(pos)
             except Exception as exc:
@@ -237,8 +286,44 @@ def run_autobot_cycle(quotes: Dict[str, Dict[str, Any]], force_scan: bool = Fals
                     """,
                     (cand["symbol"], cand["market"].upper(), side, cand["conviction"], price, qty, str(exc)[:120], now_ist),
                 )
-        conn.commit()
-    finally:
-        conn.close()
+
+    if executed:
+        try:
+            summary = "; ".join(f"{e['side']} {e['qty']} {e['symbol']} @ {e['entry_price']}" for e in executed)
+            upsert_rag_document(
+                doc_id="DB-AUTOBOT-LAST",
+                title="Latest Autonomous Auto-Bot Executions",
+                category="DB AutoBot Memory",
+                content=f"Executed at {now_ist}: {summary}.",
+            )
+        except Exception:
+            pass
 
     return {"executed": executed, "candidates_evaluated": len(scored), "status": get_autobot_status()}
+
+
+_LAST_AUTO_TICK = 0.0
+_AUTO_TICK_LOCK = threading.Lock()
+
+
+def maybe_autobot_tick(quotes: Dict[str, Dict[str, Any]], min_interval_sec: float = 120.0) -> None:
+    """Throttled self-running Auto-Bot trigger during active Mon-Fri market sessions."""
+    global _LAST_AUTO_TICK
+    if not quotes:
+        return
+    now_m = _time.monotonic()
+    if (now_m - _LAST_AUTO_TICK) < min_interval_sec:
+        return
+    if not _AUTO_TICK_LOCK.acquire(blocking=False):
+        return
+    try:
+        if (_time.monotonic() - _LAST_AUTO_TICK) < min_interval_sec:
+            return
+        _LAST_AUTO_TICK = _time.monotonic()
+        sessions = get_all_market_sessions()
+        if any(s.get("is_open") for s in sessions.values()):
+            run_autobot_cycle(quotes, force_scan=False)
+    except Exception:
+        pass
+    finally:
+        _AUTO_TICK_LOCK.release()

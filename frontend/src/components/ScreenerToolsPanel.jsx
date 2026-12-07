@@ -1,7 +1,7 @@
 import React, { useState } from "react";
-import { Calculator, ExternalLink, FileSpreadsheet, Layers } from "lucide-react";
+import { Activity, Calculator, ExternalLink, FileSpreadsheet, Layers, ShieldCheck } from "lucide-react";
 
-export default function ScreenerToolsPanel({ symbol, screenerData, tools }) {
+export default function ScreenerToolsPanel({ symbol, screenerData, tradingviewTa, fiscalScorecard, tools }) {
   const [subTab, setSubTab] = useState("screener");
 
   const sc = screenerData;
@@ -10,20 +10,25 @@ export default function ScreenerToolsPanel({ symbol, screenerData, tools }) {
   const fib = tools?.fibonacci || [];
   const calc = tools?.mis_calculator;
   const tiers = tools?.capital_tiers || [];
+  const tv = tradingviewTa;
+  const fc = fiscalScorecard;
 
   return (
     <div className="card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-      <div className="card-header" style={{ marginBottom: 0, flexWrap: "wrap" }}>
+      <div className="card-header" style={{ marginBottom: 0, flexWrap: "wrap", gap: 6 }}>
         <div className="card-title">
           <FileSpreadsheet size={15} className="cyan" />
-          Live Screener.in Fundamentals & Pro Intraday Tools — {symbol}
+          Screener.in, TradingView TA &amp; Fiscal.ai Quality — {symbol}
         </div>
-        <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+        <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
           <button className={`chip ${subTab === "screener" ? "active" : ""}`} onClick={() => setSubTab("screener")}>
-            Screener.in Fundamentals
+            Screener.in
+          </button>
+          <button className={`chip ${subTab === "tv_fiscal" ? "active" : ""}`} onClick={() => setSubTab("tv_fiscal")}>
+            TV Matrix &amp; Fiscal.ai
           </button>
           <button className={`chip ${subTab === "tools" ? "active" : ""}`} onClick={() => setSubTab("tools")}>
-            Fib, ₹10K 5x MIS & Fee Calc
+            Fib, ₹10K 5x MIS &amp; Fees
           </button>
           {sc?.url && (
             <a href={sc.url} target="_blank" rel="noreferrer" className="btn btn-sm" style={{ textDecoration: "none" }}>
@@ -33,7 +38,70 @@ export default function ScreenerToolsPanel({ symbol, screenerData, tools }) {
         </div>
       </div>
 
-      {subTab === "screener" ? (
+      {subTab === "tv_fiscal" ? (
+        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          {tv && (
+            <div style={{ background: "var(--bg-root)", border: "1px solid var(--border)", borderRadius: 8, padding: 10 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8, flexWrap: "wrap", gap: 6 }}>
+                <span style={{ fontSize: 11, fontWeight: 700, color: "var(--cyan)", display: "flex", alignItems: "center", gap: 5 }}>
+                  <Activity size={13} /> TradingView Technical Rating Matrix
+                </span>
+                <span className={`badge ${tv.summary_rating?.includes("BUY") ? "badge-green" : tv.summary_rating?.includes("SELL") ? "badge-red" : "badge-amber"}`}>
+                  {tv.summary_rating} ({tv.summary_score})
+                </span>
+              </div>
+              <div className="metrics-grid" style={{ marginBottom: 8 }}>
+                <div className="metric-box">
+                  <div className="metric-label">Oscillators</div>
+                  <div className="metric-val mono" style={{ fontSize: 12 }}>
+                    {tv.oscillators?.rating} (B:{tv.oscillators?.buy} · N:{tv.oscillators?.neutral} · S:{tv.oscillators?.sell})
+                  </div>
+                </div>
+                <div className="metric-box">
+                  <div className="metric-label">Moving Averages</div>
+                  <div className="metric-val mono" style={{ fontSize: 12 }}>
+                    {tv.moving_averages?.rating} (B:{tv.moving_averages?.buy} · N:{tv.moving_averages?.neutral} · S:{tv.moving_averages?.sell})
+                  </div>
+                </div>
+              </div>
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                {(tv.oscillators?.signals || []).concat(tv.moving_averages?.signals || []).map((sig) => (
+                  <span key={sig.name} className="badge badge-muted" style={{ fontSize: 10 }}>
+                    {sig.name}: <strong className={sig.action === "BUY" ? "pos" : sig.action === "SELL" ? "neg" : "amber"} style={{ marginLeft: 4 }}>{sig.action}</strong>
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {fc && (
+            <div style={{ background: "var(--bg-root)", border: "1px solid rgba(34,211,238,0.28)", borderRadius: 8, padding: 10 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8, flexWrap: "wrap", gap: 6 }}>
+                <span style={{ fontSize: 11, fontWeight: 700, color: "var(--cyan)", display: "flex", alignItems: "center", gap: 5 }}>
+                  <ShieldCheck size={13} /> Fiscal.ai Fundamental Quality Scorecard
+                </span>
+                <span className={`badge ${fc.fiscal_score >= 62 ? "badge-green" : fc.fiscal_score >= 46 ? "badge-amber" : "badge-red"}`}>
+                  {fc.fiscal_score}/100 · {fc.quality_tier}
+                </span>
+              </div>
+              <div className="metrics-grid">
+                {Object.entries(fc.pillars || {}).map(([k, v]) => (
+                  <div key={k} className="metric-box">
+                    <div className="metric-label">{k.replaceAll("_", " ")}</div>
+                    <div className="metric-val mono cyan" style={{ fontSize: 12 }}>{v} / 25</div>
+                  </div>
+                ))}
+              </div>
+              {fc.quarterly_latest && Object.keys(fc.quarterly_latest).length > 0 && (
+                <div style={{ marginTop: 8, fontSize: 11, color: "var(--text-secondary)" }}>
+                  <strong>Latest Quarter ({fc.quarterly_period || "Quarterly"}):</strong>{" "}
+                  {Object.entries(fc.quarterly_latest).map(([k, v]) => `${k}: ${v}`).join(" · ")}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      ) : subTab === "screener" ? (
         sc?.available ? (
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             <div className="metrics-grid">

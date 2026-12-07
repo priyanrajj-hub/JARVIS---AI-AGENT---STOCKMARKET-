@@ -1,79 +1,22 @@
 """
-Live Paper Trading Desk & Trade Journal (SQLite Persisted).
+Live Paper Trading Desk & Trade Journal (SQLite Persisted via Unified DB Lock).
 Executes trades at live market prices, tracks real-time MTM P&L,
 monitors Stop Loss & Target auto-exits, and enforces MIS/CNC margin.
 """
 
 from __future__ import annotations
 
-import os
 import sqlite3
-from datetime import datetime, timezone, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
+from .db import DB_PATH, DEFAULT_CAPITAL, MIN_CAPITAL, db_session, init_all_tables
+
 IST = timezone(timedelta(hours=5, minutes=30))
-_IS_SERVERLESS = bool(os.environ.get("VERCEL") or os.environ.get("AWS_LAMBDA_FUNCTION_NAME"))
-DB_PATH = "/tmp/jarvis_trading.db" if _IS_SERVERLESS else os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "jarvis_trading.db")
-DEFAULT_CAPITAL = 10000.0
-MIN_CAPITAL = 10000.0
-
-
-def _get_conn() -> sqlite3.Connection:
-    os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
-    conn = sqlite3.connect(DB_PATH, check_same_thread=False)
-    conn.row_factory = sqlite3.Row
-    return conn
 
 
 def init_db() -> None:
-    conn = _get_conn()
-    try:
-        cur = conn.cursor()
-        cur.execute("""
-            CREATE TABLE IF NOT EXISTS account (
-                id INTEGER PRIMARY KEY CHECK (id = 1),
-                starting_capital REAL NOT NULL,
-                cash_balance REAL NOT NULL,
-                updated_at TEXT NOT NULL
-            )
-        """)
-        cur.execute("""
-            CREATE TABLE IF NOT EXISTS positions (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                symbol TEXT NOT NULL,
-                side TEXT NOT NULL,
-                product TEXT NOT NULL,
-                qty INTEGER NOT NULL,
-                entry_price REAL NOT NULL,
-                stop_loss REAL,
-                target_price REAL,
-                margin_used REAL NOT NULL,
-                status TEXT NOT NULL,
-                exit_price REAL,
-                realized_pnl REAL DEFAULT 0.0,
-                opened_at TEXT NOT NULL,
-                closed_at TEXT,
-                notes TEXT
-            )
-        """)
-        row = cur.execute("SELECT id, starting_capital FROM account WHERE id = 1").fetchone()
-        if not row:
-            now = datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S IST")
-            cur.execute(
-                "INSERT INTO account (id, starting_capital, cash_balance, updated_at) VALUES (1, ?, ?, ?)",
-                (DEFAULT_CAPITAL, DEFAULT_CAPITAL, now),
-            )
-        else:
-            pos_count = cur.execute("SELECT COUNT(*) FROM positions").fetchone()[0]
-            if float(row["starting_capital"]) == 500000.0 and pos_count == 0:
-                now = datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S IST")
-                cur.execute(
-                    "UPDATE account SET starting_capital = ?, cash_balance = ?, updated_at = ? WHERE id = 1",
-                    (DEFAULT_CAPITAL, DEFAULT_CAPITAL, now),
-                )
-        conn.commit()
-    finally:
-        conn.close()
+    init_all_tables()
 
 
 init_db()
@@ -81,21 +24,19 @@ init_db()
 
 def reset_account(capital: float = DEFAULT_CAPITAL) -> Dict[str, Any]:
     capital = max(MIN_CAPITAL, float(capital))
-    conn = _get_conn()
-    try:
-        now = datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S IST")
+    init_all_tables()
+    now = datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S IST")
+    with db_session(write=True) as conn:
         conn.execute("DELETE FROM positions")
         conn.execute(
             "UPDATE account SET starting_capital = ?, cash_balance = ?, updated_at = ? WHERE id = 1",
             (capital, capital, now),
         )
-        conn.commit()
-    finally:
-        conn.close()
     return get_portfolio({})
 
 
-def place_order(
+def place_order_in_conn(
+    conn: sqlite3.Connection,
     symbol: str,
     side: str,
     qty: int,
@@ -105,6 +46,7 @@ def place_order(
     target_price: Optional[float] = None,
     notes: str = "",
 ) -> Dict[str, Any]:
+    """Execute a paper order inside an already-open write transaction."""
     side = side.upper()
     product = product.upper()
     if side not in ("LONG", "SHORT"):
@@ -117,117 +59,148 @@ def place_order(
     leverage = 5.0 if product == "MIS" else 1.0
     margin_needed = (qty * live_price) / leverage
 
-    conn = _get_conn()
-    try:
-        acc = conn.execute("SELECT * FROM account WHERE id = 1").fetchone()
-        cash = float(acc["cash_balance"])
-        if margin_needed > cash:
-            raise ValueError(
-                f"Insufficient margin: need {margin_needed:,.2f}, available {cash:,.2f}"
-            )
+    acc = conn.execute("SELECT * FROM account WHERE id = 1").fetchone()
+    cash = float(acc["cash_balance"])
+    if margin_needed > cash:
+        raise ValueError(
+            f"Insufficient margin: need {margin_needed:,.2f}, available {cash:,.2f}"
+        )
 
-        now = datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S IST")
-        new_cash = cash - margin_needed
-        conn.execute(
-            "UPDATE account SET cash_balance = ?, updated_at = ? WHERE id = 1",
-            (new_cash, now),
+    now = datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S IST")
+    new_cash = cash - margin_needed
+    conn.execute(
+        "UPDATE account SET cash_balance = ?, updated_at = ? WHERE id = 1",
+        (round(new_cash, 2), now),
+    )
+    cur = conn.execute(
+        """
+        INSERT INTO positions
+        (symbol, side, product, qty, entry_price, stop_loss, target_price, margin_used, status, opened_at, notes)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'OPEN', ?, ?)
+        """,
+        (symbol, side, product, qty, round(live_price, 2), stop_loss, target_price, round(margin_needed, 2), now, notes),
+    )
+    pos_id = cur.lastrowid
+    return {
+        "order_id": pos_id,
+        "symbol": symbol,
+        "side": side,
+        "qty": qty,
+        "status": "FILLED",
+        "entry_price": round(live_price, 2),
+        "margin_used": round(margin_needed, 2),
+    }
+
+
+def place_order(
+    symbol: str,
+    side: str,
+    qty: int,
+    live_price: float,
+    product: str = "MIS",
+    stop_loss: Optional[float] = None,
+    target_price: Optional[float] = None,
+    notes: str = "",
+) -> Dict[str, Any]:
+    init_all_tables()
+    with db_session(write=True) as conn:
+        return place_order_in_conn(
+            conn=conn,
+            symbol=symbol,
+            side=side,
+            qty=qty,
+            live_price=live_price,
+            product=product,
+            stop_loss=stop_loss,
+            target_price=target_price,
+            notes=notes,
         )
-        cur = conn.execute(
-            """
-            INSERT INTO positions
-            (symbol, side, product, qty, entry_price, stop_loss, target_price, margin_used, status, opened_at, notes)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'OPEN', ?, ?)
-            """,
-            (symbol, side, product, qty, round(live_price, 2), stop_loss, target_price, round(margin_needed, 2), now, notes),
-        )
-        pos_id = cur.lastrowid
-        conn.commit()
-        return {"order_id": pos_id, "status": "FILLED", "entry_price": round(live_price, 2), "margin_used": round(margin_needed, 2)}
-    finally:
-        conn.close()
+
+
+def close_position_in_conn(
+    conn: sqlite3.Connection,
+    position_id: int,
+    exit_price: float,
+    reason: str = "CLOSED",
+) -> Dict[str, Any]:
+    pos = conn.execute("SELECT * FROM positions WHERE id = ?", (position_id,)).fetchone()
+    if not pos:
+        raise ValueError(f"Position {position_id} not found")
+    if pos["status"] != "OPEN":
+        raise ValueError(f"Position {position_id} already closed")
+
+    entry = float(pos["entry_price"])
+    qty = int(pos["qty"])
+    if pos["side"] == "LONG":
+        pnl = (exit_price - entry) * qty
+    else:
+        pnl = (entry - exit_price) * qty
+
+    now = datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S IST")
+    conn.execute(
+        """
+        UPDATE positions SET status = ?, exit_price = ?, realized_pnl = ?, closed_at = ?
+        WHERE id = ?
+        """,
+        (reason, round(exit_price, 2), round(pnl, 2), now, position_id),
+    )
+    acc = conn.execute("SELECT cash_balance FROM account WHERE id = 1").fetchone()
+    new_cash = float(acc["cash_balance"]) + float(pos["margin_used"]) + pnl
+    conn.execute(
+        "UPDATE account SET cash_balance = ?, updated_at = ? WHERE id = 1",
+        (round(new_cash, 2), now),
+    )
+    return {"id": position_id, "status": reason, "exit_price": round(exit_price, 2), "realized_pnl": round(pnl, 2)}
 
 
 def close_position(position_id: int, exit_price: float, reason: str = "CLOSED") -> Dict[str, Any]:
-    conn = _get_conn()
-    try:
-        pos = conn.execute("SELECT * FROM positions WHERE id = ?", (position_id,)).fetchone()
-        if not pos:
-            raise ValueError(f"Position {position_id} not found")
-        if pos["status"] != "OPEN":
-            raise ValueError(f"Position {position_id} already closed")
-
-        entry = float(pos["entry_price"])
-        qty = int(pos["qty"])
-        if pos["side"] == "LONG":
-            pnl = (exit_price - entry) * qty
-        else:
-            pnl = (entry - exit_price) * qty
-
-        now = datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S IST")
-        conn.execute(
-            """
-            UPDATE positions SET status = ?, exit_price = ?, realized_pnl = ?, closed_at = ?
-            WHERE id = ?
-            """,
-            (reason, round(exit_price, 2), round(pnl, 2), now, position_id),
-        )
-        acc = conn.execute("SELECT cash_balance FROM account WHERE id = 1").fetchone()
-        new_cash = float(acc["cash_balance"]) + float(pos["margin_used"]) + pnl
-        conn.execute(
-            "UPDATE account SET cash_balance = ?, updated_at = ? WHERE id = 1",
-            (round(new_cash, 2), now),
-        )
-        conn.commit()
-        return {"id": position_id, "status": reason, "exit_price": round(exit_price, 2), "realized_pnl": round(pnl, 2)}
-    finally:
-        conn.close()
+    init_all_tables()
+    with db_session(write=True) as conn:
+        return close_position_in_conn(conn, position_id, exit_price, reason)
 
 
 def evaluate_live_triggers(live_prices: Dict[str, float]) -> List[Dict[str, Any]]:
-    """Auto-close open positions when live price crosses SL or Target."""
-    triggered = []
-    conn = _get_conn()
-    try:
+    """Auto-close open positions atomically when live price crosses SL or Target."""
+    init_all_tables()
+    triggered: List[Dict[str, Any]] = []
+    if not live_prices:
+        return triggered
+
+    with db_session(write=True) as conn:
         open_rows = conn.execute("SELECT * FROM positions WHERE status = 'OPEN'").fetchall()
-    finally:
-        conn.close()
+        for row in open_rows:
+            sym = row["symbol"]
+            ltp = live_prices.get(sym)
+            if ltp is None:
+                continue
+            sl = row["stop_loss"]
+            tgt = row["target_price"]
+            side = row["side"]
 
-    for row in open_rows:
-        sym = row["symbol"]
-        ltp = live_prices.get(sym)
-        if ltp is None:
-            continue
-        sl = row["stop_loss"]
-        tgt = row["target_price"]
-        side = row["side"]
+            hit_reason = None
+            if side == "LONG":
+                if sl is not None and ltp <= float(sl):
+                    hit_reason = "SL_HIT"
+                elif tgt is not None and ltp >= float(tgt):
+                    hit_reason = "TARGET_HIT"
+            else:
+                if sl is not None and ltp >= float(sl):
+                    hit_reason = "SL_HIT"
+                elif tgt is not None and ltp <= float(tgt):
+                    hit_reason = "TARGET_HIT"
 
-        hit_reason = None
-        if side == "LONG":
-            if sl is not None and ltp <= float(sl):
-                hit_reason = "SL_HIT"
-            elif tgt is not None and ltp >= float(tgt):
-                hit_reason = "TARGET_HIT"
-        else:
-            if sl is not None and ltp >= float(sl):
-                hit_reason = "SL_HIT"
-            elif tgt is not None and ltp <= float(tgt):
-                hit_reason = "TARGET_HIT"
-
-        if hit_reason:
-            res = close_position(row["id"], ltp, hit_reason)
-            triggered.append({**res, "symbol": sym, "side": side})
+            if hit_reason:
+                res = close_position_in_conn(conn, row["id"], float(ltp), hit_reason)
+                triggered.append({**res, "symbol": sym, "side": side})
 
     return triggered
 
 
 def get_portfolio(live_prices: Dict[str, float]) -> Dict[str, Any]:
     evaluate_live_triggers(live_prices)
-    conn = _get_conn()
-    try:
+    with db_session(write=False) as conn:
         acc = dict(conn.execute("SELECT * FROM account WHERE id = 1").fetchone())
         rows = [dict(r) for r in conn.execute("SELECT * FROM positions ORDER BY id DESC").fetchall()]
-    finally:
-        conn.close()
 
     open_positions = []
     closed_trades = []

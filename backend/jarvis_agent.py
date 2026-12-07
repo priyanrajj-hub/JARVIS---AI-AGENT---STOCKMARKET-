@@ -31,6 +31,8 @@ async def answer_jarvis_query(
     stock_detail_fn,
     portfolio_data: Dict[str, Any],
     sharks_data: Dict[str, Any] | None = None,
+    quotes: Dict[str, Dict[str, Any]] | None = None,
+    autobot_status: Dict[str, Any] | None = None,
 ) -> Dict[str, Any]:
     pipeline_trace: List[Dict[str, str]] = []
 
@@ -67,7 +69,14 @@ async def answer_jarvis_query(
     # Fetch live stock + live news + Screener.in fundamentals
     stock_detail = None
     news_items: List[Dict[str, Any]] = []
+    macro_news_items: List[Dict[str, Any]] = []
     screener_data: Dict[str, Any] = {}
+    try:
+        from .market_data import fetch_macro_political_news
+        macro_res = await fetch_macro_political_news(symbol="^NSEI", quotes=quotes)
+        macro_news_items = macro_res.get("items", [])
+    except Exception:
+        macro_news_items = []
     try:
         stock_detail = await stock_detail_fn(target_sym, "5m")
         news_items = await fetch_live_news(target_sym)
@@ -84,20 +93,22 @@ async def answer_jarvis_query(
                 "retrieved_chunks": [],
             }
 
-    # Stage 2: Build Live Snapshot Chunks + Hybrid TF-IDF Retrieval
+    # Stage 2: Build Live Snapshot Chunks + Hybrid Sparse/Dense RAG Retrieval (RRF)
     live_chunks = _build_live_chunks(
         market_overview=market_overview,
         sectors_data=sectors_data,
         scanner_data=scanner_data,
         stock_detail=stock_detail,
-        news_items=news_items,
+        news_items=news_items or macro_news_items,
         portfolio_data=portfolio_data,
         sharks_data=sharks_data,
         screener_data=screener_data,
+        quotes=quotes,
+        autobot_status=autobot_status,
     )
-    retrieved = retrieve_rag_chunks(message, live_chunks, top_k=5)
+    retrieved = retrieve_rag_chunks(message, live_chunks, top_k=6)
     pipeline_trace.append({
-        "stage": "2. Hybrid RAG Retrieval",
+        "stage": "2. Hybrid Sparse+Dense RAG (RRF)",
         "status": "PASS",
         "detail": f"Retrieved {len(retrieved)} chunks: {', '.join(c['id'] for c in retrieved)}",
     })
@@ -223,20 +234,25 @@ async def answer_jarvis_query(
                 lines.append(f"- **ECB Reference FX ({ecb.get('date', '')}):** USD/INR `₹{rts.get('INR')}` · EUR `{rts.get('EUR')}` · GBP `£{rts.get('GBP')}`")
             reply_text = "\n".join(lines)
 
-        elif any(k in q for k in ("early warning", "fire", "crash", "ahead", "tomorrow", "gap up", "gap down", "trending")):
+        elif any(k in q for k in ("early warning", "fire", "crash", "ahead", "tomorrow", "gap up", "gap down", "trending", "smoke", "drastic")):
             from .early_warning import compute_early_warning
             from .market_data import fetch_all_quotes_sync
             ew = compute_early_warning(
-                quotes=fetch_all_quotes_sync(force=False),
+                quotes=quotes or fetch_all_quotes_sync(force=False),
                 fear_greed=market_overview.get("fear_greed"),
                 news_items=news_items,
             )
             lines = [
-                f"**Early-Warning Market Radar ('Before the Fire') — `{ew['regime']}`** `[LIVE-EARLY-WARNING]`",
-                f"- **Early-Warning Score:** `{ew['score']}/100` — {ew['headline']}",
-                "",
-                "**Leading Cross-Asset & Trend Signals:**",
+                f"**Early-Warning & Smoke Radar ('Before the Fire') — `{ew['regime']}` ({ew.get('smoke_level', 'CLEAR')})** `[LIVE-EARLY-WARNING]`",
+                f"- **Early-Warning Score:** `{ew['score']}/100` | **Crash/Fall Risk:** `{ew.get('crash_probability_pct')}%` | **Drastic Surge Prob:** `{ew.get('surge_probability_pct')}%`",
+                f"- **Summary:** {ew['headline']}",
             ]
+            if stock_detail and stock_detail.get("prediction", {}).get("smoke_alert"):
+                sm = stock_detail["prediction"]["smoke_alert"]
+                lines.append(
+                    f"- **`{target_sym}` Microstructure Smoke (`{sm.get('status')}`):** Fall Risk `{sm.get('crash_smoke_pct')}%` · Surge Prob `{sm.get('surge_smoke_pct')}%` — {sm.get('headline')} `[LIVE-PREDICTION-AUDIT]`"
+                )
+            lines.extend(["", "**Leading Cross-Asset & Trend Signals:**"])
             for s in ew.get("signals", []):
                 lines.append(f"- **{s['name']} (`{s['bias']}`):** {s['detail']}")
             if ew.get("trending_coins"):
@@ -328,15 +344,19 @@ async def answer_jarvis_query(
             snap = stock_detail["snapshot"]
             bp = stock_detail["blueprint"]
             pred = stock_detail["prediction"]
+            anc = pred.get("anchor_0930") or {}
+            smoke = pred.get("smoke_alert") or {}
             cpr = snap.get("cpr") or {}
             sr = snap.get("sr_zones") or {}
             sup = sr.get("support", [{}])[0] if sr.get("support") else {}
             res = sr.get("resistance", [{}])[0] if sr.get("resistance") else {}
             lines = [
-                f"**J.A.R.V.I.S. Grounded Analysis — `{target_sym}` ({stock_detail['name']})** `[LIVE-STOCK]`",
+                f"**J.A.R.V.I.S. Grounded Analysis — `{target_sym}` ({stock_detail['name']})** `[LIVE-STOCK]` `[LIVE-PREDICTION-AUDIT]`",
                 f"- **LTP:** `{snap['price']:,.2f}` ({stock_detail['pct_change']:+.2f}%) as of `{stock_detail['last_trade_ist']}`",
                 f"- **Verdict:** **{bp['action']}** | Conviction: `{bp['conviction']}%` | Regime: `{bp['regime']}`",
-                f"- **AI ML Forecast:** `{pred['expected_move_pct']:+.2f}%` ({pred['bias']}) | Walk-Forward Accuracy: `{pred['walk_forward_accuracy_pct']}%` `[KB-ML-01]`",
+                f"- **09:30 AM Locked Baseline (`{anc.get('time_ist', '09:30 IST')}`):** End Target `{anc.get('predicted_close', pred.get('predicted_close'))}` · High `{anc.get('predicted_day_high', pred.get('predicted_day_high'))}` · Low `{anc.get('predicted_day_low', pred.get('predicted_day_low'))}` `[KB-ML-01]`",
+                f"- **Live Adaptive EOD Forecast:** End `{pred.get('predicted_close')}` ({pred['expected_move_pct']:+.2f}%, {pred['bias']}) · High `{pred.get('predicted_day_high')}` · Low `{pred.get('predicted_day_low')}` | OOS Acc: `{pred['walk_forward_accuracy_pct']}%`",
+                f"- **Smoke Detector (`{smoke.get('status', 'CLEAR')}`):** Fall Risk `{smoke.get('crash_smoke_pct', 0)}%` · Surge Prob `{smoke.get('surge_smoke_pct', 0)}%` `[KB-SMOKE-01]`",
                 f"- **VWAP:** `{snap['vwap']:,.2f}` ({'Above' if snap['above_vwap'] else 'Below'}) | **RVOL:** `{snap['rvol']}x` | **RSI:** `{snap['rsi14']}` `[KB-TECH-01]`",
             ]
             if cpr:

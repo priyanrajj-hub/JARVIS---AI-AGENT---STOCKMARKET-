@@ -108,14 +108,26 @@ export default function AiInsightsPanel({ insights, currencySymbol = "₹" }) {
           borderRadius: 7,
           padding: "7px 10px",
           display: "flex",
-          alignItems: "center",
-          gap: 7,
+          flexDirection: "column",
+          gap: 5,
         }}
       >
-        <Activity size={13} className="cyan" style={{ flexShrink: 0 }} />
-        <span>
-          <strong style={{ color: "var(--cyan)" }}>Primary AI Driver:</strong> {insights.top_driver}
-        </span>
+        <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
+          <Activity size={13} className="cyan" style={{ flexShrink: 0 }} />
+          <span>
+            <strong style={{ color: "var(--cyan)" }}>Primary AI Driver:</strong> {insights.top_driver}
+          </span>
+        </div>
+        {insights.ensemble_weights && Object.keys(insights.ensemble_weights).length > 0 && (
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", fontSize: 10, color: "var(--text-muted)" }}>
+            <strong style={{ color: "var(--text-secondary)" }}>ML+DL Weights:</strong>
+            {Object.entries(insights.ensemble_weights).map(([k, v]) => (
+              <span key={k} className="badge badge-muted" style={{ fontSize: 9 }}>
+                {k}: {Math.round(Number(v) * 100)}%
+              </span>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

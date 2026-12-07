@@ -43,45 +43,31 @@ const DELTA_COIN_COLORS = {
 };
 
 export default function ConnectorsHub({ connectorsData, onSaveSettings, onTestAlert, onSimulateWebhook, onSelectStock, onRefresh }) {
-  const [geminiKey, setGeminiKey] = useState("");
-  const [openaiKey, setOpenaiKey] = useState("");
+  const [adminToken, setAdminToken] = useState(() =>
+    typeof sessionStorage !== "undefined" ? sessionStorage.getItem("jarvis_admin_token") || "" : ""
+  );
   const [openaiBase, setOpenaiBase] = useState("https://api.openai.com/v1");
   const [ollamaUrl, setOllamaUrl] = useState("http://127.0.0.1:11434");
   const [ollamaModel, setOllamaModel] = useState("llama3.2:3b");
-  const [finnhubKey, setFinnhubKey] = useState("");
-  const [alphaKey, setAlphaKey] = useState("");
-  const [newsKey, setNewsKey] = useState("");
-  const [fredKey, setFredKey] = useState("");
-  const [hfToken, setHfToken] = useState("");
   const [alertUrl, setAlertUrl] = useState("");
-  const [tgToken, setTgToken] = useState("");
   const [tgChat, setTgChat] = useState("");
-  const [tvSecret, setTvSecret] = useState("");
-  const [kiteKey, setKiteKey] = useState("");
   const [dhanId, setDhanId] = useState("");
-  const [alpacaKey, setAlpacaKey] = useState("");
-  const [deltaKey, setDeltaKey] = useState("");
-  const [deltaSecret, setDeltaSecret] = useState("");
-  const [anthropicKey, setAnthropicKey] = useState("");
-  const [groqKey, setGroqKey] = useState("");
-  const [angelKey, setAngelKey] = useState("");
-  const [upstoxKey, setUpstoxKey] = useState("");
   const [fyersId, setFyersId] = useState("");
-  const [polygonKey, setPolygonKey] = useState("");
-  const [twelvedataKey, setTwelvedataKey] = useState("");
+  const [brokerMode, setBrokerMode] = useState("PAPER_LIVE");
+  const [tvSecretInput, setTvSecretInput] = useState("");
   const [deltaLive, setDeltaLive] = useState([]);
   const [statusMsg, setStatusMsg] = useState("");
 
   useEffect(() => {
     if (connectorsData?.settings) {
       const s = connectorsData.settings;
-      setAlertUrl(s.alert_webhook_url || "");
       setOpenaiBase(s.openai_base_url || "https://api.openai.com/v1");
       setOllamaUrl(s.ollama_url || "http://127.0.0.1:11434");
       setOllamaModel(s.ollama_model || "llama3.2:3b");
       setTgChat(s.telegram_chat_id || "");
       setDhanId(s.dhan_client_id || "");
       setFyersId(s.fyers_app_id || "");
+      setBrokerMode(s.broker_mode || "PAPER_LIVE");
     }
     // Load Delta live instruments from JARVIS backend
     if (connectorsData?.delta_live) {
@@ -105,57 +91,30 @@ export default function ConnectorsHub({ connectorsData, onSaveSettings, onTestAl
 
   const handleSave = async (e) => {
     e.preventDefault();
-    setStatusMsg("Saving...");
+    setStatusMsg("Saving non-secret connector configuration...");
     try {
       await onSaveSettings({
-        ...(geminiKey ? { gemini_api_key: geminiKey } : {}),
-        ...(openaiKey ? { openai_api_key: openaiKey } : {}),
         openai_base_url: openaiBase,
         ollama_url: ollamaUrl,
         ollama_model: ollamaModel,
-        ...(finnhubKey ? { finnhub_api_key: finnhubKey } : {}),
-        ...(alphaKey ? { alpha_vantage_api_key: alphaKey } : {}),
-        ...(newsKey ? { news_api_key: newsKey } : {}),
-        ...(fredKey ? { fred_api_key: fredKey } : {}),
-        ...(hfToken ? { huggingface_api_token: hfToken } : {}),
-        alert_webhook_url: alertUrl,
-        ...(tgToken ? { telegram_bot_token: tgToken } : {}),
+        ...(alertUrl ? { alert_webhook_url: alertUrl } : {}),
         telegram_chat_id: tgChat,
-        ...(tvSecret ? { tradingview_secret: tvSecret } : {}),
-        ...(kiteKey ? { kite_api_key: kiteKey } : {}),
         dhan_client_id: dhanId,
-        ...(alpacaKey ? { alpaca_key_id: alpacaKey } : {}),
-        ...(deltaKey ? { delta_api_key: deltaKey } : {}),
-        ...(deltaSecret ? { delta_api_secret: deltaSecret } : {}),
-        ...(anthropicKey ? { anthropic_api_key: anthropicKey } : {}),
-        ...(groqKey ? { groq_api_key: groqKey } : {}),
-        ...(angelKey ? { angel_api_key: angelKey } : {}),
-        ...(upstoxKey ? { upstox_api_key: upstoxKey } : {}),
         fyers_app_id: fyersId,
-        ...(polygonKey ? { polygon_api_key: polygonKey } : {}),
-        ...(twelvedataKey ? { twelvedata_api_key: twelvedataKey } : {}),
+        broker_mode: brokerMode,
       });
-      setGeminiKey("");
-      setOpenaiKey("");
-      setFinnhubKey("");
-      setAlphaKey("");
-      setNewsKey("");
-      setFredKey("");
-      setHfToken("");
-      setTgToken("");
-      setKiteKey("");
-      setAlpacaKey("");
-      setDeltaKey("");
-      setDeltaSecret("");
-      setAnthropicKey("");
-      setGroqKey("");
-      setAngelKey("");
-      setUpstoxKey("");
-      setPolygonKey("");
-      setTwelvedataKey("");
-      setStatusMsg("All MarketMind & JARVIS connector credentials saved securely in local SQLite.");
+      setAlertUrl("");
+      setStatusMsg("Non-secret configuration updated. API keys & broker secrets are read strictly from server environment variables.");
     } catch (err) {
       setStatusMsg(`Error: ${err.message}`);
+    }
+  };
+
+  const handleAdminTokenChange = (val) => {
+    setAdminToken(val);
+    if (typeof sessionStorage !== "undefined") {
+      if (val.trim()) sessionStorage.setItem("jarvis_admin_token", val.trim());
+      else sessionStorage.removeItem("jarvis_admin_token");
     }
   };
 
@@ -443,28 +402,56 @@ export default function ConnectorsHub({ connectorsData, onSaveSettings, onTestAl
 
       {/* Configuration Forms + TradingView Webhook Receiver */}
       <div style={{ display: "grid", gridTemplateColumns: "1.1fr 1fr", gap: 12 }}>
-        <form className="card" onSubmit={handleSave} style={{ display: "flex", flexDirection: "column", gap: 9 }}>
-          <div className="card-title"><Save size={14} className="cyan" /> Configure LLM, Alert & Broker Connectors</div>
+        <form className="card" onSubmit={handleSave} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          <div className="card-title"><Save size={14} className="cyan" /> Non-Secret Connector Config &amp; Admin Session</div>
+          <div style={{ fontSize: 11, color: "var(--text-secondary)", background: "rgba(6,182,212,0.06)", border: "1px solid rgba(6,182,212,0.22)", borderRadius: 6, padding: "7px 10px" }}>
+            All API keys, broker secrets, Telegram tokens, and TradingView secrets are <strong>env-only</strong> (configured on the host / Vercel Environment Variables) and never stored in SQLite.
+          </div>
+
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+            {[
+              ["ADMIN_TOKEN", connectorsData.settings?.has_admin_token],
+              ["TRADINGVIEW_SECRET", connectorsData.settings?.has_tradingview_secret],
+              ["GEMINI_API_KEY", connectorsData.settings?.has_gemini_key],
+              ["OPENAI_API_KEY", connectorsData.settings?.has_openai_key],
+              ["ANTHROPIC_API_KEY", connectorsData.settings?.has_anthropic_key],
+              ["GROQ_API_KEY", connectorsData.settings?.has_groq_key],
+              ["HUGGINGFACE_API_TOKEN", connectorsData.settings?.has_hf_token],
+              ["TELEGRAM_BOT_TOKEN", connectorsData.settings?.has_telegram_token],
+              ["ALERT_WEBHOOK", connectorsData.settings?.has_alert_webhook],
+              ["DELTA_API_KEY", connectorsData.settings?.has_delta_key],
+              ["ZERODHA_API_KEY", connectorsData.settings?.has_kite_key],
+              ["ALPACA_API_KEY", connectorsData.settings?.has_alpaca_key],
+            ].map(([label, ok]) => (
+              <span key={label} className={`badge ${ok ? "badge-green" : "badge-amber"}`} style={{ fontSize: 9 }}>
+                {label}: {ok ? "ENV SET" : "UNSET"}
+              </span>
+            ))}
+          </div>
+
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
             <div>
-              <div className="metric-label">Google Gemini API Key</div>
+              <div className="metric-label">Admin Token (sessionStorage only)</div>
               <input
                 type="password"
                 className="input-field mono"
-                placeholder={connectorsData.settings?.has_gemini_key ? "•••• Saved" : "AIza... (optional)"}
-                value={geminiKey}
-                onChange={(e) => setGeminiKey(e.target.value)}
+                placeholder="Paste X-Admin-Token for admin actions"
+                value={adminToken}
+                onChange={(e) => handleAdminTokenChange(e.target.value)}
+                aria-label="Admin Token"
               />
             </div>
             <div>
-              <div className="metric-label">OpenAI / Groq / OpenRouter Key</div>
-              <input
-                type="password"
+              <div className="metric-label">Broker Execution Mode</div>
+              <select
                 className="input-field mono"
-                placeholder={connectorsData.settings?.has_openai_key ? "•••• Saved" : "sk-... (optional)"}
-                value={openaiKey}
-                onChange={(e) => setOpenaiKey(e.target.value)}
-              />
+                value={brokerMode}
+                onChange={(e) => setBrokerMode(e.target.value)}
+                aria-label="Broker Execution Mode"
+              >
+                <option value="PAPER_LIVE">PAPER_LIVE (Simulated Only)</option>
+                <option value="SANDBOX_PREVIEW">SANDBOX_PREVIEW</option>
+              </select>
             </div>
             <div>
               <div className="metric-label">OpenAI-Compatible Base URL</div>
@@ -475,22 +462,13 @@ export default function ConnectorsHub({ connectorsData, onSaveSettings, onTestAl
               />
             </div>
             <div>
-              <div className="metric-label">Discord / Slack Webhook URL</div>
+              <div className="metric-label">Alert Webhook URL (HTTPS Allow-List)</div>
               <input
+                type="url"
                 className="input-field mono"
-                placeholder="https://discord.com/api/webhooks/..."
+                placeholder={connectorsData.settings?.has_alert_webhook ? "•••• Saved (enter new HTTPS URL to update)" : "https://discord.com/api/webhooks/..."}
                 value={alertUrl}
                 onChange={(e) => setAlertUrl(e.target.value)}
-              />
-            </div>
-            <div>
-              <div className="metric-label">Telegram Bot Token</div>
-              <input
-                type="password"
-                className="input-field mono"
-                placeholder={connectorsData.settings?.has_telegram_token ? "•••• Saved" : "123456:ABC..."}
-                value={tgToken}
-                onChange={(e) => setTgToken(e.target.value)}
               />
             </div>
             <div>
@@ -503,119 +481,25 @@ export default function ConnectorsHub({ connectorsData, onSaveSettings, onTestAl
               />
             </div>
             <div>
-              <div className="metric-label">Zerodha Kite API Key</div>
-              <input
-                type="password"
-                className="input-field mono"
-                placeholder={connectorsData.settings?.has_kite_key ? "•••• Saved" : "Optional"}
-                value={kiteKey}
-                onChange={(e) => setKiteKey(e.target.value)}
-              />
-            </div>
-            <div>
-              <div className="metric-label">DhanHQ Client ID</div>
-              <input
-                className="input-field mono"
-                placeholder="Optional"
-                value={dhanId}
-                onChange={(e) => setDhanId(e.target.value)}
-              />
-            </div>
-            <div>
-              <div className="metric-label">Alpaca Key ID (US)</div>
-              <input
-                type="password"
-                className="input-field mono"
-                placeholder={connectorsData.settings?.has_alpaca_key ? "•••• Saved" : "Optional"}
-                value={alpacaKey}
-                onChange={(e) => setAlpacaKey(e.target.value)}
-              />
-            </div>
-            <div>
-              <div className="metric-label">TradingView Webhook Secret</div>
-              <input
-                type="password"
-                className="input-field mono"
-                placeholder={connectorsData.settings?.has_tradingview_secret ? "•••• Saved" : "Webhook secret"}
-                value={tvSecret}
-                onChange={(e) => setTvSecret(e.target.value)}
-              />
-            </div>
-            <div>
-              <div className="metric-label" style={{ color: "#f7931a" }}>🟠 Delta Exchange API Key</div>
-              <input
-                type="password"
-                className="input-field mono"
-                placeholder={connectorsData.settings?.has_delta_key ? "•••• Saved" : "Delta API Key (for algo trading)"}
-                value={deltaKey}
-                onChange={(e) => setDeltaKey(e.target.value)}
-                style={{ borderColor: deltaKey ? "#f7931a66" : "" }}
-              />
-            </div>
-            <div>
-              <div className="metric-label" style={{ color: "#f7931a" }}>🟠 Delta Exchange API Secret</div>
-              <input
-                type="password"
-                className="input-field mono"
-                placeholder={connectorsData.settings?.has_delta_key ? "•••• Saved" : "Delta API Secret"}
-                value={deltaSecret}
-                onChange={(e) => setDeltaSecret(e.target.value)}
-                style={{ borderColor: deltaSecret ? "#f7931a66" : "" }}
-              />
-            </div>
-            <div>
-              <div className="metric-label">Finnhub API Key (US Quotes/News)</div>
-              <input
-                type="password"
-                className="input-field mono"
-                placeholder={connectorsData.settings?.has_finnhub_key ? "•••• Saved" : "MarketMind Finnhub key"}
-                value={finnhubKey}
-                onChange={(e) => setFinnhubKey(e.target.value)}
-              />
-            </div>
-            <div>
-              <div className="metric-label">Alpha Vantage API Key</div>
-              <input
-                type="password"
-                className="input-field mono"
-                placeholder={connectorsData.settings?.has_alpha_vantage_key ? "•••• Saved" : "Optional AV key"}
-                value={alphaKey}
-                onChange={(e) => setAlphaKey(e.target.value)}
-              />
-            </div>
-            <div>
-              <div className="metric-label">NewsAPI Key (Global Headlines)</div>
-              <input
-                type="password"
-                className="input-field mono"
-                placeholder={connectorsData.settings?.has_news_api_key ? "•••• Saved" : "Optional NewsAPI key"}
-                value={newsKey}
-                onChange={(e) => setNewsKey(e.target.value)}
-              />
-            </div>
-            <div>
-              <div className="metric-label">FRED API Key (Fed Rates & CPI)</div>
-              <input
-                type="password"
-                className="input-field mono"
-                placeholder={connectorsData.settings?.has_fred_key ? "•••• Saved" : "Optional FRED key"}
-                value={fredKey}
-                onChange={(e) => setFredKey(e.target.value)}
-              />
-            </div>
-            <div>
-              <div className="metric-label">HuggingFace FinBERT Token</div>
-              <input
-                type="password"
-                className="input-field mono"
-                placeholder={connectorsData.settings?.has_hf_token ? "•••• Saved" : "hf_... (FinBERT)"}
-                value={hfToken}
-                onChange={(e) => setHfToken(e.target.value)}
-              />
-            </div>
-            <div>
-              <div className="metric-label">Local Ollama URL & Model</div>
+              <div className="metric-label">DhanHQ / Fyers Non-Secret App IDs</div>
               <div style={{ display: "flex", gap: 4 }}>
+                <input
+                  className="input-field mono"
+                  placeholder="Dhan Client ID"
+                  value={dhanId}
+                  onChange={(e) => setDhanId(e.target.value)}
+                />
+                <input
+                  className="input-field mono"
+                  placeholder="Fyers App ID"
+                  value={fyersId}
+                  onChange={(e) => setFyersId(e.target.value)}
+                />
+              </div>
+            </div>
+            <div style={{ gridColumn: "1 / -1" }}>
+              <div className="metric-label">Local Ollama URL &amp; Model</div>
+              <div style={{ display: "flex", gap: 6 }}>
                 <input
                   className="input-field mono"
                   value={ollamaUrl}
@@ -627,81 +511,13 @@ export default function ConnectorsHub({ connectorsData, onSaveSettings, onTestAl
                   value={ollamaModel}
                   onChange={(e) => setOllamaModel(e.target.value)}
                   placeholder="llama3.2:3b"
-                  style={{ maxWidth: 110 }}
-                />
-              </div>
-            </div>
-            <div>
-              <div className="metric-label">Anthropic Claude API Key</div>
-              <input
-                type="password"
-                className="input-field mono"
-                placeholder={connectorsData.settings?.has_anthropic_key ? "•••• Saved" : "sk-ant-... (optional)"}
-                value={anthropicKey}
-                onChange={(e) => setAnthropicKey(e.target.value)}
-              />
-            </div>
-            <div>
-              <div className="metric-label">Groq LPU API Key</div>
-              <input
-                type="password"
-                className="input-field mono"
-                placeholder={connectorsData.settings?.has_groq_key ? "•••• Saved" : "gsk_... (sub-sec AI)"}
-                value={groqKey}
-                onChange={(e) => setGroqKey(e.target.value)}
-              />
-            </div>
-            <div>
-              <div className="metric-label">Angel One SmartAPI Key</div>
-              <input
-                type="password"
-                className="input-field mono"
-                placeholder={connectorsData.settings?.has_angel_key ? "•••• Saved" : "Optional India SmartAPI"}
-                value={angelKey}
-                onChange={(e) => setAngelKey(e.target.value)}
-              />
-            </div>
-            <div>
-              <div className="metric-label">Upstox API v2 Token</div>
-              <input
-                type="password"
-                className="input-field mono"
-                placeholder={connectorsData.settings?.has_upstox_key ? "•••• Saved" : "Optional Upstox token"}
-                value={upstoxKey}
-                onChange={(e) => setUpstoxKey(e.target.value)}
-              />
-            </div>
-            <div>
-              <div className="metric-label">Fyers API v3 App ID</div>
-              <input
-                className="input-field mono"
-                placeholder="Optional Fyers App ID"
-                value={fyersId}
-                onChange={(e) => setFyersId(e.target.value)}
-              />
-            </div>
-            <div>
-              <div className="metric-label">Polygon.io / Twelve Data Key</div>
-              <div style={{ display: "flex", gap: 4 }}>
-                <input
-                  type="password"
-                  className="input-field mono"
-                  placeholder={connectorsData.settings?.has_polygon_key ? "•••• Polygon" : "Polygon key"}
-                  value={polygonKey}
-                  onChange={(e) => setPolygonKey(e.target.value)}
-                />
-                <input
-                  type="password"
-                  className="input-field mono"
-                  placeholder={connectorsData.settings?.has_twelvedata_key ? "•••• Twelve" : "TwelveData"}
-                  value={twelvedataKey}
-                  onChange={(e) => setTwelvedataKey(e.target.value)}
+                  style={{ maxWidth: 160 }}
                 />
               </div>
             </div>
           </div>
           <div style={{ display: "flex", gap: 8, marginTop: 4 }}>
-            <button type="submit" className="btn btn-primary">Save All Connectors</button>
+            <button type="submit" className="btn btn-primary">Save Settings</button>
             <button type="button" className="btn" onClick={onTestAlert}>
               <Send size={12} /> Test Alert Dispatch
             </button>
@@ -714,23 +530,36 @@ export default function ConnectorsHub({ connectorsData, onSaveSettings, onTestAl
             <div className="card-title"><Webhook size={14} className="cyan" /> TradingView Webhook Receiver</div>
             <button
               className="btn btn-primary btn-sm"
-              onClick={() =>
-                onSimulateWebhook({
-                  symbol: "RELIANCE.NS",
-                  action: "BUY",
-                  qty: 2,
-                  secret: tvSecret,
-                  auto_execute_paper: false,
-                  strategy: "TV PineScript S/R Breakout",
-                })
-              }
+              onClick={async () => {
+                try {
+                  await onSimulateWebhook({
+                    symbol: "RELIANCE.NS",
+                    action: "BUY",
+                    qty: 2,
+                    secret: tvSecretInput,
+                    auto_execute_paper: false,
+                    strategy: "TV PineScript S/R Breakout",
+                  });
+                  setStatusMsg("TradingView webhook accepted.");
+                } catch (err) {
+                  setStatusMsg(`Webhook rejected: ${err.message}`);
+                }
+              }}
             >
               Simulate Live Alert
             </button>
           </div>
           <div style={{ fontSize: 11, color: "var(--text-secondary)" }}>
-            Endpoint: <code className="mono" style={{ color: "var(--cyan)" }}>POST /api/webhook/tradingview</code>
+            Endpoint: <code className="mono" style={{ color: "var(--cyan)" }}>POST /api/webhook/tradingview</code> (requires <code>TRADINGVIEW_SECRET</code> env var)
           </div>
+          <input
+            type="password"
+            className="input-field mono"
+            placeholder="Enter TRADINGVIEW_SECRET to test simulator"
+            value={tvSecretInput}
+            onChange={(e) => setTvSecretInput(e.target.value)}
+            aria-label="TradingView Webhook Test Secret"
+          />
           <div style={{ maxHeight: 240, overflowY: "auto" }}>
             {(connectorsData.recent_webhooks || []).length === 0 ? (
               <div style={{ color: "var(--text-muted)", fontSize: 11, padding: 10 }}>

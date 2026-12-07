@@ -80,6 +80,24 @@ def fetch_screener_sync(symbol: str) -> Dict[str, Any]:
     pros = [li.get_text(" ", strip=True) for li in soup.select(".pros li")][:5]
     cons = [li.get_text(" ", strip=True) for li in soup.select(".cons li")][:5]
 
+    # Latest Quarterly Results (#quarters table)
+    quarterly_latest: Dict[str, str] = {}
+    q_headers = [th.get_text(" ", strip=True) for th in soup.select("#quarters table thead th")]
+    latest_q_period = q_headers[-1] if len(q_headers) >= 2 else ""
+    for tr in soup.select("#quarters table tbody tr"):
+        cols = [td.get_text(" ", strip=True) for td in tr.select("td")]
+        if len(cols) >= 2:
+            metric = cols[0].replace("+", "").strip()
+            if metric in ("Sales", "Operating Profit", "OPM %", "Net Profit", "EPS in Rs"):
+                quarterly_latest[metric] = cols[-1]
+
+    # Top Peer Companies (#peers table)
+    peers: List[Dict[str, str]] = []
+    for tr in soup.select("#peers table tbody tr")[:5]:
+        cols = [td.get_text(" ", strip=True) for td in tr.select("td")]
+        if len(cols) >= 4:
+            peers.append({"name": cols[1], "cmp": cols[2], "pe": cols[3]})
+
     payload = {
         "available": True,
         "symbol": symbol,
@@ -87,6 +105,9 @@ def fetch_screener_sync(symbol: str) -> Dict[str, Any]:
         "url": used_url,
         "ratios": ratios,
         "shareholding": shareholding,
+        "quarterly_period": latest_q_period,
+        "quarterly_latest": quarterly_latest,
+        "peers": peers,
         "pros": pros,
         "cons": cons,
     }
