@@ -144,7 +144,7 @@ def test_multi_strategy_engines():
     }
     bundle = compute_all_strategies(tech["df"], tech["snapshot"], ml, quotes, nifty_pct=0.6, sector_pct=0.9, sector_rank=2)
     assert bundle["default_strategy"] == "jarvis_youtube"
-    for key in ("jarvis_youtube", "jane_street_quant", "blackrock_aladdin", "jpmorgan_momentum", "ml_ensemble"):
+    for key in ("jarvis_youtube", "stat_arb_engine", "risk_parity_engine", "momentum_engine", "ml_ensemble"):
         assert key in bundle["strategies"]
         assert bundle["strategies"][key]["risk_reward"] >= 1.2
 

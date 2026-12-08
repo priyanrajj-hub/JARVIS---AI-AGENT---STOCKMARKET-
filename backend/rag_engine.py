@@ -1,5 +1,7 @@
 """
-Zero-Hallucination Hybrid RAG & Verified Evidence Pipeline for J.A.R.V.I.S.
+Numerically Grounded Hybrid RAG & Verified Evidence Pipeline for J.A.R.V.I.S.
+Checks every response number against retrieved live evidence (reduces hallucination
+risk rather than guaranteeing zero errors).
 
 5-Stage Grounded Pipeline:
   1. Entity & Symbol Resolution (verifies ticker against live feed; refuses ungrounded tickers)
@@ -119,40 +121,39 @@ def _build_static_kb() -> List[Dict[str, str]]:
             ),
         },
         {
-            "id": "KB-QUANT-JANESTREET",
-            "title": "Jane Street Quant Methodology (OFI & Stat-Arb)",
+            "id": "KB-QUANT-STATARB",
+            "title": "Statistical Arbitrage Engine (OFI & Mean-Reversion)",
             "category": "Quant Algo",
             "content": (
-                "Jane Street quantitative market making focuses on Order-Flow Imbalance (OFI), ETF/index "
-                "arbitrage, VWAP Z-score mean reversion when Variance Ratio < 1.0, and tight liquidity sweep execution."
+                "The Statistical Arbitrage engine uses Order-Flow Imbalance (OFI), "
+                "VWAP Z-score mean reversion when Variance Ratio < 1.0, and tight liquidity sweep heuristics."
             ),
         },
         {
-            "id": "KB-QUANT-BLACKROCK",
-            "title": "BlackRock Aladdin Risk-Parity & Macro Regime",
-            "category": "Big 3 Algo",
+            "id": "KB-QUANT-RISKPARITY",
+            "title": "Risk-Parity Engine & Macro Regime",
+            "category": "Quant Algo",
             "content": (
-                "BlackRock Aladdin evaluates cross-asset macro regime (India VIX, Nifty breadth, Gold, global tech), "
+                "The Risk-Parity engine evaluates cross-asset macro regime (India VIX, Nifty breadth, Gold, global tech), "
                 "95% Historical Value-at-Risk (VaR), Sharpe proxy, and inverse-volatility position scaling."
             ),
         },
         {
-            "id": "KB-QUANT-JPMORGAN",
-            "title": "J.P. Morgan Institutional VWAP & Block Flow",
-            "category": "Big 3 Algo",
+            "id": "KB-QUANT-MOMENTUM",
+            "title": "Momentum Engine (VWAP & Volume Flow)",
+            "category": "Quant Algo",
             "content": (
-                "J.P. Morgan institutional execution desks track session VWAP benchmarks, block volume Z-score "
-                "accumulation spikes, ADX trend strength (>=23), and multi-EMA alignment."
+                "The Momentum engine tracks session VWAP benchmarks, volume Z-score spikes, "
+                "ADX trend strength (>=23), and multi-EMA alignment."
             ),
         },
         {
-            "id": "KB-SHARK-LEGENDS",
-            "title": "Famous Global & Indian Shark Frameworks",
-            "category": "Sharks KB",
+            "id": "KB-FLOW-FII-DII",
+            "title": "Indian Market FII/DII & Bulk Deal Framework",
+            "category": "Flows KB",
             "content": (
-                "Legendary investors (Warren Buffett moat value, Ray Dalio All-Weather risk parity, Michael Burry "
-                "contrarian, Cathie Wood AI innovation) and Indian market sharks (Rare Enterprises, Vijay Kedia, "
-                "Ashish Kacholia, Radhakishan Damani) focus on institutional accumulation, bulk deals, and sector leaders."
+                "Public FII/DII flows and NSE bulk/block deal tracking focus on earnings momentum, "
+                "cross-sector leadership, and relative volume confirmation."
             ),
         },
     ]
@@ -441,18 +442,18 @@ def _build_live_chunks(
 
         if stock_detail.get("strategy_options"):
             strats = stock_detail["strategy_options"]["strategies"]
-            js = strats.get("jane_street_quant", {})
-            br = strats.get("blackrock_aladdin", {})
-            jpm = strats.get("jpmorgan_momentum", {})
+            sa = strats.get("stat_arb_engine", {})
+            rp = strats.get("risk_parity_engine", {})
+            mom = strats.get("momentum_engine", {})
             chunks.append({
                 "id": "LIVE-ALGOS",
-                "title": f"Live Multi-Algo Signals ({stock_detail['symbol']})",
+                "title": f"Live Multi-Engine Signals ({stock_detail['symbol']})",
                 "category": "Live Quant Algos",
                 "content": (
-                    f"J.A.R.V.I.S. YouTube Default: {strats['jarvis_youtube']['action']} ({strats['jarvis_youtube']['conviction']}%). "
-                    f"Jane Street Quant: {js.get('action')} ({js.get('conviction')}%) OFI {js.get('quant_metrics', {}).get('ofi')}, VWAP Z {js.get('quant_metrics', {}).get('vwap_z')}. "
-                    f"BlackRock Aladdin: {br.get('action')} ({br.get('conviction')}%) VaR95 {br.get('quant_metrics', {}).get('var_95_pct')}%, Scale {br.get('quant_metrics', {}).get('risk_parity_scale')}x. "
-                    f"J.P. Morgan Institutional: {jpm.get('action')} ({jpm.get('conviction')}%) Block Vol Z {jpm.get('quant_metrics', {}).get('block_vol_z')}."
+                    f"J.A.R.V.I.S. Core: {strats['jarvis_youtube']['action']} (Score {strats['jarvis_youtube']['conviction']}). "
+                    f"Stat-Arb Engine: {sa.get('action')} (Score {sa.get('conviction')}) OFI {sa.get('quant_metrics', {}).get('ofi')}, VWAP Z {sa.get('quant_metrics', {}).get('vwap_z')}. "
+                    f"Risk-Parity Engine: {rp.get('action')} (Score {rp.get('conviction')}) VaR95 {rp.get('quant_metrics', {}).get('var_95_pct')}%, Scale {rp.get('quant_metrics', {}).get('risk_parity_scale')}x. "
+                    f"Momentum Engine: {mom.get('action')} (Score {mom.get('conviction')}) Vol Z {mom.get('quant_metrics', {}).get('block_vol_z')}."
                 ),
             })
 
@@ -470,9 +471,9 @@ def _build_live_chunks(
         s_heads = " | ".join(f"[{n['category']} - {n['sentiment']}] {n['title']}" for n in sharks_data["live_news"][:6])
         chunks.append({
             "id": "LIVE-SHARKS",
-            "title": f"Live Big 3, Quant & Shark News ({s_sum.get('overall', 'MIXED')})",
-            "category": "Live Institutional News",
-            "content": f"Institutional Sentiment: {s_sum.get('overall', 'MIXED')} ({s_sum.get('bullish_count', 0)} bullish vs {s_sum.get('bearish_count', 0)} bearish out of {s_sum.get('total', 0)}). Headlines: {s_heads}",
+            "title": f"Live Quant & FII/DII Flow News ({s_sum.get('overall', 'MIXED')})",
+            "category": "Live Market Flow News",
+            "content": f"Flow Sentiment: {s_sum.get('overall', 'MIXED')} ({s_sum.get('bullish_count', 0)} bullish vs {s_sum.get('bearish_count', 0)} bearish out of {s_sum.get('total', 0)}). Headlines: {s_heads}",
         })
 
     if screener_data and screener_data.get("available"):

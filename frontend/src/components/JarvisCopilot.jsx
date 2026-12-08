@@ -292,7 +292,7 @@ export default function JarvisCopilot({
                   Your Smart AI Copilot for Live Markets
                 </div>
                 <div style={{ fontSize: 10.5, color: "var(--text-secondary)", marginTop: 2 }}>
-                  Zero-Hallucination RAG · NSE · Gold/Silver /g · US Markets
+                  Numerically Grounded RAG (verified against live data) · NSE · Gold/Silver /g
                 </div>
                 <div className="copilot-prompt-grid">
                   {[
@@ -300,7 +300,7 @@ export default function JarvisCopilot({
                     ["US Markets, S&P 500 & NASDAQ Pulse", "US Markets"],
                     ["Check Heavyweight Sideways Conflict", "Heavyweight Conflict?"],
                     ["Top Screener Setups for ₹10K Capital", "Screener Fundamentals"],
-                    ["Big 3 (BlackRock, Jane St, JPM) Intel", "Big 3 & Sharks Intel?"],
+                    ["Stat-Arb, Risk-Parity & Flow Intel", "Stat-Arb & Risk-Parity Intel?"],
                     ["Best Intraday Longs & Sector Leaders", "Best Longs now"],
                   ].map(([label, q]) => (
                     <button key={q} className="copilot-prompt-card" onClick={() => sendMessage(q)}>

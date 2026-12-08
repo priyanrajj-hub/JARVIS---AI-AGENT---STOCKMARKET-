@@ -4,7 +4,7 @@ Combines cross-asset leading indicators (India VIX, Crude Oil, Gold Safe-Haven,
 US Tech Lead, US 10Y Yield, USD/INR, Fear & Greed) with Nifty Heavyweight
 Fracture & Breadth Velocity and Online Trends to detect impending drastic falls
 or drastic rises BEFORE they unfold.
-100% grounded in live online feeds — zero hallucination.
+Grounded in live online feeds.
 """
 
 from __future__ import annotations
@@ -98,11 +98,11 @@ def compute_early_warning(
     if vix_p >= 20.0 or vix_chg >= 6.0:
         score -= 16.0
         crash_prob += 24.0
-        signals.append({"name": "VIX Fear Spike", "bias": "RISK_OFF", "detail": f"India VIX {vix_p:.2f} ({vix_chg:+.2f}%) — institutional hedging surging"})
+        signals.append({"name": "VIX Fear Spike", "bias": "RISK_OFF", "detail": f"India VIX {vix_p:.2f} ({vix_chg:+.2f}%) — hedging demand surging"})
     elif vix_p <= 14.5 and vix_chg <= 0:
         score += 10.0
         surge_prob += 14.0
-        signals.append({"name": "Low VIX Calm", "bias": "BULLISH", "detail": f"India VIX {vix_p:.2f} ({vix_chg:+.2f}%) — low institutional fear"})
+        signals.append({"name": "Low VIX Calm", "bias": "BULLISH", "detail": f"India VIX {vix_p:.2f} ({vix_chg:+.2f}%) — low implied fear"})
     else:
         signals.append({"name": "VIX Neutral", "bias": "NEUTRAL", "detail": f"India VIX {vix_p:.2f} ({vix_chg:+.2f}%)"})
 

@@ -1,9 +1,9 @@
 """
 Hybrid Autonomous Paper-Trading Engine (Mon–Fri Market-Session Aware).
 Monitors Nifty 50, Sensex, Commodities (Gold, Silver, Crude Oil), India NSE Heavyweights,
-and Top US Mega-Caps. Validates top candidates with the ML+DL Predictor & Smoke
-Detector before auto-executing high-conviction (>=75%) paper trades under a
-unified thread-safe SQLite WAL lock (zero 'database is locked' errors).
+and Top US Mega-Caps. Validates top candidates with the ML Predictor & Smoke
+Detector before executing heuristic signal-score (>=75) paper trades under a
+SQLAlchemy transaction. Signal score is heuristic (NOT a calibrated probability).
 """
 
 from __future__ import annotations
@@ -79,7 +79,9 @@ def get_autobot_status() -> Dict[str, Any]:
         logs = sess.scalars(select(AutobotLog).order_by(desc(AutobotLog.id)).limit(15)).all()
         return {
             "enabled": bool(st.enabled) if st else True,
+            "min_signal_score": float(st.min_conviction) if st else 75.0,
             "min_conviction": float(st.min_conviction) if st else 75.0,
+            "score_note": "Heuristic signal score (0-100) from price momentum and intraday range position; NOT a calibrated win probability.",
             "max_positions": int(st.max_positions) if st else 6,
             "last_run_ist": st.last_run_ist if st else None,
             "sessions": get_all_market_sessions(),
@@ -89,6 +91,7 @@ def get_autobot_status() -> Dict[str, Any]:
                     "symbol": r.symbol,
                     "market": r.market,
                     "action": r.action,
+                    "signal_score": r.conviction,
                     "conviction": r.conviction,
                     "price": r.price,
                     "qty": r.qty,
@@ -128,7 +131,7 @@ def _score_quote_for_bot(q: Dict[str, Any]) -> Dict[str, Any]:
         side = "HOLD"
         conv = 50.0 + min(20.0, abs(pct) * 6.0)
 
-    return {"side": side, "conviction": round(conv, 1), "pos_in_range": round(pos_in_range, 2)}
+    return {"side": side, "signal_score": round(conv, 1), "conviction": round(conv, 1), "pos_in_range": round(pos_in_range, 2)}
 
 
 def _validate_candidate_with_ml_smoke(
@@ -189,8 +192,8 @@ def _validate_candidate_with_ml_smoke(
 def run_autobot_cycle(quotes: Dict[str, Dict[str, Any]], force_scan: bool = False) -> Dict[str, Any]:
     """
     Evaluate Nifty 50, Sensex, Commodities, India Heavyweights & US Mega-Caps.
-    Executes high-conviction (>= 75%) paper trades when the market is open Mon–Fri
-    (or when force_scan=True for live testing).
+    Executes signal-score (>= 75 heuristic threshold, NOT probability) paper trades
+    when the market is open Mon–Fri (or when force_scan=True).
     """
     state = get_autobot_status()
     if not state["enabled"] and not force_scan:

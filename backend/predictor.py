@@ -346,14 +346,14 @@ def detect_intraday_smoke(
         if bar_press <= -0.25:
             crash_pts += pts_v
             triggers.append({
-                "signal": "Institutional Supply / Rejection",
+                "signal": "High-Volume Supply / Rejection",
                 "bias": "CRASH_SMOKE",
                 "detail": f"Volume {v_ratio:.2f}x avg with heavy upper-wick selling pressure ({bar_press:+.2f})",
             })
         elif bar_press >= 0.25:
             surge_pts += pts_v
             triggers.append({
-                "signal": "Institutional Accumulation Burst",
+                "signal": "High-Volume Accumulation Burst",
                 "bias": "RISE_SMOKE",
                 "detail": f"Volume {v_ratio:.2f}x avg with strong close-near-high absorption ({bar_press:+.2f})",
             })

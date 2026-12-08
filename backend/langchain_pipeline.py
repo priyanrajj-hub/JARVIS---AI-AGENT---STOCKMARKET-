@@ -5,9 +5,9 @@ Builds a production LangChain Expression Language (LCEL) chain:
   ChatPromptTemplate -> Multi-Provider LLM (with_fallbacks) -> StrOutputParser
 with:
   - Callback tracing (provider, model, latency_ms, fallback count)
-  - Strict zero-hallucination system prompt bound to retrieved RAG chunks
+  - Numerically grounded system prompt bound to retrieved RAG chunks
   - Support for Google Gemini, OpenAI/OpenRouter, Groq, Hugging Face Router, and Ollama
-  - Graceful fallback to the Deterministic Live-Bound Engine when no LLM key is set
+  - Graceful fallback to the Deterministic Grounded Engine when no LLM key is set
     or if output guardrails detect ungrounded numbers.
 """
 
@@ -36,7 +36,7 @@ except Exception:  # pragma: no cover
 
 
 _SYSTEM_PROMPT = (
-    "You are J.A.R.V.I.S., an institutional zero-hallucination quantitative trading analyst.\n"
+    "You are J.A.R.V.I.S., a quantitative market analyst producing numerically grounded answers.\n"
     "STRICT GUARDRAIL RULES:\n"
     "1. Answer ONLY using facts, tickers, and numbers present in the EVIDENCE below.\n"
     "2. Cite chunk IDs inline like [LIVE-STOCK], [KB-VIDEO-02], [LIVE-SHARKS].\n"
@@ -175,7 +175,7 @@ def get_langchain_status() -> Dict[str, Any]:
     return {
         "framework": "langchain-core LCEL",
         "providers_configured": [{"provider": p, "model": m} for p, m, _ in providers],
-        "fallback_mode": "Deterministic Zero-Hallucination Engine",
+        "fallback_mode": "Deterministic Numerically Grounded Engine",
         "ready": True,
     }
 

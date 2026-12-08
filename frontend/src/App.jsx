@@ -335,7 +335,7 @@ export default function App() {
         product: "MIS",
         stop_loss: bp.stop_loss,
         target_price: bp.target_2,
-        notes: `AI ${bp.action} (Conv ${bp.conviction})`,
+        notes: `AI ${bp.action} (Score ${bp.signal_score ?? bp.conviction})`,
       });
       setActiveTab("paper");
     } catch (err) {
@@ -345,6 +345,23 @@ export default function App() {
 
   return (
     <div className="app-shell">
+      {/* Persistent Site-Wide Educational & SEBI Regulatory Disclaimer Banner */}
+      <div
+        role="note"
+        aria-label="Regulatory Disclaimer"
+        style={{
+          background: "rgba(245, 158, 11, 0.1)",
+          borderBottom: "1px solid rgba(245, 158, 11, 0.32)",
+          color: "#fde68a",
+          fontSize: 11,
+          padding: "5px 14px",
+          textAlign: "center",
+          lineHeight: 1.4,
+        }}
+      >
+        <strong>Disclaimer:</strong> Educational and paper-trading tool. Not investment advice. Not SEBI-registered. Data may be delayed or inaccurate.
+      </div>
+
       {/* Top Benchmark Ticker Bar */}
       <header className="top-bar">
         <div className="brand">

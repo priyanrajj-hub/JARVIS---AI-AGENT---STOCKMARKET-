@@ -1,9 +1,9 @@
 """
-J.A.R.V.I.S. AI Co-Pilot — Zero-Hallucination RAG Analyst.
+J.A.R.V.I.S. AI Co-Pilot — Numerically Grounded Hybrid RAG Analyst.
 Orchestrates:
   Stage 1: Entity & Symbol Resolution (refuses unknown/ungrounded symbols)
   Stage 2: Hybrid RAG Retrieval over Strategy KB + Live Market Chunks
-  Stage 3: Grounded Synthesis (deterministic live-bound or strict-prompt Gemini)
+  Stage 3: Numerically Grounded Synthesis (deterministic or strict-prompt LLM)
   Stage 4: Numeric & Citation Guardrail Verification
 """
 
@@ -135,25 +135,25 @@ async def answer_jarvis_query(
         nifty_price = nifty["price"] if nifty else 0.0
         vlogic = market_overview.get("video_logic") or {}
 
-        if any(k in q for k in ("blackrock", "jane street", "jpmorgan", "jp morgan", "shark", "quant", "buffett", "dalio", "burry", "cathie", "fii", "dii", "aladdin", "citadel", "celebrity", "algo")):
+        if any(k in q for k in ("stat-arb", "stat arb", "risk-parity", "risk parity", "momentum", "shark", "quant", "fii", "dii", "macro", "algo")):
             s_sum = (sharks_data or {}).get("sentiment_summary", {})
             s_news = (sharks_data or {}).get("live_news", [])[:4]
             lines = [
-                f"**Big 3, Quants & Famous Sharks Intelligence** `[LIVE-SHARKS]` `[KB-QUANT-BLACKROCK]` `[KB-QUANT-JANESTREET]` `[KB-QUANT-JPMORGAN]`",
-                f"- **Institutional News Sentiment:** `{s_sum.get('overall', 'MIXED')}` ({s_sum.get('bullish_count', 0)} bullish vs {s_sum.get('bearish_count', 0)} bearish out of {s_sum.get('total', 0)} live headlines).",
+                f"**Multi-Engine Quant & Public Flow Intelligence** `[LIVE-SHARKS]` `[KB-QUANT-STATARB]` `[KB-QUANT-RISKPARITY]` `[KB-QUANT-MOMENTUM]`",
+                f"- **Public Flow News Sentiment:** `{s_sum.get('overall', 'MIXED')}` ({s_sum.get('bullish_count', 0)} bullish vs {s_sum.get('bearish_count', 0)} bearish out of {s_sum.get('total', 0)} live headlines).",
             ]
             if stock_detail and stock_detail.get("strategy_options"):
                 strats = stock_detail["strategy_options"]["strategies"]
-                js = strats.get("jane_street_quant", {})
-                br = strats.get("blackrock_aladdin", {})
-                jpm = strats.get("jpmorgan_momentum", {})
+                sa = strats.get("stat_arb_engine", {})
+                rp = strats.get("risk_parity_engine", {})
+                mom = strats.get("momentum_engine", {})
                 lines.extend([
                     "",
-                    f"**Multi-Algo Live Comparison for `{target_sym}`:**",
-                    f"- **J.A.R.V.I.S. (YouTube Default):** `{strats['jarvis_youtube']['action']}` ({strats['jarvis_youtube']['conviction']}%)",
-                    f"- **Jane Street Quant (OFI/Stat-Arb):** `{js.get('action')}` ({js.get('conviction')}%) | OFI `{js.get('quant_metrics', {}).get('ofi')}`, VWAP Z `{js.get('quant_metrics', {}).get('vwap_z')}`",
-                    f"- **BlackRock Aladdin (Risk-Parity):** `{br.get('action')}` ({br.get('conviction')}%) | VaR95 `{br.get('quant_metrics', {}).get('var_95_pct')}%`, Scale `{br.get('quant_metrics', {}).get('risk_parity_scale')}x`",
-                    f"- **J.P. Morgan Institutional:** `{jpm.get('action')}` ({jpm.get('conviction')}%) | Block Vol Z `{jpm.get('quant_metrics', {}).get('block_vol_z')}`",
+                    f"**Multi-Engine Heuristic Comparison for `{target_sym}`:**",
+                    f"- **J.A.R.V.I.S. Core (Default):** `{strats['jarvis_youtube']['action']}` (Signal Score {strats['jarvis_youtube']['conviction']})",
+                    f"- **Statistical Arbitrage Engine (OFI/Mean-Reversion):** `{sa.get('action')}` (Score {sa.get('conviction')}) | OFI `{sa.get('quant_metrics', {}).get('ofi')}`, VWAP Z `{sa.get('quant_metrics', {}).get('vwap_z')}`",
+                    f"- **Risk-Parity Engine (Macro & VaR):** `{rp.get('action')}` (Score {rp.get('conviction')}) | VaR95 `{rp.get('quant_metrics', {}).get('var_95_pct')}%`, Scale `{rp.get('quant_metrics', {}).get('risk_parity_scale')}x`",
+                    f"- **Momentum Engine (VWAP & Flow):** `{mom.get('action')}` (Score {mom.get('conviction')}) | Vol Z `{mom.get('quant_metrics', {}).get('block_vol_z')}`",
                 ])
             if s_news:
                 lines.append("")

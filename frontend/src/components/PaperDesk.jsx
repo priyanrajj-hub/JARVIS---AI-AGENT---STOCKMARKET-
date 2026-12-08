@@ -100,8 +100,12 @@ export default function PaperDesk({
             <Bot size={15} className="cyan" />
             Hybrid Auto-Bot — Nifty 50, Sensex, Commodities &amp; US (Mon–Fri)
             {botStatus && (
-              <span className={`badge ${botStatus.enabled ? "badge-green" : "badge-muted"}`} style={{ fontSize: 9 }}>
-                {botStatus.enabled ? "AUTO-BOT ACTIVE (>=75%)" : "PAUSED"}
+              <span
+                className={`badge ${botStatus.enabled ? "badge-green" : "badge-muted"}`}
+                style={{ fontSize: 9 }}
+                title="Heuristic signal score (0-100) from intraday momentum & range position — NOT a calibrated win probability."
+              >
+                {botStatus.enabled ? `AUTO-BOT ACTIVE (SCORE >=${botStatus.min_signal_score ?? botStatus.min_conviction ?? 75})` : "PAUSED"}
               </span>
             )}
           </div>
@@ -182,7 +186,7 @@ export default function PaperDesk({
                   <th>Asset</th>
                   <th>Market</th>
                   <th>Side</th>
-                  <th>Conv</th>
+                  <th title="Heuristic signal score (0-100) based on momentum & range position — NOT a probability">Signal Score (?)</th>
                   <th>Price</th>
                   <th>Status</th>
                   <th>Reason</th>
@@ -194,7 +198,7 @@ export default function PaperDesk({
                     <td style={{ fontWeight: 700 }}>{lg.symbol}</td>
                     <td><span className="badge badge-muted" style={{ fontSize: 9 }}>{lg.market}</span></td>
                     <td><span className={`badge ${lg.action === "LONG" ? "badge-green" : "badge-red"}`}>{lg.action}</span></td>
-                    <td className="mono">{lg.conviction}%</td>
+                    <td className="mono" title="Heuristic signal score (NOT a win probability)">{lg.signal_score ?? lg.conviction}</td>
                     <td className="mono">{lg.price}</td>
                     <td><span className={`badge ${lg.status === "EXECUTED" ? "badge-cyan" : "badge-amber"}`}>{lg.status}</span></td>
                     <td style={{ fontSize: 10, color: "var(--text-muted)" }}>{lg.reason}</td>

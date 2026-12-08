@@ -2,7 +2,7 @@
 Plugins, Webhooks & External Connectors Manager (SQLite Persisted).
 Supports:
   - Live NSE & Global Feeds + Live CoinGecko Crypto Feed (USD/INR)
-  - Zero-Hallucination RAG + Optional Google Gemini / OpenAI-compatible LLM Synthesis
+  - Numerically Grounded RAG (verified against live data) + Optional Gemini / OpenAI Synthesis
   - Telegram Bot Alerts + Discord / Slack / Custom Webhook Alerts
   - TradingView Live Webhook Receiver & Event Log
   - Broker Bridges (Zerodha Kite, DhanHQ, Alpaca US, Delta Exchange India) with Paper Live Fallback
@@ -538,10 +538,10 @@ def get_connectors_overview() -> Dict[str, Any]:
             },
             {
                 "id": "rag_verifier",
-                "name": "Zero-Hallucination RAG Pipeline",
+                "name": "Numerically Grounded RAG Pipeline",
                 "category": "AI & Verification",
                 "status": "CONNECTED",
-                "detail": "TF-IDF hybrid retrieval + live snapshot binding + numeric verifier",
+                "detail": "TF-IDF hybrid retrieval + live snapshot binding + numeric verifier (reduces hallucinations)",
             },
             {
                 "id": "coderabbit",
@@ -555,7 +555,7 @@ def get_connectors_overview() -> Dict[str, Any]:
                 "name": "Google Gemini Grounded Synthesis",
                 "category": "AI & Verification",
                 "status": "CONNECTED" if gemini_key else "OPTIONAL",
-                "detail": "Gemini key active (bound to RAG verifier)" if gemini_key else "Deterministic zero-hallucination engine active (add key for LLM prose)",
+                "detail": "Gemini key active (verified against live data)" if gemini_key else "Deterministic numerically grounded engine active (set GEMINI_API_KEY env for LLM prose)",
             },
             {
                 "id": "openai_llm",
@@ -713,7 +713,7 @@ def get_connectors_overview() -> Dict[str, Any]:
                 "name": "Polygon.io US Equities & Options",
                 "category": "Market Data",
                 "status": "CONNECTED" if polygon_key else "OPTIONAL",
-                "detail": "Polygon.io institutional US tick/aggregates active" if polygon_key else "Optional US institutional market data key",
+                "detail": "Polygon.io US tick/aggregates active" if polygon_key else "Optional US market data API key",
             },
             {
                 "id": "twelvedata_api",
@@ -790,7 +790,7 @@ def gemini_grounded_synthesis(query: str, retrieved_chunks: List[Dict[str, Any]]
     """
     context_str = "\n\n".join(f"[{c['id']}] {c['title']}: {c['content']}" for c in retrieved_chunks)
     prompt = (
-        "You are J.A.R.V.I.S., a strict zero-hallucination trading analyst.\n"
+        "You are J.A.R.V.I.S., a quantitative analyst producing numerically grounded answers (verified against live data).\n"
         "RULES:\n"
         "1. Answer ONLY using facts and numbers present in the EVIDENCE below.\n"
         "2. Cite chunk IDs inline like [LIVE-STOCK], [KB-VIDEO-02].\n"

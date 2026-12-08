@@ -4,13 +4,8 @@ import SymbolLogo from "./SymbolLogo";
 
 function getSharkDomain(name = "") {
   const n = name.toLowerCase();
-  if (n.includes("blackrock")) return "blackrock.com";
-  if (n.includes("jane street")) return "janestreet.com";
-  if (n.includes("j.p. morgan") || n.includes("jpmorgan")) return "jpmorganchase.com";
-  if (n.includes("dalio") || n.includes("bridgewater")) return "bridgewater.com";
-  if (n.includes("simons") || n.includes("renaissance")) return "rentec.com";
-  if (n.includes("damani") || n.includes("dmart")) return "dmartindia.com";
-  if (n.includes("citadel")) return "citadel.com";
+  if (n.includes("india") || n.includes("nse")) return "nseindia.com";
+  if (n.includes("global")) return "finance.yahoo.com";
   return "";
 }
 
@@ -35,10 +30,10 @@ export default function SharksHub({ sharksData, stockData, onSelectStock, onSele
             <div>
               <div className="card-title">
                 <Sparkles size={15} className="cyan" />
-                Multi-Algo Strategy Matrix — {stockData.symbol} (Default: J.A.R.V.I.S. YouTube Logic)
+                Multi-Engine Strategy Matrix — {stockData.symbol} (Default: J.A.R.V.I.S. Core Top-Down)
               </div>
               <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 2 }}>
-                Compare J.A.R.V.I.S. YouTube Top-Down Logic side-by-side against Jane Street, BlackRock Aladdin, J.P. Morgan & AI ML models.
+                Compare J.A.R.V.I.S. Core Top-Down Logic side-by-side against Statistical Arbitrage, Risk-Parity, Momentum &amp; AI ML heuristics.
               </div>
             </div>
           </div>
@@ -49,7 +44,7 @@ export default function SharksHub({ sharksData, stockData, onSelectStock, onSele
                 <tr>
                   <th>Strategy Engine</th>
                   <th>Verdict</th>
-                  <th>Conviction</th>
+                  <th title="Heuristic signal score (0-100) — NOT a calibrated win probability">Signal Score</th>
                   <th>Regime</th>
                   <th>Stop Loss → Target 2</th>
                   <th>Key Quant Metrics</th>
@@ -83,7 +78,7 @@ export default function SharksHub({ sharksData, stockData, onSelectStock, onSele
                           {st.action}
                         </span>
                       </td>
-                      <td className="mono" style={{ fontWeight: 800 }}>{st.conviction}%</td>
+                      <td className="mono" style={{ fontWeight: 800 }} title="Heuristic score (NOT a probability)">{st.signal_score ?? st.conviction}</td>
                       <td style={{ fontSize: 11 }}>{st.regime}</td>
                       <td className="mono" style={{ fontSize: 11 }}>
                         <span className="neg">{st.stop_loss}</span> → <span className="pos">{st.target_2}</span> (1:{st.risk_reward})
@@ -113,7 +108,7 @@ export default function SharksHub({ sharksData, stockData, onSelectStock, onSele
         <div className="card-header">
           <div className="card-title">
             <Building2 size={15} className="cyan" />
-            Big 3, Quant Sharks & Legendary Investors Intelligence
+            Quantitative Strategy Archetypes &amp; Public Flow Feeds
           </div>
           <button className="btn btn-sm" onClick={onRefresh}>
             <RefreshCw size={12} /> Sync Live Intel
@@ -166,15 +161,15 @@ export default function SharksHub({ sharksData, stockData, onSelectStock, onSele
         </div>
       </div>
 
-      {/* 3. Live Online Institutional, FII/DII & Famous Investor News */}
+      {/* 3. Live Online FII/DII & Market Flow News */}
       <div className="card">
         <div className="card-header" style={{ flexWrap: "wrap" }}>
           <div className="card-title">
             <Newspaper size={15} className="cyan" />
-            Live Online Institutional, FII/DII & Big Sharks News ({sentSum.overall || "LIVE"})
+            Live Online Market, FII/DII &amp; Macro Flow News ({sentSum.overall || "LIVE"})
           </div>
           <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
-            {["ALL", "Big 3 & Quants", "FII / DII & NSE", "Famous Investors", "Indian Sharks"].map((cat) => (
+            {["ALL", "Macro & Flows", "FII / DII & NSE", "Global Markets", "India Bulk Deals"].map((cat) => (
               <button
                 key={cat}
                 className={`chip ${newsFilter === cat ? "active" : ""}`}

@@ -1,10 +1,10 @@
 """
-Multi-Strategy Algo Engine:
+Multi-Strategy Quantitative Engine:
   1. jarvis_youtube (DEFAULT): Exact Video 25YYLfgI0Kk Top-Down Heavyweight Logic
-  2. jane_street_quant: Order-Flow Imbalance (OFI), VWAP Z-Score & Variance Ratio Stat-Arb
-  3. blackrock_aladdin: Macro Risk-Parity, VIX/Cross-Asset Regime & 95% Historical VaR
-  4. jpmorgan_momentum: Institutional VWAP Benchmark, Block Volume Z-Score & ADX Trend
-  5. ml_ensemble: Walk-Forward HistGradientBoosting + Ridge & Monte Carlo Cone
+  2. stat_arb_engine: Order-Flow Imbalance (OFI), VWAP Z-Score & Variance Ratio Mean-Reversion
+  3. risk_parity_engine: Macro Risk-Parity, VIX/Cross-Asset Regime & 95% Historical VaR
+  4. momentum_engine: VWAP Benchmark, Block Volume Z-Score & ADX Trend Momentum
+  5. ml_ensemble: Purged Walk-Forward ML Ensemble + Monte Carlo Cone
 """
 
 from __future__ import annotations
@@ -18,38 +18,38 @@ from .predictor import generate_trade_blueprint
 STRATEGY_CATALOG = [
     {
         "id": "jarvis_youtube",
-        "name": "J.A.R.V.I.S. Core (YouTube Top-Down)",
+        "name": "J.A.R.V.I.S. Core (Top-Down Logic)",
         "badge": "DEFAULT",
         "short": "J.A.R.V.I.S. Core",
-        "description": "Video 25YYLfgI0Kk logic: Nifty Heavyweight Tug-of-War, 0.4%/1.5% thresholds, Sideways Conflict & S/R Zones.",
+        "description": "Heavyweight Tug-of-War, 0.4%/1.5% thresholds, Sideways Conflict & S/R Zones.",
     },
     {
-        "id": "jane_street_quant",
-        "name": "Jane Street Quant (OFI & Stat-Arb)",
-        "badge": "QUANT",
-        "short": "Jane Street",
+        "id": "stat_arb_engine",
+        "name": "Statistical Arbitrage Engine",
+        "badge": "STAT-ARB",
+        "short": "Stat-Arb",
         "description": "Order-Flow Imbalance (OFI), VWAP Z-Score mean reversion, Variance Ratio & liquidity sweep signals.",
     },
     {
-        "id": "blackrock_aladdin",
-        "name": "BlackRock Aladdin (Risk-Parity & VaR)",
+        "id": "risk_parity_engine",
+        "name": "Risk-Parity Engine",
         "badge": "RISK",
-        "short": "BlackRock",
-        "description": "Cross-asset macro regime (VIX, Breadth, Gold, BTC), 95% Historical VaR, Sharpe & inverse-vol sizing.",
+        "short": "Risk-Parity",
+        "description": "Cross-asset macro regime (VIX, Breadth, Gold, BTC), 95% Historical VaR, Sharpe proxy & inverse-vol sizing.",
     },
     {
-        "id": "jpmorgan_momentum",
-        "name": "J.P. Morgan Institutional Flow",
-        "badge": "INST",
-        "short": "J.P. Morgan",
-        "description": "VWAP institutional benchmark, block volume Z-score spikes, EMA 9/21/50 & ADX trend momentum.",
+        "id": "momentum_engine",
+        "name": "Momentum Engine",
+        "badge": "MOMENTUM",
+        "short": "Momentum",
+        "description": "VWAP benchmark, block volume Z-score spikes, EMA 9/21/50 & ADX trend momentum.",
     },
     {
         "id": "ml_ensemble",
         "name": "AI Walk-Forward ML & Monte Carlo",
         "badge": "AI ML",
         "short": "AI ML",
-        "description": "Pure out-of-sample HistGradientBoosting + Ridge forecast & 400-path Monte Carlo volatility cone.",
+        "description": "Purged walk-forward ML ensemble forecast & Monte Carlo volatility cone.",
     },
 ]
 
@@ -99,7 +99,7 @@ def compute_all_strategies(
     is_sideways_conflict: bool = False,
     is_top3_heavyweight: bool = False,
 ) -> Dict[str, Any]:
-    """Compute primary J.A.R.V.I.S. YouTube blueprint + all 4 institutional/quant strategy options."""
+    """Compute primary J.A.R.V.I.S. Core blueprint + all 4 quantitative strategy engines."""
     price = float(snapshot["price"])
     vwap = float(snapshot["vwap"])
     atr = float(snapshot["atr14"])
@@ -181,23 +181,24 @@ def compute_all_strategies(
 
     js_act, js_dir, js_conv = _verdict_from_scores(js_bull, js_bear)
     js_lv = _make_levels(price, atr, js_dir, snapshot, sl_mult=1.25, rr1=1.4, rr2=2.2)
-    jane_street_bp = {
-        "strategy_id": "jane_street_quant",
-        "strategy_name": "Jane Street Quant (OFI & Stat-Arb)",
+    stat_arb_bp = {
+        "strategy_id": "stat_arb_engine",
+        "strategy_name": "Statistical Arbitrage Engine",
         "action": js_act,
         "direction": js_dir,
         "conviction": js_conv,
+        "signal_score": js_conv,
         "bull_score": round(js_bull, 1),
         "bear_score": round(js_bear, 1),
         "regime": "MEAN-REVERTING" if vr < 0.95 else "MOMENTUM-FLOW",
         "entry": round(price, 2),
         **js_lv,
-        "trailing_rule": f"Market-maker tight stop; scale 50% at T1 ({js_lv['target_1']}).",
+        "trailing_rule": f"Tight stat-arb stop; scale 50% at T1 ({js_lv['target_1']}).",
         "factors": js_factors,
         "quant_metrics": {"ofi": round(ofi_norm, 3), "vwap_z": round(vwap_z, 2), "variance_ratio": round(vr, 2)},
     }
 
-    # 3. BlackRock Aladdin: Macro Risk-Parity, VIX, Cross-Asset & 95% Historical VaR
+    # 3. Risk-Parity Engine: Macro Risk-Parity, VIX, Cross-Asset & 95% Historical VaR
     vix = float(quotes.get("^INDIAVIX", {}).get("price", 15.0))
     gold_pct = float(quotes.get("GC=F", {}).get("pct_change", 0.0))
     nvda_pct = float(quotes.get("NVDA", {}).get("pct_change", 0.0))
@@ -216,7 +217,7 @@ def compute_all_strategies(
     br_bull = 28.0
     br_bear = 28.0
     br_factors: List[Dict[str, str]] = [
-        {"factor": "Aladdin Macro Regime", "status": "BULLISH" if macro_risk_on >= 1 else ("BEARISH" if macro_risk_on <= -1 else "NEUTRAL"), "detail": f"VIX {vix:.2f} ({vol_regime}) | Nifty {nifty_pct:+.2f}% | Gold {gold_pct:+.2f}%"},
+        {"factor": "Cross-Asset Macro Regime", "status": "BULLISH" if macro_risk_on >= 1 else ("BEARISH" if macro_risk_on <= -1 else "NEUTRAL"), "detail": f"VIX {vix:.2f} ({vol_regime}) | Nifty {nifty_pct:+.2f}% | Gold {gold_pct:+.2f}%"},
         {"factor": "95% Value-at-Risk (VaR)", "status": "NEUTRAL", "detail": f"Bar VaR(95%): {hist_var_95:.2f}% | Risk-Parity Size Factor: {risk_parity_scale}x"},
         {"factor": "Sharpe & Trend Alignment", "status": "BULLISH" if sharpe_proxy > 0.4 and snapshot["ema9"] > snapshot["ema21"] else ("BEARISH" if sharpe_proxy < -0.4 and snapshot["ema9"] < snapshot["ema21"] else "NEUTRAL"), "detail": f"Intraday Sharpe Proxy: {sharpe_proxy:+.2f} | Sector Rank #{sector_rank or '-'}/15"},
     ]
@@ -231,12 +232,13 @@ def compute_all_strategies(
 
     br_act, br_dir, br_conv = _verdict_from_scores(br_bull, br_bear)
     br_lv = _make_levels(price, atr, br_dir, snapshot, sl_mult=1.8, rr1=1.6, rr2=2.8)
-    blackrock_bp = {
-        "strategy_id": "blackrock_aladdin",
-        "strategy_name": "BlackRock Aladdin (Risk-Parity & VaR)",
+    risk_parity_bp = {
+        "strategy_id": "risk_parity_engine",
+        "strategy_name": "Risk-Parity Engine",
         "action": br_act,
         "direction": br_dir,
         "conviction": br_conv,
+        "signal_score": br_conv,
         "bull_score": round(br_bull, 1),
         "bear_score": round(br_bear, 1),
         "regime": vol_regime,
@@ -247,7 +249,7 @@ def compute_all_strategies(
         "quant_metrics": {"var_95_pct": round(hist_var_95, 3), "sharpe_proxy": round(sharpe_proxy, 2), "risk_parity_scale": risk_parity_scale},
     }
 
-    # 4. J.P. Morgan Institutional Flow: VWAP Benchmark + Block Volume Z-Score + ADX
+    # 4. Momentum Engine: VWAP Benchmark + Block Volume Z-Score + ADX
     vol_mean = float(np.mean(vol[-25:])) if len(vol) >= 5 else float(vol[-1])
     vol_std = float(np.std(vol[-25:])) if len(vol) >= 5 else 1.0
     block_vol_z = float((vol[-1] - vol_mean) / max(vol_std, 1.0))
@@ -257,41 +259,42 @@ def compute_all_strategies(
     jpm_factors: List[Dict[str, str]] = []
     if price > vwap and snapshot["ema9"] > snapshot["ema21"] and snapshot["ema21"] > snapshot["ema50"]:
         jpm_bull += 28
-        jpm_factors.append({"factor": "Institutional VWAP & Stack", "status": "BULLISH", "detail": f"Price > VWAP ({vwap}) & EMA9 > EMA21 > EMA50"})
+        jpm_factors.append({"factor": "VWAP & EMA Stack", "status": "BULLISH", "detail": f"Price > VWAP ({vwap}) & EMA9 > EMA21 > EMA50"})
     elif price < vwap and snapshot["ema9"] < snapshot["ema21"] and snapshot["ema21"] < snapshot["ema50"]:
         jpm_bear += 28
-        jpm_factors.append({"factor": "Institutional VWAP & Stack", "status": "BEARISH", "detail": f"Price < VWAP ({vwap}) & EMA9 < EMA21 < EMA50"})
+        jpm_factors.append({"factor": "VWAP & EMA Stack", "status": "BEARISH", "detail": f"Price < VWAP ({vwap}) & EMA9 < EMA21 < EMA50"})
     else:
         if price >= vwap:
             jpm_bull += 12
         else:
             jpm_bear += 12
-        jpm_factors.append({"factor": "Institutional VWAP & Stack", "status": "BULLISH" if price >= vwap else "BEARISH", "detail": f"VWAP {vwap}, EMA21 {snapshot['ema21']}"})
+        jpm_factors.append({"factor": "VWAP & EMA Stack", "status": "BULLISH" if price >= vwap else "BEARISH", "detail": f"VWAP {vwap}, EMA21 {snapshot['ema21']}"})
 
     if adx >= 23 and rvol >= 1.15:
         if snapshot["supertrend_bias"] == "BULLISH":
             jpm_bull += 24
         else:
             jpm_bear += 24
-        jpm_factors.append({"factor": "ADX & Block Flow", "status": snapshot["supertrend_bias"], "detail": f"ADX {adx:.1f} strong trend | RVOL {rvol:.2f}x | Block Vol Z={block_vol_z:+.2f}"})
+        jpm_factors.append({"factor": "ADX & Volume Spike", "status": snapshot["supertrend_bias"], "detail": f"ADX {adx:.1f} strong trend | RVOL {rvol:.2f}x | Vol Z={block_vol_z:+.2f}"})
     else:
-        jpm_factors.append({"factor": "ADX & Block Flow", "status": "NEUTRAL", "detail": f"ADX {adx:.1f} | RVOL {rvol:.2f}x | Block Vol Z={block_vol_z:+.2f}"})
+        jpm_factors.append({"factor": "ADX & Volume Spike", "status": "NEUTRAL", "detail": f"ADX {adx:.1f} | RVOL {rvol:.2f}x | Vol Z={block_vol_z:+.2f}"})
 
     jpm_factors.append({"factor": "RSI Momentum Window", "status": "BULLISH" if 52 <= rsi <= 72 else ("BEARISH" if 28 <= rsi <= 48 else "NEUTRAL"), "detail": f"RSI(14) at {rsi:.1f}"})
     jpm_act, jpm_dir, jpm_conv = _verdict_from_scores(jpm_bull, jpm_bear)
     jpm_lv = _make_levels(price, atr, jpm_dir, snapshot, sl_mult=1.5, rr1=1.5, rr2=2.5)
-    jpmorgan_bp = {
-        "strategy_id": "jpmorgan_momentum",
-        "strategy_name": "J.P. Morgan Institutional Flow",
+    momentum_bp = {
+        "strategy_id": "momentum_engine",
+        "strategy_name": "Momentum Engine",
         "action": jpm_act,
         "direction": jpm_dir,
         "conviction": jpm_conv,
+        "signal_score": jpm_conv,
         "bull_score": round(jpm_bull, 1),
         "bear_score": round(jpm_bear, 1),
-        "regime": "INSTITUTIONAL TREND" if adx >= 23 else "CONSOLIDATION",
+        "regime": "TREND BREAKOUT" if adx >= 23 else "CONSOLIDATION",
         "entry": round(price, 2),
         **jpm_lv,
-        "trailing_rule": f"Follow VWAP ({vwap}) institutional trail once T1 ({jpm_lv['target_1']}) clears.",
+        "trailing_rule": f"Follow VWAP ({vwap}) trailing stop once T1 ({jpm_lv['target_1']}) clears.",
         "factors": jpm_factors,
         "quant_metrics": {"block_vol_z": round(block_vol_z, 2), "adx14": round(adx, 1), "rvol": rvol},
     }
@@ -327,9 +330,9 @@ def compute_all_strategies(
         "catalog": STRATEGY_CATALOG,
         "strategies": {
             "jarvis_youtube": jarvis_bp,
-            "jane_street_quant": jane_street_bp,
-            "blackrock_aladdin": blackrock_bp,
-            "jpmorgan_momentum": jpmorgan_bp,
+            "stat_arb_engine": stat_arb_bp,
+            "risk_parity_engine": risk_parity_bp,
+            "momentum_engine": momentum_bp,
             "ml_ensemble": ml_bp,
         },
     }

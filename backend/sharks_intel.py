@@ -1,8 +1,7 @@
 """
-Big Sharks, Institutional Funds & Famous Investors Live Intelligence Engine.
-Combines verified public quant/value methodologies (BlackRock, Jane Street,
-J.P. Morgan, Citadel, Renaissance, Warren Buffett, Ray Dalio, Indian Sharks)
-with LIVE real-time online news & FII/DII institutional RSS feeds.
+Market Strategy Archetypes & Public FII/DII News Intelligence Engine.
+Combines transparent textbook quant heuristics (Stat-Arb, Risk-Parity, Momentum,
+Value/Macro) with public Google News RSS headlines on FII/DII & equity flows.
 """
 
 from __future__ import annotations
@@ -23,57 +22,57 @@ _SHARKS_CACHE: Tuple[float, Dict[str, Any]] | None = None
 
 BIG_SHARK_PROFILES = [
     {
-        "id": "blackrock",
-        "name": "BlackRock (Aladdin)",
-        "tier": "BIG 3",
-        "aum_focus": "Global ETFs, Macro Risk-Parity & Aladdin Factor Risk",
-        "key_figures": "Larry Fink",
-        "core_algo": "Multi-factor risk decomposition (VIX, Rates, Credit, VaR 95%) & passive/active index flows.",
+        "id": "risk_parity_macro",
+        "name": "Risk-Parity & Cross-Asset Macro",
+        "tier": "RISK ENGINE",
+        "aum_focus": "Multi-Factor Risk Budgeting, VIX Volatility Scaling & 95% Historical VaR",
+        "key_figures": "Public Risk-Parity Literature",
+        "core_algo": "Multi-factor risk decomposition (VIX, Rates, VaR 95%) & inverse-volatility sizing.",
         "watch_tickers": ["RELIANCE.NS", "HDFCBANK.NS", "INFY.NS", "NVDA"],
     },
     {
-        "id": "jane_street",
-        "name": "Jane Street",
-        "tier": "QUANT SHARK",
-        "aum_focus": "Quantitative Market Making, ETF Arbitrage & Options Volatility",
-        "key_figures": "Quant Desk",
-        "core_algo": "Order-Flow Imbalance (OFI), statistical arbitrage mean-reversion, microstructure spread capture.",
+        "id": "stat_arb_ofi",
+        "name": "Statistical Arbitrage & Order-Flow",
+        "tier": "STAT-ARB",
+        "aum_focus": "Order-Flow Imbalance (OFI), VWAP Mean-Reversion & Microstructure Spreads",
+        "key_figures": "Market Microstructure Heuristics",
+        "core_algo": "Order-Flow Imbalance (OFI), VWAP Z-score mean-reversion, variance-ratio regimes.",
         "watch_tickers": ["^NSEBANK", "^NSEI", "HDFCBANK.NS", "ICICIBANK.NS"],
     },
     {
-        "id": "jpmorgan",
-        "name": "J.P. Morgan",
-        "tier": "BIG 3",
-        "aum_focus": "Institutional Prime Brokerage, LOXM Execution & Global Macro",
-        "key_figures": "Jamie Dimon",
-        "core_algo": "VWAP/TWAP execution minimization, deep liquidity block detection & cross-sector momentum.",
+        "id": "momentum_vwap",
+        "name": "Momentum & Volume-Weighted Flow",
+        "tier": "MOMENTUM",
+        "aum_focus": "VWAP Benchmarks, Volume Z-Score Spikes & Multi-EMA Trend Breaks",
+        "key_figures": "Systematic Trend Literature",
+        "core_algo": "Session VWAP benchmark alignment, volume Z-score surges & ADX trend momentum.",
         "watch_tickers": ["ICICIBANK.NS", "TCS.NS", "BHARTIARTL.NS", "AAPL"],
     },
     {
-        "id": "citadel_rentech",
-        "name": "Citadel & Renaissance Tech",
-        "tier": "QUANT SHARK",
-        "aum_focus": "Multi-Manager Pod Trading & Medallion Stat-Arb",
-        "key_figures": "Ken Griffin · Jim Simons Legacy",
-        "core_algo": "Short-horizon non-linear ML pattern extraction, variance-ratio regimes & market-neutral alpha.",
+        "id": "factor_ml",
+        "name": "Systematic Factor & Walk-Forward ML",
+        "tier": "AI ML",
+        "aum_focus": "Non-Linear Short-Horizon Returns & Cross-Sectional Factor Ranking",
+        "key_figures": "TimeSeriesSplit + Huber Ensemble",
+        "core_algo": "Purged walk-forward regression/classification with Monte Carlo scenario cones.",
         "watch_tickers": ["NVDA", "INFY.NS", "BAJFINANCE.NS", "TRENT.NS"],
     },
     {
-        "id": "global_legends",
-        "name": "Berkshire · Bridgewater · Scion · ARK",
-        "tier": "FAMOUS INVESTORS",
-        "aum_focus": "Value Moats, All-Weather Macro, Contrarian & Disruptive AI",
-        "key_figures": "Warren Buffett · Ray Dalio · Michael Burry · Cathie Wood",
-        "core_algo": "Intrinsic moat compounding, All-Weather inflation/growth parity, deep-value contrarian & AI beta.",
+        "id": "global_macro",
+        "name": "Global Value & Macro Watchlist",
+        "tier": "GLOBAL BENCHMARKS",
+        "aum_focus": "Moat Fundamentals, Inflation/Growth Parity & Contrarian Value",
+        "key_figures": "Global Equities & Precious Metals",
+        "core_algo": "Quality/valuation multiples, inflation hedges & contrarian 52-week low screening.",
         "watch_tickers": ["AAPL", "NVDA", "TSLA", "GC=F"],
     },
     {
         "id": "indian_sharks",
-        "name": "Indian Market Sharks & FII/DII",
-        "tier": "INDIA SHARKS",
-        "aum_focus": "NSE Bulk/Block Deals, FII/DII Institutional Flows & High-Conviction Mid/Large Caps",
-        "key_figures": "Rakesh Jhunjhunwala Legacy (Rare) · Vijay Kedia · Ashish Kacholia · Radhakishan Damani",
-        "core_algo": "Earnings growth + sector leadership + FII/DII institutional accumulation & bulk-deal breakouts.",
+        "name": "Indian Market FII/DII & Bulk Flows",
+        "tier": "INDIA FLOWS",
+        "aum_focus": "NSE Bulk/Block Deals, FII/DII Net Flows & Mid/Large-Cap Leadership",
+        "key_figures": "Public Exchange & Press RSS",
+        "core_algo": "Earnings growth + sector leadership + FII/DII flow news & bulk-deal breakouts.",
         "watch_tickers": ["TITAN.NS", "DMART.NS", "HAL.NS", "BSE.NS"],
     },
 ]
@@ -111,10 +110,10 @@ def fetch_sharks_intel_sync(force: bool = False) -> Dict[str, Any]:
         return _SHARKS_CACHE[1]
 
     feeds = [
-        ("BlackRock Jane Street JPMorgan Citadel quant market", "Big 3 & Quants"),
-        ("FII DII NSE Nifty India institutional equity flow", "FII / DII & NSE"),
-        ("Warren Buffett Ray Dalio Michael Burry Cathie Wood stock market", "Famous Investors"),
-        ("NSE bulk deal block deal Vijay Kedia Ashish Kacholia Damani", "Indian Sharks"),
+        ("NSE India Nifty 50 market macro quantitative flows", "Macro & Flows"),
+        ("FII DII NSE Nifty India equity flow", "FII / DII & NSE"),
+        ("US equity market Federal Reserve earnings", "Global Markets"),
+        ("NSE bulk deal block deal India stock market", "India Bulk Deals"),
     ]
     futures = [_EXECUTOR.submit(_fetch_rss, q, cat, 7) for q, cat in feeds]
     all_news: List[Dict[str, Any]] = []

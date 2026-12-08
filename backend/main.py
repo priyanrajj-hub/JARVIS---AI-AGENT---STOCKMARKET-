@@ -586,6 +586,7 @@ def _build_gold_live(quotes: Dict[str, Dict[str, Any]]) -> Optional[Dict[str, An
         "goldbees_pct_change": bees["pct_change"] if bees else None,
         "sparkline": gc.get("sparkline", []),
         "last_trade_ist": gc.get("last_trade_ist", ""),
+        "rate_note": "Derived from international spot & USD/INR; excludes import duty, GST and local premiums.",
     }
 
 
@@ -611,6 +612,7 @@ def _build_silver_live(quotes: Dict[str, Dict[str, Any]]) -> Optional[Dict[str, 
         "silverbees_pct_change": bees["pct_change"] if bees else None,
         "sparkline": si.get("sparkline", []),
         "last_trade_ist": si.get("last_trade_ist", ""),
+        "rate_note": "Derived from international spot & USD/INR; excludes import duty, GST and local premiums.",
     }
 
 

@@ -235,7 +235,7 @@ def build_fiscal_scorecard(
     screener_data: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """
-    Build a Fiscal.ai-style 4-Pillar Institutional Quality & Valuation Scorecard (0-100)
+    Build a Fiscal.ai-style 4-Pillar Quality & Valuation Scorecard (0-100)
     combining Screener.in ratios/quarters + TradingView Scanner fundamentals.
     """
     rat = (screener_data or {}).get("ratios") or {}

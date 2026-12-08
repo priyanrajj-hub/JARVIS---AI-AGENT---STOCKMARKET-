@@ -6,7 +6,7 @@ Provides defense-in-depth input and output guardrails for financial AI:
   2. Prompt-injection & jailbreak shield
   3. Market-manipulation / illegal-activity compliance filter
   4. PII & API-secret redaction (both input and output)
-  5. Zero-hallucination numeric & citation verification
+  5. Numerically grounded numeric & citation verification (verified against live data)
   6. Automated SEBI / financial-risk disclaimer enforcement
 """
 

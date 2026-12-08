@@ -168,6 +168,9 @@ export default function LiveHomePulse({
                 </span>
               )}
             </div>
+            <div style={{ fontSize: 9.5, color: "var(--text-muted)", lineHeight: 1.3 }}>
+              Intl spot × USD/INR; excludes import duty, GST &amp; local premiums.
+            </div>
           </div>
         )}
 
@@ -233,6 +236,9 @@ export default function LiveHomePulse({
                   SILVERBEES ₹{silverLive.silverbees_price}
                 </span>
               )}
+            </div>
+            <div style={{ fontSize: 9.5, color: "var(--text-muted)", lineHeight: 1.3 }}>
+              Intl spot × USD/INR; excludes import duty, GST &amp; local premiums.
             </div>
           </div>
         )}
