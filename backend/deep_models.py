@@ -98,6 +98,9 @@ class TemporalResNetRegressor:
         return out, cache
 
     def fit(self, X: np.ndarray, y: np.ndarray) -> "TemporalResNetRegressor":
+        if len(X) > 900:
+            X = X[-900:]
+            y = y[-900:]
         n, d = X.shape
         if n < 12 or d == 0:
             self._init_params(max(d, 1), np.random.default_rng(self.seed))
@@ -110,12 +113,13 @@ class TemporalResNetRegressor:
 
         m = {k: np.zeros_like(v) for k, v in self.params.items()}
         v = {k: np.zeros_like(v) for k, v in self.params.items()}
-        batch_size = min(96, max(16, n // 4))
+        batch_size = min(256, max(32, n // 4))
+        eff_epochs = min(self.epochs, 24 if n >= 400 else 36)
         t_step = 0
 
-        for epoch in range(self.epochs):
+        for epoch in range(eff_epochs):
             perm = rng.permutation(n)
-            lr_now = self.lr * (0.2 + 0.8 * 0.5 * (1.0 + np.cos(np.pi * epoch / max(self.epochs, 1))))
+            lr_now = self.lr * (0.2 + 0.8 * 0.5 * (1.0 + np.cos(np.pi * epoch / max(eff_epochs, 1))))
             for start in range(0, n, batch_size):
                 idx = perm[start:start + batch_size]
                 Xb = X[idx]
@@ -186,6 +190,9 @@ def fit_and_evaluate_ensemble(
     Returns blended point forecast, conformal uncertainty bounds, validation MAE,
     directional accuracy, and per-model breakdown.
     """
+    if len(X) > 1000:
+        X = X[-1000:]
+        y = y[-1000:]
     n = len(X)
     if n < 30:
         med = float(np.median(y)) if n else 0.0
@@ -237,8 +244,8 @@ def fit_and_evaluate_ensemble(
             "hist_gbr": (
                 HistGradientBoostingRegressor(
                     max_depth=4,
-                    max_iter=75,
-                    learning_rate=0.05,
+                    max_iter=45,
+                    learning_rate=0.06,
                     min_samples_leaf=10,
                     l2_regularization=2.5,
                     random_state=42,
@@ -247,8 +254,8 @@ def fit_and_evaluate_ensemble(
             ),
             "extra_trees": (
                 ExtraTreesRegressor(
-                    n_estimators=35,
-                    max_depth=7,
+                    n_estimators=20,
+                    max_depth=6,
                     min_samples_leaf=6,
                     random_state=42,
                     n_jobs=1,
@@ -256,7 +263,7 @@ def fit_and_evaluate_ensemble(
                 False,
             ),
             "deep_resnet": (
-                TemporalResNetRegressor(hidden_dim=32, epochs=45, lr=0.012, seed=42),
+                TemporalResNetRegressor(hidden_dim=24, epochs=24, lr=0.014, seed=42),
                 True,
             ),
             "deep_mlp": (
@@ -264,10 +271,11 @@ def fit_and_evaluate_ensemble(
                     hidden_layer_sizes=(32, 16),
                     activation="relu",
                     alpha=0.15,
-                    learning_rate_init=0.005,
-                    max_iter=400,
-                    tol=1e-3,
-                    n_iter_no_change=8,
+                    learning_rate_init=0.008,
+                    batch_size=min(256, max(32, len(X_tr) // 4)),
+                    max_iter=150,
+                    tol=3e-3,
+                    n_iter_no_change=5,
                     early_stopping=len(X_tr) >= 60,
                     validation_fraction=0.15,
                     random_state=42,
@@ -418,6 +426,9 @@ def purged_walk_forward_validate(
     from sklearn.metrics import balanced_accuracy_score
     from sklearn.model_selection import TimeSeriesSplit
 
+    if len(X) > 1200:
+        X = X[-1200:]
+        y = y[-1200:]
     n = len(y)
     gap = max(1, int(horizon))
     effective_splits = int(n_splits)

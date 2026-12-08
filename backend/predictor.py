@@ -457,8 +457,8 @@ def _audit_completed_sessions(
     if len(unique_dates) < 12:
         return {"days_audited": 0, "dir_acc_pct": None, "close_mae_pct": None, "high_mae_pct": None, "low_mae_pct": None, "range_capture_pct": None}
 
-    # Check if recent completed days already exist in DB or evaluate last 4 days quickly
-    test_days = unique_dates[-min(4, max(2, len(unique_dates) // 8)):]
+    # Check if recent completed days already exist in DB or evaluate last 2 days quickly
+    test_days = unique_dates[-min(2, len(unique_dates)):]
     X_all = feats.to_numpy(dtype=float)
     close_arr = df["close"].to_numpy(dtype=float)
     high_arr = df["high"].to_numpy(dtype=float)

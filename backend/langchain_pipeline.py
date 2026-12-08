@@ -109,7 +109,8 @@ def _build_provider_chains() -> List[Tuple[str, str, Runnable]]:
                 google_api_key=gemini_key,
                 temperature=0.1,
                 max_output_tokens=900,
-                timeout=12,
+                timeout=7,
+                max_retries=0,
             )
             providers.append(("gemini", gm, _RAG_PROMPT | llm | parser))
 
@@ -123,7 +124,8 @@ def _build_provider_chains() -> List[Tuple[str, str, Runnable]]:
             base_url=base_url,
             temperature=0.1,
             max_completion_tokens=900,
-            timeout=12,
+            timeout=8,
+            max_retries=0,
         )
         providers.append(("openai", model, _RAG_PROMPT | llm_oa | parser))
 
