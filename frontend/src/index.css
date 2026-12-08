@@ -8,14 +8,14 @@
   --text-primary: #f8fafc;
   --text-secondary: #cbd5e1;
   --text-muted: #94a3b8;
-  --green: #10b981;
-  --green-soft: rgba(16, 185, 129, 0.14);
-  --red: #ef4444;
-  --red-soft: rgba(239, 68, 68, 0.14);
-  --cyan: #06b6d4;
-  --cyan-soft: rgba(6, 182, 212, 0.14);
-  --amber: #f59e0b;
-  --amber-soft: rgba(245, 158, 11, 0.14);
+  --green: #34d399;
+  --green-soft: rgba(16, 185, 129, 0.16);
+  --red: #f87171;
+  --red-soft: rgba(239, 68, 68, 0.16);
+  --cyan: #22d3ee;
+  --cyan-soft: rgba(6, 182, 212, 0.16);
+  --amber: #fbbf24;
+  --amber-soft: rgba(245, 158, 11, 0.16);
   --purple: #8b5cf6;
 }
 
@@ -316,7 +316,7 @@ body,
     z-index: 80;
     padding: 10px 16px;
     border-radius: 999px;
-    background: linear-gradient(135deg, #06b6d4, #2563eb);
+    background: linear-gradient(135deg, #0e7490, #1d4ed8);
     color: #fff;
     font-weight: 800;
     font-size: 12px;
@@ -341,6 +341,17 @@ body,
   }
   .search-wrap {
     width: 100%;
+  }
+  .copilot-prompt-grid {
+    grid-template-columns: 1fr;
+  }
+  table.data-table th,
+  table.data-table td {
+    padding: 6px 7px;
+    font-size: 11px;
+  }
+  .terminal-top-grid {
+    grid-template-columns: 1fr;
   }
 }
 
@@ -410,19 +421,19 @@ body,
 }
 .btn:hover { background: var(--bg-hover); }
 .btn-primary {
-  background: linear-gradient(135deg, #06b6d4, #2563eb);
+  background: linear-gradient(135deg, #0e7490, #1d4ed8);
   border-color: transparent;
   color: #fff;
 }
 .btn-primary:hover { opacity: 0.92; }
 .btn-buy {
-  background: var(--green);
+  background: #10b981;
   border-color: transparent;
   color: #03150e;
   font-weight: 800;
 }
 .btn-sell {
-  background: var(--red);
+  background: #dc2626;
   border-color: transparent;
   color: #fff;
   font-weight: 800;
@@ -656,4 +667,54 @@ table.data-table tr:hover td {
 }
 ::-webkit-scrollbar-thumb:hover {
   background: #334155;
+}
+
+/* Accessibility Focus Rings & Skeleton Loaders */
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+[role="button"]:focus-visible,
+.sector-card:focus-visible,
+.ticker-pill:focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: 2px;
+}
+
+.skeleton-box {
+  background: linear-gradient(
+    90deg,
+    rgba(30, 41, 59, 0.45) 25%,
+    rgba(51, 65, 85, 0.65) 50%,
+    rgba(30, 41, 59, 0.45) 75%
+  );
+  background-size: 200% 100%;
+  animation: skeleton-shimmer 1.4s ease-in-out infinite;
+  border-radius: 6px;
+}
+
+@keyframes skeleton-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pulse-dot,
+  .skeleton-box {
+    animation: none !important;
+  }
+  .home-pulse-card,
+  .home-pulse-card:hover,
+  .sector-card,
+  .sector-card:hover,
+  .ticker-pill,
+  .ticker-pill:hover,
+  .metric-box,
+  .metric-box:hover,
+  .copilot-prompt-card,
+  .copilot-prompt-card:hover {
+    transform: none !important;
+    transition: none !important;
+  }
 }

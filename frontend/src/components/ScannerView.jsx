@@ -161,7 +161,7 @@ export default function ScannerView({ items = [], filter, onFilterChange, onCust
                       </td>
                       <td className="mono" style={{ fontWeight: 700 }}>{currSym}{it.price.toLocaleString("en-IN")}</td>
                       <td className={`mono ${isPos ? "pos" : "neg"}`} style={{ fontWeight: 700 }}>
-                        {isPos ? "+" : ""}{it.pct_change.toFixed(2)}%
+                        {isPos ? "▲ +" : "▼ "}{it.pct_change.toFixed(2)}%
                       </td>
                       <td style={{ minWidth: 145 }}>
                         <div style={{ display: "flex", justifyContent: "space-between", fontSize: 9.5, color: "var(--text-muted)" }}>

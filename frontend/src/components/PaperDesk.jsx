@@ -255,13 +255,13 @@ export default function PaperDesk({
           <div className="metric-box">
             <div className="metric-label">Unrealized MTM</div>
             <div className={`metric-val mono ${portfolio.unrealized_pnl >= 0 ? "pos" : "neg"}`}>
-              {portfolio.unrealized_pnl >= 0 ? "+" : ""}₹{portfolio.unrealized_pnl.toLocaleString("en-IN")}
+              {portfolio.unrealized_pnl >= 0 ? "▲ +" : "▼ "}₹{portfolio.unrealized_pnl.toLocaleString("en-IN")}
             </div>
           </div>
           <div className="metric-box">
             <div className="metric-label">Realized P&L</div>
             <div className={`metric-val mono ${portfolio.realized_pnl >= 0 ? "pos" : "neg"}`}>
-              {portfolio.realized_pnl >= 0 ? "+" : ""}₹{portfolio.realized_pnl.toLocaleString("en-IN")}
+              {portfolio.realized_pnl >= 0 ? "▲ +" : "▼ "}₹{portfolio.realized_pnl.toLocaleString("en-IN")}
             </div>
           </div>
           <div className="metric-box">
@@ -278,7 +278,7 @@ export default function PaperDesk({
           const marginPct = Math.min(100, Math.round(((portfolio.used_margin || 0) / totalEq) * 100));
           const winPct = Math.min(100, Math.max(0, Math.round(portfolio.win_rate || 0)));
           return (
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginTop: 10 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 10, marginTop: 10 }}>
               <div style={{ background: "var(--bg-root)", border: "1px solid var(--border)", borderRadius: 8, padding: "8px 10px" }}>
                 <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, color: "var(--text-secondary)", marginBottom: 4 }}>
                   <span>Capital &amp; Margin Utilization</span>
@@ -308,7 +308,7 @@ export default function PaperDesk({
             Open Live Positions ({portfolio.open_positions.length})
           </div>
           <span className={`badge ${totalPnlPos ? "badge-green" : "badge-red"}`}>
-            Net P&L: {totalPnlPos ? "+" : ""}₹{portfolio.total_pnl.toLocaleString("en-IN")}
+            Net P&L: {totalPnlPos ? "▲ +" : "▼ "}₹{portfolio.total_pnl.toLocaleString("en-IN")}
           </span>
         </div>
 

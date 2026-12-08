@@ -35,12 +35,29 @@ export default function Market3DUniverse({
 }) {
   const canvasRef = useRef(null);
   const [mode, setMode] = useState("galaxy"); // "galaxy" | "cube"
-  const [autoRotate, setAutoRotate] = useState(true);
+  const [reducedMotion, setReducedMotion] = useState(() => {
+    if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
+      return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    }
+    return false;
+  });
+  const [autoRotate, setAutoRotate] = useState(() => !reducedMotion);
   const [zoom, setZoom] = useState(1.0);
   const [hovered, setHovered] = useState(null);
   const rotRef = useRef({ yaw: 0.45, pitch: 0.28 });
   const dragRef = useRef({ active: false, x: 0, y: 0 });
   const projectedRef = useRef([]);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const onChange = (ev) => {
+      setReducedMotion(ev.matches);
+      if (ev.matches) setAutoRotate(false);
+    };
+    mq.addEventListener?.("change", onChange);
+    return () => mq.removeEventListener?.("change", onChange);
+  }, []);
 
   const galaxyNodes = useMemo(() => {
     const n = Math.max(sectors.length, 1);
@@ -110,7 +127,7 @@ export default function Market3DUniverse({
       ctx.save();
       ctx.scale(dpr, dpr);
 
-      if (autoRotate && !dragRef.current.active) {
+      if (!reducedMotion && autoRotate && !dragRef.current.active) {
         rotRef.current.yaw += 0.0045;
       }
 
@@ -250,11 +267,15 @@ export default function Market3DUniverse({
       });
 
       ctx.restore();
-      rafId = requestAnimationFrame(render);
+      if (!reducedMotion && autoRotate) {
+        rafId = requestAnimationFrame(render);
+      }
     };
     rafId = requestAnimationFrame(render);
-    return () => cancelAnimationFrame(rafId);
-  }, [mode, autoRotate, zoom, galaxyNodes, cubeNodes, niftyPrice, niftyPct, hovered]);
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+    };
+  }, [mode, autoRotate, reducedMotion, zoom, galaxyNodes, cubeNodes, niftyPrice, niftyPct, hovered]);
 
   const pickNode = (clientX, clientY) => {
     const canvas = canvasRef.current;
@@ -285,22 +306,46 @@ export default function Market3DUniverse({
           <button
             className={`btn btn-sm ${mode === "galaxy" ? "btn-primary" : ""}`}
             onClick={() => setMode("galaxy")}
+            aria-pressed={mode === "galaxy"}
           >
             3D Sector Galaxy
           </button>
           <button
             className={`btn btn-sm ${mode === "cube" ? "btn-primary" : ""}`}
             onClick={() => setMode("cube")}
+            aria-pressed={mode === "cube"}
           >
             3D Alpha Cube
           </button>
-          <button className="btn btn-sm" onClick={() => setAutoRotate((v) => !v)} title="Toggle Auto-Orbit">
-            {autoRotate ? <Pause size={12} /> : <Play size={12} />} {autoRotate ? "Pause" : "Orbit"}
+          <button
+            className={`btn btn-sm ${reducedMotion ? "btn-primary" : ""}`}
+            onClick={() => {
+              const next = !reducedMotion;
+              setReducedMotion(next);
+              if (next) setAutoRotate(false);
+            }}
+            aria-pressed={reducedMotion}
+            aria-label="Toggle reduced motion for 3D scene"
+            title="Toggle Reduced Motion"
+          >
+            {reducedMotion ? "Motion Off" : "Reduce Motion"}
           </button>
-          <button className="btn btn-sm" onClick={() => setZoom((z) => Math.min(1.8, +(z + 0.15).toFixed(2)))} title="Zoom In">
+          <button
+            className="btn btn-sm"
+            onClick={() => {
+              if (reducedMotion) setReducedMotion(false);
+              setAutoRotate((v) => !v);
+            }}
+            aria-pressed={autoRotate && !reducedMotion}
+            aria-label={autoRotate && !reducedMotion ? "Pause 3D orbit" : "Start 3D orbit"}
+            title="Toggle Auto-Orbit"
+          >
+            {autoRotate && !reducedMotion ? <Pause size={12} /> : <Play size={12} />} {autoRotate && !reducedMotion ? "Pause" : "Orbit"}
+          </button>
+          <button className="btn btn-sm" onClick={() => setZoom((z) => Math.min(1.8, +(z + 0.15).toFixed(2)))} aria-label="Zoom in 3D view" title="Zoom In">
             <ZoomIn size={12} />
           </button>
-          <button className="btn btn-sm" onClick={() => setZoom((z) => Math.max(0.55, +(z - 0.15).toFixed(2)))} title="Zoom Out">
+          <button className="btn btn-sm" onClick={() => setZoom((z) => Math.max(0.55, +(z - 0.15).toFixed(2)))} aria-label="Zoom out 3D view" title="Zoom Out">
             <ZoomOut size={12} />
           </button>
           <button
@@ -309,6 +354,7 @@ export default function Market3DUniverse({
               rotRef.current = { yaw: 0.45, pitch: 0.28 };
               setZoom(1.0);
             }}
+            aria-label="Reset 3D camera"
             title="Reset 3D Camera"
           >
             <RotateCcw size={12} />
@@ -319,6 +365,8 @@ export default function Market3DUniverse({
       <div style={{ position: "relative", borderRadius: 10, overflow: "hidden", border: "1px solid var(--border)" }}>
         <canvas
           ref={canvasRef}
+          role="img"
+          aria-label={mode === "galaxy" ? `Interactive 3D Sector Galaxy across ${sectors.length} NSE sectors` : `Interactive 3D Heavyweight Alpha Cube across ${cubeNodes.length} stocks`}
           style={{ width: "100%", height: 420, display: "block", cursor: dragRef.current.active ? "grabbing" : "grab", touchAction: "none" }}
           onPointerDown={(e) => {
             dragRef.current = { active: true, x: e.clientX, y: e.clientY };

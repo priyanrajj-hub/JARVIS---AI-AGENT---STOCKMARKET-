@@ -103,8 +103,8 @@ export default function SectorHeatmap({ sectors = [], onSelectStock, onRefresh, 
                           }}
                         />
                       </div>
-                      <span className={`mono ${isPos ? "pos" : "neg"}`} style={{ fontSize: 11, fontWeight: 700, width: 48, textAlign: "right" }}>
-                        {isPos ? "+" : ""}{pct.toFixed(2)}%
+                      <span className={`mono ${isPos ? "pos" : "neg"}`} style={{ fontSize: 11, fontWeight: 700, width: 60, textAlign: "right" }}>
+                        {isPos ? "▲ +" : "▼ "}{pct.toFixed(2)}%
                       </span>
                     </div>
                   );
@@ -142,7 +142,7 @@ export default function SectorHeatmap({ sectors = [], onSelectStock, onRefresh, 
                     </div>
                   </div>
                   <div className={`mono ${isPos ? "pos" : "neg"}`} style={{ fontWeight: 800, fontSize: 14 }}>
-                    {pct >= 0 ? "+" : ""}{pct.toFixed(2)}%
+                    {pct >= 0 ? "▲ +" : "▼ "}{pct.toFixed(2)}%
                   </div>
                 </div>
 
