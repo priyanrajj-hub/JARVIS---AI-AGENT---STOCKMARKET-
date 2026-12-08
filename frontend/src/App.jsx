@@ -367,7 +367,7 @@ export default function App() {
       </nav>
 
       <div className="workspace-grid">
-        <main className="main-content">
+        <main className="main-pane">
           {overview?.video_logic && (
             <div className="card" style={{ padding: "8px 12px" }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>

@@ -404,6 +404,7 @@ export default function JarvisCopilot({
             <input
               className="input-field"
               placeholder="Ask JARVIS (Gold /g, US, INFY)..."
+              aria-label="Ask J.A.R.V.I.S. AI Copilot"
               value={input}
               onChange={(e) => setInput(e.target.value)}
             />
@@ -411,11 +412,12 @@ export default function JarvisCopilot({
               type="button"
               className={`btn ${listening ? "btn-danger" : ""}`}
               onClick={toggleVoiceInput}
+              aria-label="Voice Assistant Input"
               title="Voice Assistant Input"
             >
               {listening ? <MicOff size={13} /> : <Mic size={13} />}
             </button>
-            <button type="submit" className="btn btn-primary" disabled={sending}>
+            <button type="submit" className="btn btn-primary" disabled={sending} aria-label="Send message to J.A.R.V.I.S." title="Send message">
               <Send size={13} />
             </button>
           </form>

@@ -22,7 +22,16 @@ export default function EarlyWarningBanner() {
     load();
   }, []);
 
-  if (!ew) return null;
+  if (!ew) {
+    return (
+      <div
+        className="card skeleton-box"
+        role="status"
+        aria-label="Loading Early-Warning Radar"
+        style={{ minHeight: 74, padding: "10px 14px", opacity: loading ? 0.8 : 0.45 }}
+      />
+    );
+  }
   const isRisk = ew.regime === "FIRE_RISK_ALERT";
   const isBull = ew.regime === "PRE_BREAKOUT_BULLISH";
 

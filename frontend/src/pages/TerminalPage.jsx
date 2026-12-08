@@ -110,7 +110,7 @@ export default function TerminalPage({
               className="btn btn-sm"
               onClick={onRefreshStock}
               disabled={loadingStock}
-              aria-label="Refresh stock data"
+              aria-label="Sync Live stock data"
             >
               <RefreshCw size={12} /> Sync Live
             </button>
