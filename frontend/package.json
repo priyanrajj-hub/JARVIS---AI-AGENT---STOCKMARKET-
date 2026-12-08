@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "lint": "node -e \"const fs=require('fs'),path=require('path');function walk(d){for(const f of fs.readdirSync(d)){const p=path.join(d,f);if(fs.statSync(p).isDirectory())walk(p);else if(/\\.(jsx?|mjs)$/.test(p)){const s=fs.readFileSync(p,'utf8');if(s.includes('jarvis-live-secret'))throw new Error('Hardcoded secret in '+p);}}}walk('src');console.log('Frontend lint passed');\"",
     "preview": "vite preview"
   },
   "dependencies": {

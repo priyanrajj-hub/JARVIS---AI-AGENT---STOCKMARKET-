@@ -15,6 +15,7 @@ from datetime import datetime, timezone, timedelta
 from typing import Any, Callable, Dict, List, Optional, Protocol, Tuple, TypeVar
 from urllib.parse import quote
 
+import pandas as pd
 from curl_cffi import requests as cffi_requests
 
 from .sectors import (
@@ -454,8 +455,8 @@ def fetch_chart_sync(symbol: str, interval: str = "5m", range_override: Optional
         "day_high": round(float(meta.get("regularMarketDayHigh") or today_df["high"].max()), 2),
         "day_low": round(float(meta.get("regularMarketDayLow") or today_df["low"].min()), 2),
         "day_volume": int(meta.get("regularMarketVolume") or today_df["volume"].sum()),
-        "week52_high": round(float(meta.get("fiftyTwoWeekHigh")), 2) if meta.get("fiftyTwoWeekHigh") else None,
-        "week52_low": round(float(meta.get("fiftyTwoWeekLow")), 2) if meta.get("fiftyTwoWeekLow") else None,
+        "week52_high": round(float(meta["fiftyTwoWeekHigh"]), 2) if meta.get("fiftyTwoWeekHigh") is not None else None,
+        "week52_low": round(float(meta["fiftyTwoWeekLow"]), 2) if meta.get("fiftyTwoWeekLow") is not None else None,
         "last_trade_epoch": reg_time,
         "last_trade_ist": datetime.fromtimestamp(reg_time, tz=IST).strftime("%Y-%m-%d %H:%M:%S IST"),
         "df": df,

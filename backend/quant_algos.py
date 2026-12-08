@@ -205,7 +205,6 @@ def compute_all_strategies(
     btc_pct = float(quotes.get("BTC-USD", {}).get("pct_change", 0.0))
 
     hist_var_95 = float(np.percentile(log_rets, 5) * 100.0) if len(log_rets) >= 10 else -0.8
-    bar_vol_pct = float(np.std(log_rets) * 100.0) if len(log_rets) >= 5 else 0.4
     mean_ret = float(np.mean(log_rets)) if len(log_rets) >= 5 else 0.0
     sharpe_proxy = float((mean_ret / max(np.std(log_rets), 1e-6)) * np.sqrt(75)) if len(log_rets) >= 10 else 0.0
 

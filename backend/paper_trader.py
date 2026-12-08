@@ -13,10 +13,8 @@ from sqlalchemy import delete, desc, select
 from sqlalchemy.orm import Session
 
 from .db import (
-    DB_PATH,
     DEFAULT_CAPITAL,
     MIN_CAPITAL,
-    PaperAccount,
     Position,
     ensure_paper_account,
     init_all_tables,

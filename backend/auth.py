@@ -182,7 +182,7 @@ def validate_webhook_url(url: str, extra_hosts: Optional[Iterable[str]] = None) 
     try:
         infos = socket.getaddrinfo(host, None)
         for info in infos:
-            addr = info[4][0]
+            addr = str(info[4][0])
             ip_obj = ipaddress.ip_address(addr.split("%")[0])
             if _is_blocked_ip(ip_obj):
                 raise ValueError(f"Webhook host resolves to blocked non-public IP range ({addr})")

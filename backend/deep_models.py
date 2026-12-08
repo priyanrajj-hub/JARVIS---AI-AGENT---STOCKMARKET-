@@ -13,7 +13,7 @@ conformal residual quantile calibration.
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 from sklearn.ensemble import ExtraTreesRegressor, HistGradientBoostingRegressor
 from sklearn.linear_model import Ridge
@@ -62,6 +62,7 @@ class TemporalResNetRegressor:
         self.huber_delta = huber_delta
         self.seed = seed
         self.params: Dict[str, np.ndarray] = {}
+        self._fallback_mean: Optional[float] = None
 
     def _init_params(self, in_dim: int, rng: np.random.Generator) -> None:
         h = self.hidden_dim
@@ -143,7 +144,6 @@ class TemporalResNetRegressor:
                 d_a1 = d_res + (d_z2 @ self.params["W2"].T)
                 d_z1_norm = d_a1 * _gelu_grad(cache["z1_norm"])
                 # LayerNorm backward
-                h = d_z1_norm.shape[1]
                 d_z1 = cache["inv_std1"] * (
                     d_z1_norm
                     - d_z1_norm.mean(axis=1, keepdims=True)

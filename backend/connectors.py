@@ -24,7 +24,7 @@ from curl_cffi import requests as cffi_requests
 from sqlalchemy import delete, desc, select
 
 from .auth import validate_webhook_url
-from .db import ConnectorSetting, DB_PATH, WebhookEvent, init_all_tables, sa_session
+from .db import ConnectorSetting, WebhookEvent, init_all_tables, sa_session
 
 ALLOWED_NON_SECRET_SETTINGS = {
     "broker_mode",

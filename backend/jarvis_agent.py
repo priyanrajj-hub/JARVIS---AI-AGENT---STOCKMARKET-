@@ -59,7 +59,8 @@ async def answer_jarvis_query(
     })
 
     # Stage 1: Entity & Symbol Resolution
-    target_sym, err_msg = extract_verified_symbol(message, active_symbol)
+    resolved_sym, err_msg = extract_verified_symbol(message, active_symbol)
+    target_sym: str = resolved_sym or active_symbol
     pipeline_trace.append({
         "stage": "1. Entity Resolution",
         "status": "VERIFIED" if not err_msg else "REFUSED",
@@ -139,7 +140,7 @@ async def answer_jarvis_query(
             s_sum = (sharks_data or {}).get("sentiment_summary", {})
             s_news = (sharks_data or {}).get("live_news", [])[:4]
             lines = [
-                f"**Multi-Engine Quant & Public Flow Intelligence** `[LIVE-SHARKS]` `[KB-QUANT-STATARB]` `[KB-QUANT-RISKPARITY]` `[KB-QUANT-MOMENTUM]`",
+                "**Multi-Engine Quant & Public Flow Intelligence** `[LIVE-SHARKS]` `[KB-QUANT-STATARB]` `[KB-QUANT-RISKPARITY]` `[KB-QUANT-MOMENTUM]`",
                 f"- **Public Flow News Sentiment:** `{s_sum.get('overall', 'MIXED')}` ({s_sum.get('bullish_count', 0)} bullish vs {s_sum.get('bearish_count', 0)} bearish out of {s_sum.get('total', 0)} live headlines).",
             ]
             if stock_detail and stock_detail.get("strategy_options"):

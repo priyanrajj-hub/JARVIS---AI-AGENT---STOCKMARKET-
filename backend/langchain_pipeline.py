@@ -15,8 +15,9 @@ from __future__ import annotations
 
 import os
 import time
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Tuple
 
+from pydantic import SecretStr
 from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.output_parsers import StrOutputParser
 from langchain_core.prompts import ChatPromptTemplate
@@ -116,55 +117,55 @@ def _build_provider_chains() -> List[Tuple[str, str, Runnable]]:
     if openai_key and ChatOpenAI is not None:
         base_url = _resolve_setting("openai_base_url", "https://api.openai.com/v1").rstrip("/")
         model = _resolve_setting("openai_model", "gpt-4o-mini")
-        llm = ChatOpenAI(
+        llm_oa = ChatOpenAI(
             model=model,
-            api_key=openai_key,
+            api_key=SecretStr(openai_key),
             base_url=base_url,
             temperature=0.1,
-            max_tokens=900,
+            max_completion_tokens=900,
             timeout=12,
         )
-        providers.append(("openai", model, _RAG_PROMPT | llm | parser))
+        providers.append(("openai", model, _RAG_PROMPT | llm_oa | parser))
 
     groq_key = _resolve_setting("groq_api_key")
     if groq_key and ChatOpenAI is not None:
-        llm = ChatOpenAI(
+        llm_groq = ChatOpenAI(
             model="llama-3.3-70b-versatile",
-            api_key=groq_key,
+            api_key=SecretStr(groq_key),
             base_url="https://api.groq.com/openai/v1",
             temperature=0.1,
-            max_tokens=900,
+            max_completion_tokens=900,
             timeout=10,
         )
-        providers.append(("groq", "llama-3.3-70b-versatile", _RAG_PROMPT | llm | parser))
+        providers.append(("groq", "llama-3.3-70b-versatile", _RAG_PROMPT | llm_groq | parser))
 
     hf_token = _resolve_setting("huggingface_api_token")
     if hf_token and ChatOpenAI is not None:
         hf_model = _resolve_setting("huggingface_model", "Qwen/Qwen2.5-72B-Instruct")
-        llm = ChatOpenAI(
+        llm_hf = ChatOpenAI(
             model=hf_model,
-            api_key=hf_token,
+            api_key=SecretStr(hf_token),
             base_url="https://router.huggingface.co/v1",
             temperature=0.1,
-            max_tokens=900,
+            max_completion_tokens=900,
             timeout=12,
         )
-        providers.append(("huggingface", hf_model, _RAG_PROMPT | llm | parser))
+        providers.append(("huggingface", hf_model, _RAG_PROMPT | llm_hf | parser))
 
     ollama_url = _resolve_setting("ollama_url").rstrip("/")
     is_vercel = bool(os.environ.get("VERCEL"))
     if ollama_url and ChatOpenAI is not None and not (is_vercel and "localhost" in ollama_url):
         ollama_model = _resolve_setting("ollama_model", "qwen2.5:3b")
         v1_url = ollama_url if ollama_url.endswith("/v1") else f"{ollama_url}/v1"
-        llm = ChatOpenAI(
+        llm_ollama = ChatOpenAI(
             model=ollama_model,
-            api_key="ollama",
+            api_key=SecretStr("ollama"),
             base_url=v1_url,
             temperature=0.1,
-            max_tokens=900,
+            max_completion_tokens=900,
             timeout=8,
         )
-        providers.append(("ollama", ollama_model, _RAG_PROMPT | llm | parser))
+        providers.append(("ollama", ollama_model, _RAG_PROMPT | llm_ollama | parser))
 
     return providers
 

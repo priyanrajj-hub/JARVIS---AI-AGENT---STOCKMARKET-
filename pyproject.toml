@@ -31,6 +31,10 @@ pythonpath = ["."]
 line-length = 120
 target-version = "py312"
 
+[tool.ruff.lint]
+select = ["E", "F", "W"]
+ignore = ["E501", "E741"]
+
 [tool.mypy]
 python_version = "3.12"
 ignore_missing_imports = true

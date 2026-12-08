@@ -16,14 +16,12 @@ from typing import Any, Dict, Iterator, List, Optional
 
 from sqlalchemy import (
     Boolean,
-    Column,
     Float,
     Integer,
     PrimaryKeyConstraint,
     String,
     Text,
     create_engine,
-    delete,
     desc,
     event,
     func,
@@ -35,7 +33,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import OperationalError
-from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
 IST = timezone(timedelta(hours=5, minutes=30))
 ROOT_DIR = os.path.dirname(os.path.dirname(__file__))
@@ -87,114 +85,114 @@ class Base(DeclarativeBase):
 class PaperAccount(Base):
     __tablename__ = "paper_accounts"
 
-    session_id = Column(String(64), primary_key=True, default="default")
-    starting_capital = Column(Float, nullable=False, default=DEFAULT_CAPITAL)
-    cash_balance = Column(Float, nullable=False, default=DEFAULT_CAPITAL)
-    updated_at = Column(String(64), nullable=False)
+    session_id: Mapped[str] = mapped_column(String(64), primary_key=True, default="default")
+    starting_capital: Mapped[float] = mapped_column(Float, nullable=False, default=DEFAULT_CAPITAL)
+    cash_balance: Mapped[float] = mapped_column(Float, nullable=False, default=DEFAULT_CAPITAL)
+    updated_at: Mapped[str] = mapped_column(String(64), nullable=False)
 
 
 class Position(Base):
     __tablename__ = "positions"
 
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    session_id = Column(String(64), nullable=False, default="default", index=True)
-    symbol = Column(String(32), nullable=False, index=True)
-    side = Column(String(16), nullable=False)
-    product = Column(String(16), nullable=False)
-    qty = Column(Integer, nullable=False)
-    entry_price = Column(Float, nullable=False)
-    stop_loss = Column(Float, nullable=True)
-    target_price = Column(Float, nullable=True)
-    margin_used = Column(Float, nullable=False)
-    status = Column(String(24), nullable=False, default="OPEN", index=True)
-    exit_price = Column(Float, nullable=True)
-    realized_pnl = Column(Float, nullable=False, default=0.0)
-    opened_at = Column(String(64), nullable=False)
-    closed_at = Column(String(64), nullable=True)
-    notes = Column(Text, nullable=True)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    session_id: Mapped[str] = mapped_column(String(64), nullable=False, default="default", index=True)
+    symbol: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    side: Mapped[str] = mapped_column(String(16), nullable=False)
+    product: Mapped[str] = mapped_column(String(16), nullable=False)
+    qty: Mapped[int] = mapped_column(Integer, nullable=False)
+    entry_price: Mapped[float] = mapped_column(Float, nullable=False)
+    stop_loss: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    target_price: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    margin_used: Mapped[float] = mapped_column(Float, nullable=False)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="OPEN", index=True)
+    exit_price: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    realized_pnl: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    opened_at: Mapped[str] = mapped_column(String(64), nullable=False)
+    closed_at: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
 
 class AutobotState(Base):
     __tablename__ = "autobot_state"
 
-    id = Column(Integer, primary_key=True, default=1)
-    enabled = Column(Boolean, nullable=False, default=True)
-    min_conviction = Column(Float, nullable=False, default=75.0)
-    max_positions = Column(Integer, nullable=False, default=6)
-    last_run_ist = Column(String(64), nullable=True)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    min_conviction: Mapped[float] = mapped_column(Float, nullable=False, default=75.0)
+    max_positions: Mapped[int] = mapped_column(Integer, nullable=False, default=6)
+    last_run_ist: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
 
 
 class AutobotLog(Base):
     __tablename__ = "autobot_logs"
 
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    symbol = Column(String(32), nullable=False)
-    market = Column(String(24), nullable=False)
-    action = Column(String(16), nullable=False)
-    conviction = Column(Float, nullable=False)
-    price = Column(Float, nullable=False)
-    qty = Column(Integer, nullable=False)
-    status = Column(String(24), nullable=False)
-    reason = Column(Text, nullable=False)
-    created_at = Column(String(64), nullable=False)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    symbol: Mapped[str] = mapped_column(String(32), nullable=False)
+    market: Mapped[str] = mapped_column(String(24), nullable=False)
+    action: Mapped[str] = mapped_column(String(16), nullable=False)
+    conviction: Mapped[float] = mapped_column(Float, nullable=False)
+    price: Mapped[float] = mapped_column(Float, nullable=False)
+    qty: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String(24), nullable=False)
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[str] = mapped_column(String(64), nullable=False)
 
 
 class ConnectorSetting(Base):
     __tablename__ = "connector_settings"
 
-    key = Column(String(64), primary_key=True)
-    value = Column(Text, nullable=False)
-    updated_at = Column(String(64), nullable=False)
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[str] = mapped_column(Text, nullable=False)
+    updated_at: Mapped[str] = mapped_column(String(64), nullable=False)
 
 
 class WebhookEvent(Base):
     __tablename__ = "webhook_events"
 
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    source = Column(String(32), nullable=False)
-    symbol = Column(String(32), nullable=False)
-    action = Column(String(16), nullable=False)
-    price = Column(Float, nullable=True)
-    payload = Column(Text, nullable=False)
-    executed = Column(Boolean, nullable=False, default=False)
-    received_at = Column(String(64), nullable=False)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    source: Mapped[str] = mapped_column(String(32), nullable=False)
+    symbol: Mapped[str] = mapped_column(String(32), nullable=False)
+    action: Mapped[str] = mapped_column(String(16), nullable=False)
+    price: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    payload: Mapped[str] = mapped_column(Text, nullable=False)
+    executed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    received_at: Mapped[str] = mapped_column(String(64), nullable=False)
 
 
 class SessionPrediction(Base):
     __tablename__ = "session_predictions"
     __table_args__ = (PrimaryKeyConstraint("symbol", "session_date"),)
 
-    symbol = Column(String(32), nullable=False)
-    session_date = Column(String(24), nullable=False)
-    anchor_time_ist = Column(String(64), nullable=False)
-    anchor_price = Column(Float, nullable=False)
-    anchor_pred_close = Column(Float, nullable=False)
-    anchor_pred_high = Column(Float, nullable=False)
-    anchor_pred_low = Column(Float, nullable=False)
-    anchor_bias = Column(String(16), nullable=False)
-    anchor_confidence = Column(Float, nullable=False)
-    model_version = Column(String(64), nullable=False)
-    actual_close = Column(Float, nullable=True)
-    actual_high = Column(Float, nullable=True)
-    actual_low = Column(Float, nullable=True)
-    close_error_pct = Column(Float, nullable=True)
-    high_error_pct = Column(Float, nullable=True)
-    low_error_pct = Column(Float, nullable=True)
-    direction_correct = Column(Integer, nullable=True)
-    metadata_json = Column(Text, nullable=True)
-    updated_at = Column(String(64), nullable=False)
+    symbol: Mapped[str] = mapped_column(String(32), nullable=False)
+    session_date: Mapped[str] = mapped_column(String(24), nullable=False)
+    anchor_time_ist: Mapped[str] = mapped_column(String(64), nullable=False)
+    anchor_price: Mapped[float] = mapped_column(Float, nullable=False)
+    anchor_pred_close: Mapped[float] = mapped_column(Float, nullable=False)
+    anchor_pred_high: Mapped[float] = mapped_column(Float, nullable=False)
+    anchor_pred_low: Mapped[float] = mapped_column(Float, nullable=False)
+    anchor_bias: Mapped[str] = mapped_column(String(16), nullable=False)
+    anchor_confidence: Mapped[float] = mapped_column(Float, nullable=False)
+    model_version: Mapped[str] = mapped_column(String(64), nullable=False)
+    actual_close: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    actual_high: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    actual_low: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    close_error_pct: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    high_error_pct: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    low_error_pct: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    direction_correct: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    metadata_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    updated_at: Mapped[str] = mapped_column(String(64), nullable=False)
 
 
 class RagDocument(Base):
     __tablename__ = "rag_documents"
 
-    doc_id = Column(String(128), primary_key=True)
-    symbol = Column(String(32), nullable=True, index=True)
-    category = Column(String(64), nullable=False)
-    title = Column(String(256), nullable=False)
-    content = Column(Text, nullable=False)
-    metadata_json = Column(Text, nullable=True)
-    updated_at = Column(String(64), nullable=False)
+    doc_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    symbol: Mapped[Optional[str]] = mapped_column(String(32), nullable=True, index=True)
+    category: Mapped[str] = mapped_column(String(64), nullable=False)
+    title: Mapped[str] = mapped_column(String(256), nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    metadata_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    updated_at: Mapped[str] = mapped_column(String(64), nullable=False)
 
 
 def _configure_sqlite_pragmas(dbapi_conn: Any, _conn_record: Any) -> None:
@@ -369,6 +367,7 @@ def ensure_paper_account(sess: Session, session_id: str = "default") -> PaperAcc
 
 def _dialect_upsert(sess: Session, model: Any, values: Dict[str, Any], index_elements: List[str], update_cols: Dict[str, Any]) -> None:
     dialect = sess.bind.dialect.name if sess.bind is not None else "sqlite"
+    stmt: Any
     if dialect == "postgresql":
         stmt = pg_insert(model).values(**values).on_conflict_do_update(
             index_elements=index_elements,
@@ -388,7 +387,7 @@ def get_session_prediction(symbol: str, session_date: str) -> Optional[Dict[str,
         row = sess.get(SessionPrediction, (symbol, session_date))
         if not row:
             return None
-        d = {
+        d: Dict[str, Any] = {
             "symbol": row.symbol,
             "session_date": row.session_date,
             "anchor_time_ist": row.anchor_time_ist,

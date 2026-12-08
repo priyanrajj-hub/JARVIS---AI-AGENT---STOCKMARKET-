@@ -18,7 +18,6 @@ from sqlalchemy import desc, select
 from .db import (
     AutobotLog,
     AutobotState,
-    DB_PATH,
     init_all_tables,
     sa_session,
     upsert_rag_document,

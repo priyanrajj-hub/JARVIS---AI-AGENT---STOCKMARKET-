@@ -7,7 +7,7 @@ from __future__ import annotations
 import asyncio
 import sys
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, cast
 
 from .ai_insights import compute_ai_insights
 from .connectors import fetch_fear_greed_sync, fetch_live_forex_sync
@@ -55,7 +55,7 @@ def build_sectors_summary(quotes: Dict[str, Dict[str, Any]]) -> List[Dict[str, A
             w = max(float(st["sector_share"]), 1.0)
             weighted_sum += pct * w
             weight_total += w
-            constituents.append(q)
+            constituents.append({**q, "sector_share": q.get("sector_share", st["sector_share"])})
 
         if not constituents:
             continue
@@ -258,11 +258,11 @@ async def build_stock_analysis_data(symbol: str, interval: str = "5m", force: bo
     if interval != "5m":
         canon_task = chart_fn(symbol, interval="5m", force=False)
         results = await asyncio.gather(chart_task, quotes_task, canon_task, return_exceptions=True)
-        if isinstance(results[0], Exception):
+        if isinstance(results[0], BaseException):
             raise results[0]
-        chart_data = results[0]
-        quotes = {} if isinstance(results[1], Exception) else results[1]
-        canon_chart = chart_data if isinstance(results[2], Exception) else results[2]
+        chart_data = cast(Dict[str, Any], results[0])
+        quotes = cast(Dict[str, Dict[str, Any]], {} if isinstance(results[1], BaseException) else results[1])
+        canon_chart = chart_data if isinstance(results[2], BaseException) else cast(Dict[str, Any], results[2])
     else:
         chart_data, quotes = await asyncio.gather(chart_task, quotes_task)
         canon_chart = chart_data

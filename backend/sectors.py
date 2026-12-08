@@ -4,7 +4,7 @@ Modeled on the Top-Down Framework: Index -> Nifty -> Sector -> Stock
 (15 NSE Sectors with Market-Cap Weights, Equal-Weight %, and Top Constituents).
 """
 
-from typing import Dict, List, TypedDict
+from typing import Any, Dict, List, TypedDict
 
 
 class StockMeta(TypedDict):
@@ -92,7 +92,7 @@ US_SCREENER_SYMBOLS = [
 COMMODITY_AND_INDEX_SYMBOLS = ["^NSEI", "^BSESN", "^NSEBANK", "GC=F", "SI=F", "CL=F", "BZ=F"]
 
 # Exact Nifty 50 top heavyweight drivers emphasized in the video (~42%+ combined index move)
-NIFTY_CORE_HEAVYWEIGHTS = [
+NIFTY_CORE_HEAVYWEIGHTS: List[Dict[str, Any]] = [
     {"symbol": "HDFCBANK.NS", "name": "HDFC Bank", "nifty_weight": 11.2, "sector": "Financials"},
     {"symbol": "ICICIBANK.NS", "name": "ICICI Bank", "nifty_weight": 8.9, "sector": "Financials"},
     {"symbol": "RELIANCE.NS", "name": "Reliance Ind", "nifty_weight": 8.6, "sector": "Energy"},

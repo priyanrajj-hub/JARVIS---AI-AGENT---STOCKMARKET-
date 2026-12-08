@@ -6,7 +6,7 @@ Open=High/Low, RVOL, EMA/RSI/MACD/BB/ATR/Supertrend/ADX, and Candlestick Pattern
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 import numpy as np
 import pandas as pd
 
@@ -128,7 +128,7 @@ def _detect_candlestick_patterns(df: pd.DataFrame) -> List[Dict[str, str]]:
     def lower_wick(row): return min(row["open"], row["close"]) - row["low"]
 
     b0, r0 = body(c0), rng(c0)
-    b1, r1 = body(c1), rng(c1)
+    b1 = body(c1)
     bull0 = c0["close"] > c0["open"]
     bull1 = c1["close"] > c1["open"]
 
