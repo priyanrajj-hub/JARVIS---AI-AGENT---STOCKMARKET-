@@ -1,7 +1,8 @@
-import React, { useMemo, useState } from "react";
+import React, { Suspense, lazy, useMemo, useState } from "react";
 import { Flame, RefreshCw, TrendingUp } from "lucide-react";
 import SectorImage from "./SectorImage";
-import Market3DUniverse from "./Market3DUniverse";
+
+const Market3DUniverse = lazy(() => import("./Market3DUniverse"));
 
 function heatColor(pct) {
   if (pct >= 1.5) return "#047857";
@@ -206,13 +207,15 @@ export default function HeatmapsHub({ heatmapData, niftyBenchmark, onSelectStock
 
         {/* Squarified Treemap Canvas or 3D Market Galaxy */}
         {mode === "3d" ? (
-          <Market3DUniverse
-            sectors={treemap}
-            heavyweights={videoHeavyweights}
-            niftyPrice={niftyBenchmark?.price || 0}
-            niftyPct={niftyBenchmark?.pct_change || 0}
-            onSelectStock={onSelectStock}
-          />
+          <Suspense fallback={<div className="skeleton-box" style={{ height: 420, display: "flex", alignItems: "center", justifyContent: "center" }}>Loading 3D Market Universe…</div>}>
+            <Market3DUniverse
+              sectors={treemap}
+              heavyweights={videoHeavyweights}
+              niftyPrice={niftyBenchmark?.price || 0}
+              niftyPct={niftyBenchmark?.pct_change || 0}
+              onSelectStock={onSelectStock}
+            />
+          </Suspense>
         ) : (
         <div
           style={{

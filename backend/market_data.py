@@ -7,15 +7,14 @@ and live financial news with zero mock/simulated prices.
 from __future__ import annotations
 
 import asyncio
+import random
 import time
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone, timedelta
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Protocol, Tuple, TypeVar
 from urllib.parse import quote
 
-import numpy as np
-import pandas as pd
 from curl_cffi import requests as cffi_requests
 
 from .sectors import (
@@ -28,6 +27,7 @@ from .sectors import (
 )
 
 IST = timezone(timedelta(hours=5, minutes=30))
+T = TypeVar("T")
 
 # Valid Yahoo interval -> recommended range for multi-day CPR, RVOL & ML training
 INTERVAL_RANGE_MAP: Dict[str, str] = {
@@ -43,8 +43,34 @@ INTERVAL_RANGE_MAP: Dict[str, str] = {
 
 _EXECUTOR = ThreadPoolExecutor(max_workers=10)
 
-# Lightweight in-memory TTL cache
+# Lightweight in-memory TTL cache + provider health state
 _CACHE: Dict[str, Tuple[float, Any]] = {}
+_PROVIDER_HEALTH: Dict[str, Any] = {
+    "primary_source": "yahoo_finance",
+    "active_source": "yahoo_finance",
+    "degraded": False,
+    "last_error": "",
+    "last_updated_ist": None,
+}
+
+
+def get_feed_health() -> Dict[str, Any]:
+    return dict(_PROVIDER_HEALTH)
+
+
+def _mark_feed_status(source: str, degraded: bool, error: str = "") -> None:
+    _PROVIDER_HEALTH["active_source"] = source
+    _PROVIDER_HEALTH["degraded"] = degraded
+    _PROVIDER_HEALTH["last_error"] = error[:160] if error else ""
+    _PROVIDER_HEALTH["last_updated_ist"] = datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S IST")
+
+
+class MarketDataProvider(Protocol):
+    """Swappable market data provider protocol (Yahoo/Delta/Google default or paid API)."""
+    def fetch_all_quotes(self, force: bool = False) -> Dict[str, Dict[str, Any]]: ...
+    def fetch_chart(self, symbol: str, interval: str = "5m", force: bool = False) -> Dict[str, Any]: ...
+    def search_symbols(self, query: str) -> List[Dict[str, Any]]: ...
+    def fetch_live_news(self, symbol: str = "^NSEI") -> List[Dict[str, Any]]: ...
 
 
 def get_nse_market_status(now_ist: Optional[datetime] = None) -> Dict[str, Any]:
@@ -116,22 +142,41 @@ def _cache_set(key: str, val: Any) -> Any:
     return val
 
 
-def _http_get_json(url: str, timeout: int = 12) -> Dict[str, Any]:
-    r = cffi_requests.get(url, impersonate="chrome", timeout=timeout)
-    r.raise_for_status()
-    return r.json()
+def _retry_with_jitter(fn: Callable[[], T], retries: int = 2, base_delay: float = 0.2) -> T:
+    """Retry outbound market calls with exponential backoff + random jitter."""
+    last_exc: Optional[Exception] = None
+    for attempt in range(retries + 1):
+        try:
+            return fn()
+        except Exception as exc:
+            last_exc = exc
+            if attempt >= retries:
+                raise
+            delay = base_delay * (2 ** attempt) + random.uniform(0.02, 0.12)
+            time.sleep(delay)
+    raise last_exc or RuntimeError("Outbound request failed")
 
 
-def _http_get_text(url: str, timeout: int = 10) -> str:
-    r = cffi_requests.get(url, impersonate="chrome", timeout=timeout)
-    r.raise_for_status()
-    return r.text
+def _http_get_json(url: str, timeout: int = 6) -> Dict[str, Any]:
+    def _call() -> Dict[str, Any]:
+        r = cffi_requests.get(url, impersonate="chrome", timeout=timeout)
+        r.raise_for_status()
+        return r.json()
+    return _retry_with_jitter(_call, retries=1, base_delay=0.15)
+
+
+def _http_get_text(url: str, timeout: int = 8) -> str:
+    def _call() -> str:
+        r = cffi_requests.get(url, impersonate="chrome", timeout=timeout)
+        r.raise_for_status()
+        return r.text
+    return _retry_with_jitter(_call, retries=1, base_delay=0.15)
 
 
 def _fetch_spark_batch(symbols: List[str], range_str: str = "5d", interval: str = "15m") -> Dict[str, Any]:
     encoded = quote(",".join(symbols), safe=",")
     url = f"https://query1.finance.yahoo.com/v8/finance/spark?symbols={encoded}&range={range_str}&interval={interval}"
-    return _http_get_json(url, timeout=15)
+    return _http_get_json(url, timeout=6)
 
 
 def _parse_spark_quote(sym: str, data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -257,7 +302,9 @@ def fetch_all_quotes_sync(force: bool = False) -> Dict[str, Dict[str, Any]]:
                     continue
 
     if results:
+        _mark_feed_status("yahoo_spark" if any(True for _ in results) and not _CACHE.get("used_gf_quotes") else "fallback_feed", degraded=False)
         return _cache_set("all_quotes", results)
+    _mark_feed_status("unavailable", degraded=True, error="All quote sources returned empty")
     return results
 
 
@@ -768,3 +815,32 @@ def fetch_52w_and_opportunities_sync(quotes: Dict[str, Dict[str, Any]]) -> Dict[
 async def fetch_52w_and_opportunities(quotes: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
     loop = asyncio.get_running_loop()
     return await loop.run_in_executor(None, fetch_52w_and_opportunities_sync, quotes)
+
+
+class DefaultMarketDataProvider:
+    """Default swappable provider (Yahoo Finance -> Delta Exchange -> Google Finance)."""
+
+    def fetch_all_quotes(self, force: bool = False) -> Dict[str, Dict[str, Any]]:
+        return fetch_all_quotes_sync(force=force)
+
+    def fetch_chart(self, symbol: str, interval: str = "5m", force: bool = False) -> Dict[str, Any]:
+        return fetch_chart_sync(symbol=symbol, interval=interval, force=force)
+
+    def search_symbols(self, query: str) -> List[Dict[str, Any]]:
+        return search_symbols_sync(query)
+
+    def fetch_live_news(self, symbol: str = "^NSEI") -> List[Dict[str, Any]]:
+        return fetch_live_news_sync(symbol=symbol)
+
+
+_ACTIVE_PROVIDER: MarketDataProvider = DefaultMarketDataProvider()
+
+
+def get_provider() -> MarketDataProvider:
+    return _ACTIVE_PROVIDER
+
+
+def set_provider(provider: MarketDataProvider) -> None:
+    global _ACTIVE_PROVIDER
+    _ACTIVE_PROVIDER = provider
+
