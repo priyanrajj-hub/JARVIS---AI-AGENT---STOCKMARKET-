@@ -785,3 +785,67 @@ def test_phase1_auth_webhook_ssrf_cors_and_headers(monkeypatch, tmp_path):
     assert "Content-Security-Policy" in r_health.headers
     assert "Strict-Transport-Security" in r_health.headers
     assert r_health.headers["X-Frame-Options"] == "DENY"
+
+
+def test_phase2_sqlalchemy_alembic_and_session_isolation(monkeypatch, tmp_path):
+    """Verify SQLAlchemy 2.x, Alembic upgrade, real DB /api/ready, and per-user session isolation."""
+    import os
+    import subprocess
+    import sys
+    from fastapi.testclient import TestClient
+    import backend.db as db_mod
+    from backend import main as main_mod
+
+    # 1. Run Alembic migrations against a fresh DB file
+    alembic_db = tmp_path / "alembic_fresh.db"
+    env = {**os.environ, "JARVIS_DB_PATH": str(alembic_db)}
+    env.pop("DATABASE_URL", None)
+    res = subprocess.run(
+        [sys.executable, "-m", "alembic", "upgrade", "head"],
+        cwd=os.path.dirname(os.path.dirname(__file__)),
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert alembic_db.exists()
+
+    # 2. Switch test runtime to a fresh isolated DB
+    test_db = tmp_path / "phase2_iso.db"
+    monkeypatch.setenv("JARVIS_DB_PATH", str(test_db))
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.setenv("ADMIN_TOKEN", "phase2-admin-tok")
+    db_mod._INITIALIZED_URLS.clear()
+    db_mod.init_all_tables(force=True)
+
+    async def fake_quotes(*_a, **_kw):
+        return {"RELIANCE.NS": {"symbol": "RELIANCE.NS", "price": 1350.0, "pct_change": 0.5}}
+
+    monkeypatch.setattr(main_mod, "fetch_all_quotes", fake_quotes)
+
+    # 3. Check /api/ready reports real SQLAlchemy dialect
+    c_a = TestClient(main_mod.app)
+    r_ready = c_a.get("/api/ready")
+    assert r_ready.status_code == 200
+    assert r_ready.json()["ready"] is True
+    assert r_ready.json()["db"]["dialect"] == "sqlite"
+
+    # 4. Visitor A gets cookie, places order; Visitor B sees zero positions and cannot close A's trade
+    assert c_a.get("/api/paper/portfolio").status_code == 200
+    ord_a = c_a.post("/api/paper/order", json={"symbol": "RELIANCE.NS", "side": "LONG", "qty": 2})
+    assert ord_a.status_code == 200
+    pos_id = ord_a.json()["order"]["order_id"]
+    assert len(ord_a.json()["portfolio"]["open_positions"]) == 1
+
+    c_b = TestClient(main_mod.app)
+    port_b = c_b.get("/api/paper/portfolio").json()
+    assert len(port_b["open_positions"]) == 0
+    assert c_b.post("/api/paper/order", json={"symbol": "RELIANCE.NS", "side": "LONG", "qty": 1}).status_code == 200
+    assert c_b.post(f"/api/paper/close/{pos_id}").status_code == 404
+
+    # 5. Resetting A leaves B's position intact
+    r_rst = c_a.post("/api/paper/reset", headers={"X-Admin-Token": "phase2-admin-tok"}, json={"capital": 12000})
+    assert r_rst.status_code == 200
+    assert len(r_rst.json()["open_positions"]) == 0
+    assert r_rst.json()["starting_capital"] == 12000.0
+    assert len(c_b.get("/api/paper/portfolio").json()["open_positions"]) == 1

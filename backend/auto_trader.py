@@ -13,9 +13,18 @@ import time as _time
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List
 
-from .db import DB_PATH, db_session, init_all_tables, upsert_rag_document
+from sqlalchemy import desc, select
+
+from .db import (
+    AutobotLog,
+    AutobotState,
+    DB_PATH,
+    init_all_tables,
+    sa_session,
+    upsert_rag_document,
+)
 from .market_data import fetch_chart_sync, get_nse_market_status, get_us_market_status
-from .paper_trader import get_portfolio, place_order_in_conn
+from .paper_trader import get_portfolio, place_order_in_session
 from .predictor import run_ml_prediction
 from .sectors import COMMODITY_AND_INDEX_SYMBOLS, NIFTY_CORE_HEAVYWEIGHTS, US_SCREENER_SYMBOLS
 from .technicals import compute_technicals
@@ -53,24 +62,43 @@ def get_all_market_sessions() -> Dict[str, Any]:
 
 def set_autobot_enabled(enabled: bool) -> Dict[str, Any]:
     init_all_tables()
-    with db_session(write=True) as conn:
-        conn.execute("UPDATE autobot_state SET enabled = ? WHERE id = 1", (1 if enabled else 0,))
+    with sa_session(write=True) as sess:
+        st = sess.get(AutobotState, 1)
+        if st is None:
+            st = AutobotState(id=1, enabled=bool(enabled), min_conviction=75.0, max_positions=6)
+            sess.add(st)
+        else:
+            st.enabled = bool(enabled)
     return get_autobot_status()
 
 
 def get_autobot_status() -> Dict[str, Any]:
     init_all_tables()
-    with db_session(write=False) as conn:
-        st = conn.execute("SELECT * FROM autobot_state WHERE id = 1").fetchone()
-        logs = conn.execute("SELECT * FROM autobot_logs ORDER BY id DESC LIMIT 15").fetchall()
-    return {
-        "enabled": bool(st["enabled"]) if st else True,
-        "min_conviction": float(st["min_conviction"]) if st else 75.0,
-        "max_positions": int(st["max_positions"]) if st else 6,
-        "last_run_ist": st["last_run_ist"] if st else None,
-        "sessions": get_all_market_sessions(),
-        "logs": [dict(r) for r in logs],
-    }
+    with sa_session(write=False) as sess:
+        st = sess.get(AutobotState, 1)
+        logs = sess.scalars(select(AutobotLog).order_by(desc(AutobotLog.id)).limit(15)).all()
+        return {
+            "enabled": bool(st.enabled) if st else True,
+            "min_conviction": float(st.min_conviction) if st else 75.0,
+            "max_positions": int(st.max_positions) if st else 6,
+            "last_run_ist": st.last_run_ist if st else None,
+            "sessions": get_all_market_sessions(),
+            "logs": [
+                {
+                    "id": r.id,
+                    "symbol": r.symbol,
+                    "market": r.market,
+                    "action": r.action,
+                    "conviction": r.conviction,
+                    "price": r.price,
+                    "qty": r.qty,
+                    "status": r.status,
+                    "reason": r.reason,
+                    "created_at": r.created_at,
+                }
+                for r in logs
+            ],
+        }
 
 
 def _classify_market(symbol: str) -> str:
@@ -207,8 +235,11 @@ def run_autobot_cycle(quotes: Dict[str, Dict[str, Any]], force_scan: bool = Fals
         validated.append(_validate_candidate_with_ml_smoke(cand, quotes))
 
     now_ist = datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S IST")
-    with db_session(write=True) as conn:
-        conn.execute("UPDATE autobot_state SET last_run_ist = ? WHERE id = 1", (now_ist,))
+    with sa_session(write=True) as sess:
+        st = sess.get(AutobotState, 1)
+        if st is not None:
+            st.last_run_ist = now_ist
+
         for cand in validated:
             if len(open_syms) >= state["max_positions"] or len(executed) >= 2:
                 break
@@ -216,22 +247,34 @@ def run_autobot_cycle(quotes: Dict[str, Dict[str, Any]], force_scan: bool = Fals
             price = float(cand["price"])
             side = cand["side"]
             if cand.get("blocked"):
-                conn.execute(
-                    """
-                    INSERT INTO autobot_logs (symbol, market, action, conviction, price, qty, status, reason, created_at)
-                    VALUES (?, ?, ?, ?, ?, ?, 'SKIPPED', ?, ?)
-                    """,
-                    (cand["symbol"], cand["market"].upper(), side, cand["conviction"], price, 0, cand["block_reason"], now_ist),
+                sess.add(
+                    AutobotLog(
+                        symbol=cand["symbol"],
+                        market=cand["market"].upper(),
+                        action=side,
+                        conviction=cand["conviction"],
+                        price=price,
+                        qty=0,
+                        status="SKIPPED",
+                        reason=cand["block_reason"],
+                        created_at=now_ist,
+                    )
                 )
                 continue
 
             if cand["conviction"] < state["min_conviction"]:
-                conn.execute(
-                    """
-                    INSERT INTO autobot_logs (symbol, market, action, conviction, price, qty, status, reason, created_at)
-                    VALUES (?, ?, ?, ?, ?, ?, 'SKIPPED', ?, ?)
-                    """,
-                    (cand["symbol"], cand["market"].upper(), side, cand["conviction"], price, 0, f"ML conviction dropped to {cand['conviction']}%", now_ist),
+                sess.add(
+                    AutobotLog(
+                        symbol=cand["symbol"],
+                        market=cand["market"].upper(),
+                        action=side,
+                        conviction=cand["conviction"],
+                        price=price,
+                        qty=0,
+                        status="SKIPPED",
+                        reason=f"ML score dropped to {cand['conviction']}%",
+                        created_at=now_ist,
+                    )
                 )
                 continue
 
@@ -241,23 +284,28 @@ def run_autobot_cycle(quotes: Dict[str, Dict[str, Any]], force_scan: bool = Fals
 
             qty_risk = int(max(1, risk_budget // max(0.5, sl_dist)))
             max_affordable = int(max(0, (avail_cash * 5.0 * 0.28) // price))
-            # If 1 share is affordable under 90% MIS buying power, allow 1 share for high-price indices
             if max_affordable == 0 and (price / 5.0) <= avail_cash * 0.9:
                 max_affordable = 1
             qty = min(qty_risk, max_affordable)
             if qty <= 0:
-                conn.execute(
-                    """
-                    INSERT INTO autobot_logs (symbol, market, action, conviction, price, qty, status, reason, created_at)
-                    VALUES (?, ?, ?, ?, ?, ?, 'SKIPPED', ?, ?)
-                    """,
-                    (cand["symbol"], cand["market"].upper(), side, cand["conviction"], price, 0, f"Margin > available ₹{avail_cash:,.0f}", now_ist),
+                sess.add(
+                    AutobotLog(
+                        symbol=cand["symbol"],
+                        market=cand["market"].upper(),
+                        action=side,
+                        conviction=cand["conviction"],
+                        price=price,
+                        qty=0,
+                        status="SKIPPED",
+                        reason=f"Margin > available ₹{avail_cash:,.0f}",
+                        created_at=now_ist,
+                    )
                 )
                 continue
 
             try:
-                pos = place_order_in_conn(
-                    conn=conn,
+                pos = place_order_in_session(
+                    sess=sess,
                     symbol=cand["symbol"],
                     side=side,
                     qty=qty,
@@ -269,22 +317,34 @@ def run_autobot_cycle(quotes: Dict[str, Dict[str, Any]], force_scan: bool = Fals
                 )
                 open_syms.add(cand["symbol"])
                 avail_cash -= (qty * price) / 5.0
-                reason = f"Conv {cand['conviction']}% | Move {cand['pct_change']:+.2f}%{cand.get('ml_note', '')}"
-                conn.execute(
-                    """
-                    INSERT INTO autobot_logs (symbol, market, action, conviction, price, qty, status, reason, created_at)
-                    VALUES (?, ?, ?, ?, ?, ?, 'EXECUTED', ?, ?)
-                    """,
-                    (cand["symbol"], cand["market"].upper(), side, cand["conviction"], price, qty, reason[:140], now_ist),
+                reason = f"Score {cand['conviction']} | Move {cand['pct_change']:+.2f}%{cand.get('ml_note', '')}"
+                sess.add(
+                    AutobotLog(
+                        symbol=cand["symbol"],
+                        market=cand["market"].upper(),
+                        action=side,
+                        conviction=cand["conviction"],
+                        price=price,
+                        qty=qty,
+                        status="EXECUTED",
+                        reason=reason[:140],
+                        created_at=now_ist,
+                    )
                 )
                 executed.append(pos)
             except Exception as exc:
-                conn.execute(
-                    """
-                    INSERT INTO autobot_logs (symbol, market, action, conviction, price, qty, status, reason, created_at)
-                    VALUES (?, ?, ?, ?, ?, ?, 'SKIPPED', ?, ?)
-                    """,
-                    (cand["symbol"], cand["market"].upper(), side, cand["conviction"], price, qty, str(exc)[:120], now_ist),
+                sess.add(
+                    AutobotLog(
+                        symbol=cand["symbol"],
+                        market=cand["market"].upper(),
+                        action=side,
+                        conviction=cand["conviction"],
+                        price=price,
+                        qty=qty,
+                        status="SKIPPED",
+                        reason=str(exc)[:120],
+                        created_at=now_ist,
+                    )
                 )
 
     if executed:

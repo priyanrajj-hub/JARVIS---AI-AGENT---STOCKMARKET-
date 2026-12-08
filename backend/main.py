@@ -306,19 +306,18 @@ async def health_check() -> Dict[str, Any]:
 
 
 @app.get("/api/ready")
-async def readiness_check() -> Dict[str, Any]:
-    """Production readiness probe checking DB, LangChain, and market universe."""
-    db_ok = True
-    try:
-        get_setting("broker_mode", "PAPER_LIVE")
-    except Exception:
-        db_ok = False
+async def readiness_check(response: Response) -> Dict[str, Any]:
+    """Production readiness probe checking real SQLAlchemy DB connectivity, LangChain, and universe."""
     lc = get_langchain_status()
     db_health = get_db_health()
+    ready = bool(db_health.get("ok") and lc.get("ready"))
+    if not db_health.get("ok"):
+        response.status_code = 503
     return {
-        "ready": db_ok and lc["ready"] and db_health["ok"],
+        "ready": ready,
         "checks": {
-            "sqlite_store": f"ok ({db_health['journal_mode']})" if db_ok else "error",
+            "database": f"ok ({db_health.get('dialect')} / {db_health.get('journal_mode')})" if db_health.get("ok") else "error",
+            "persistent_storage": db_health.get("persistent", False),
             "langchain_lcel": "ok" if lc["ready"] else "error",
             "guardrails": "active",
             "universe_symbols": len(SYMBOL_LOOKUP),
@@ -857,12 +856,9 @@ async def paper_portfolio(
     response: Response,
     session_id: Optional[str] = Depends(get_optional_session_id),
 ) -> Dict[str, Any]:
-    quotes = await fetch_all_quotes(force=False)
-    await asyncio.to_thread(maybe_autobot_tick, quotes, 120.0)
-    live_prices = {sym: q["price"] for sym, q in quotes.items()}
-    port = get_portfolio(live_prices)
-    if session_id is None:
-        _, signed_tok = generate_signed_session()
+    sid = session_id
+    if sid is None:
+        sid, signed_tok = generate_signed_session()
         response.set_cookie(
             key="jarvis_session",
             value=signed_tok,
@@ -871,13 +867,16 @@ async def paper_portfolio(
             secure=bool(os.getenv("VERCEL")),
             max_age=86400 * 7,
         )
-    return port
+    quotes = await fetch_all_quotes(force=False)
+    await asyncio.to_thread(maybe_autobot_tick, quotes, 120.0)
+    live_prices = {sym: q["price"] for sym, q in quotes.items()}
+    return get_portfolio(live_prices, session_id=sid)
 
 
 @app.post("/api/paper/order")
 async def paper_place_order(
     req: PaperOrderRequest,
-    _actor: str = Depends(require_paper_session_or_admin),
+    actor_sid: str = Depends(require_paper_session_or_admin),
 ) -> Dict[str, Any]:
     quotes = await fetch_all_quotes(force=False)
     live_price = quotes.get(req.symbol, {}).get("price")
@@ -894,23 +893,24 @@ async def paper_place_order(
             stop_loss=req.stop_loss,
             target_price=req.target_price,
             notes=req.notes,
+            session_id=actor_sid,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     live_prices = {sym: q["price"] for sym, q in quotes.items()}
     live_prices[req.symbol] = live_price
-    return {"order": res, "portfolio": get_portfolio(live_prices)}
+    return {"order": res, "portfolio": get_portfolio(live_prices, session_id=actor_sid)}
 
 
 @app.post("/api/paper/close/{position_id}")
 async def paper_close(
     position_id: int,
-    _actor: str = Depends(require_paper_session_or_admin),
+    actor_sid: str = Depends(require_paper_session_or_admin),
 ) -> Dict[str, Any]:
     quotes = await fetch_all_quotes(force=False)
     live_prices = {sym: q["price"] for sym, q in quotes.items()}
-    port = get_portfolio(live_prices)
+    port = get_portfolio(live_prices, session_id=actor_sid)
     pos = next((p for p in port["open_positions"] if p["id"] == position_id), None)
     if not pos:
         raise HTTPException(status_code=404, detail="Open position not found")
@@ -920,14 +920,17 @@ async def paper_close(
     if ltp is None:
         chart = await fetch_chart(sym, interval="5m", force=True)
         ltp = chart["price"]
-    res = close_position(position_id, ltp, "CLOSED")
+    res = close_position(position_id, ltp, "CLOSED", session_id=actor_sid)
     live_prices[sym] = ltp
-    return {"closed": res, "portfolio": get_portfolio(live_prices)}
+    return {"closed": res, "portfolio": get_portfolio(live_prices, session_id=actor_sid)}
 
 
 @app.post("/api/paper/reset", dependencies=[Depends(require_admin)])
-async def paper_reset(req: ResetPortfolioRequest) -> Dict[str, Any]:
-    return reset_account(req.capital)
+async def paper_reset(
+    req: ResetPortfolioRequest,
+    session_id: Optional[str] = Depends(get_optional_session_id),
+) -> Dict[str, Any]:
+    return reset_account(req.capital, session_id=session_id or "default")
 
 
 @app.get("/api/screener/{symbol}")
@@ -1122,10 +1125,10 @@ async def broadcast_signal(req: BroadcastSignalRequest) -> Dict[str, Any]:
 
 
 @app.get("/api/paper/export.csv")
-async def export_paper_csv() -> Response:
+async def export_paper_csv(session_id: Optional[str] = Depends(get_optional_session_id)) -> Response:
     quotes = await fetch_all_quotes(force=False)
     live_prices = {sym: q["price"] for sym, q in quotes.items()}
-    port = get_portfolio(live_prices)
+    port = get_portfolio(live_prices, session_id=session_id or "default")
     buf = io.StringIO()
     writer = csv.writer(buf)
     writer.writerow(["ID", "Symbol", "Side", "Product", "Qty", "Entry", "Exit/LTP", "SL", "Target", "Status", "PnL", "Opened At", "Closed At", "Notes"])

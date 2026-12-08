@@ -1,27 +1,55 @@
 """
-Unified Thread-Safe SQLite Database Layer for J.A.R.V.I.S.
-Eliminates 'database is locked' errors via:
-  - Process-wide reentrant threading lock (RLock)
-  - SQLite WAL journal mode + 15s busy_timeout
-  - Automatic retry on transient SQLITE_BUSY / OperationalError
-  - Unified schema initialization across Paper Desk, Auto-Bot, Connectors,
-    09:30 Anchored Predictions, Accuracy Calibration, and Persistent RAG Memory.
+Unified SQLAlchemy 2.x Database Layer for J.A.R.V.I.S.
+Supports PostgreSQL (Neon / Vercel Postgres / Supabase via DATABASE_URL) in production
+and local SQLite (with WAL + RLock + retry for zero lock errors) in development/tests.
 """
 
 from __future__ import annotations
 
 import json
 import os
-import sqlite3
 import threading
 import time
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Iterator, List, Optional
 
+from sqlalchemy import (
+    Boolean,
+    Column,
+    Float,
+    Integer,
+    PrimaryKeyConstraint,
+    String,
+    Text,
+    create_engine,
+    delete,
+    desc,
+    event,
+    func,
+    inspect,
+    select,
+    text,
+)
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlalchemy.engine import Engine
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+
 IST = timezone(timedelta(hours=5, minutes=30))
 ROOT_DIR = os.path.dirname(os.path.dirname(__file__))
 _IS_SERVERLESS = bool(os.environ.get("VERCEL") or os.environ.get("AWS_LAMBDA_FUNCTION_NAME"))
+
+DEFAULT_CAPITAL = 10000.0
+MIN_CAPITAL = 10000.0
+
+_DB_RLOCK = threading.RLock()
+_ENGINES: Dict[str, Engine] = {}
+_SESSION_FACTORIES: Dict[str, sessionmaker] = {}
+_INITIALIZED_URLS: set[str] = set()
+# Alias preserved for tests that reset schema initialization tracking
+_INITIALIZED_PATHS = _INITIALIZED_URLS
 
 
 def get_db_path() -> str:
@@ -34,232 +62,356 @@ def get_db_path() -> str:
 
 
 DB_PATH = get_db_path()
-DEFAULT_CAPITAL = 10000.0
-MIN_CAPITAL = 10000.0
-
-_DB_RLOCK = threading.RLock()
-_INITIALIZED_PATHS: set[str] = set()
 
 
-def _open_raw_conn(db_path: Optional[str] = None) -> sqlite3.Connection:
-    target = db_path or get_db_path()
-    parent = os.path.dirname(target)
+def get_database_url() -> str:
+    """Resolve DATABASE_URL (PostgreSQL in production, SQLite locally)."""
+    raw = os.environ.get("DATABASE_URL", "").strip()
+    if raw:
+        if raw.startswith("postgres://"):
+            return "postgresql+pg8000://" + raw[len("postgres://") :]
+        if raw.startswith("postgresql://"):
+            return "postgresql+pg8000://" + raw[len("postgresql://") :]
+        return raw
+    sqlite_path = get_db_path()
+    parent = os.path.dirname(sqlite_path)
     if parent:
         os.makedirs(parent, exist_ok=True)
-    conn = sqlite3.connect(
-        target,
-        timeout=15.0,
-        check_same_thread=False,
-        isolation_level="DEFERRED",
-    )
-    conn.row_factory = sqlite3.Row
+    return f"sqlite:///{sqlite_path}"
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class PaperAccount(Base):
+    __tablename__ = "paper_accounts"
+
+    session_id = Column(String(64), primary_key=True, default="default")
+    starting_capital = Column(Float, nullable=False, default=DEFAULT_CAPITAL)
+    cash_balance = Column(Float, nullable=False, default=DEFAULT_CAPITAL)
+    updated_at = Column(String(64), nullable=False)
+
+
+class Position(Base):
+    __tablename__ = "positions"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    session_id = Column(String(64), nullable=False, default="default", index=True)
+    symbol = Column(String(32), nullable=False, index=True)
+    side = Column(String(16), nullable=False)
+    product = Column(String(16), nullable=False)
+    qty = Column(Integer, nullable=False)
+    entry_price = Column(Float, nullable=False)
+    stop_loss = Column(Float, nullable=True)
+    target_price = Column(Float, nullable=True)
+    margin_used = Column(Float, nullable=False)
+    status = Column(String(24), nullable=False, default="OPEN", index=True)
+    exit_price = Column(Float, nullable=True)
+    realized_pnl = Column(Float, nullable=False, default=0.0)
+    opened_at = Column(String(64), nullable=False)
+    closed_at = Column(String(64), nullable=True)
+    notes = Column(Text, nullable=True)
+
+
+class AutobotState(Base):
+    __tablename__ = "autobot_state"
+
+    id = Column(Integer, primary_key=True, default=1)
+    enabled = Column(Boolean, nullable=False, default=True)
+    min_conviction = Column(Float, nullable=False, default=75.0)
+    max_positions = Column(Integer, nullable=False, default=6)
+    last_run_ist = Column(String(64), nullable=True)
+
+
+class AutobotLog(Base):
+    __tablename__ = "autobot_logs"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    symbol = Column(String(32), nullable=False)
+    market = Column(String(24), nullable=False)
+    action = Column(String(16), nullable=False)
+    conviction = Column(Float, nullable=False)
+    price = Column(Float, nullable=False)
+    qty = Column(Integer, nullable=False)
+    status = Column(String(24), nullable=False)
+    reason = Column(Text, nullable=False)
+    created_at = Column(String(64), nullable=False)
+
+
+class ConnectorSetting(Base):
+    __tablename__ = "connector_settings"
+
+    key = Column(String(64), primary_key=True)
+    value = Column(Text, nullable=False)
+    updated_at = Column(String(64), nullable=False)
+
+
+class WebhookEvent(Base):
+    __tablename__ = "webhook_events"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    source = Column(String(32), nullable=False)
+    symbol = Column(String(32), nullable=False)
+    action = Column(String(16), nullable=False)
+    price = Column(Float, nullable=True)
+    payload = Column(Text, nullable=False)
+    executed = Column(Boolean, nullable=False, default=False)
+    received_at = Column(String(64), nullable=False)
+
+
+class SessionPrediction(Base):
+    __tablename__ = "session_predictions"
+    __table_args__ = (PrimaryKeyConstraint("symbol", "session_date"),)
+
+    symbol = Column(String(32), nullable=False)
+    session_date = Column(String(24), nullable=False)
+    anchor_time_ist = Column(String(64), nullable=False)
+    anchor_price = Column(Float, nullable=False)
+    anchor_pred_close = Column(Float, nullable=False)
+    anchor_pred_high = Column(Float, nullable=False)
+    anchor_pred_low = Column(Float, nullable=False)
+    anchor_bias = Column(String(16), nullable=False)
+    anchor_confidence = Column(Float, nullable=False)
+    model_version = Column(String(64), nullable=False)
+    actual_close = Column(Float, nullable=True)
+    actual_high = Column(Float, nullable=True)
+    actual_low = Column(Float, nullable=True)
+    close_error_pct = Column(Float, nullable=True)
+    high_error_pct = Column(Float, nullable=True)
+    low_error_pct = Column(Float, nullable=True)
+    direction_correct = Column(Integer, nullable=True)
+    metadata_json = Column(Text, nullable=True)
+    updated_at = Column(String(64), nullable=False)
+
+
+class RagDocument(Base):
+    __tablename__ = "rag_documents"
+
+    doc_id = Column(String(128), primary_key=True)
+    symbol = Column(String(32), nullable=True, index=True)
+    category = Column(String(64), nullable=False)
+    title = Column(String(256), nullable=False)
+    content = Column(Text, nullable=False)
+    metadata_json = Column(Text, nullable=True)
+    updated_at = Column(String(64), nullable=False)
+
+
+def _configure_sqlite_pragmas(dbapi_conn: Any, _conn_record: Any) -> None:
+    cur = dbapi_conn.cursor()
     try:
-        conn.execute("PRAGMA busy_timeout = 10000")
-        conn.execute("PRAGMA journal_mode = WAL")
-        conn.execute("PRAGMA synchronous = NORMAL")
-        conn.execute("PRAGMA foreign_keys = ON")
-    except sqlite3.OperationalError:
-        # Some read-only/ephemeral filesystems disallow WAL; busy_timeout still helps
+        cur.execute("PRAGMA busy_timeout = 10000")
+        cur.execute("PRAGMA journal_mode = WAL")
+        cur.execute("PRAGMA synchronous = NORMAL")
+        cur.execute("PRAGMA foreign_keys = ON")
+    except Exception:
         pass
-    return conn
+    finally:
+        cur.close()
+
+
+def get_engine() -> Engine:
+    url = get_database_url()
+    with _DB_RLOCK:
+        eng = _ENGINES.get(url)
+        if eng is not None:
+            return eng
+
+        if url.startswith("sqlite"):
+            eng = create_engine(
+                url,
+                connect_args={"check_same_thread": False, "timeout": 15.0},
+                future=True,
+            )
+            event.listen(eng, "connect", _configure_sqlite_pragmas)
+        else:
+            eng = create_engine(
+                url,
+                pool_pre_ping=True,
+                pool_recycle=300,
+                future=True,
+            )
+        _ENGINES[url] = eng
+        _SESSION_FACTORIES[url] = sessionmaker(bind=eng, autoflush=False, expire_on_commit=False, future=True)
+        return eng
+
+
+def _get_session_factory() -> sessionmaker:
+    url = get_database_url()
+    with _DB_RLOCK:
+        if url not in _SESSION_FACTORIES:
+            get_engine()
+        return _SESSION_FACTORIES[url]
 
 
 @contextmanager
-def db_session(write: bool = True, retries: int = 4) -> Iterator[sqlite3.Connection]:
+def sa_session(write: bool = True, retries: int = 4) -> Iterator[Session]:
     """
-    Thread-safe, retry-protected SQLite context manager.
-    Commits on clean exit when write=True, rolls back on exception, and always closes.
+    Thread-safe, retry-protected SQLAlchemy 2.x Session context manager.
+    Uses `_DB_RLOCK` for SQLite concurrency safety and full transaction pooling for Postgres.
     """
+    url = get_database_url()
+    is_sqlite = url.startswith("sqlite")
     last_err: Optional[Exception] = None
+
     for attempt in range(retries):
-        with _DB_RLOCK:
-            conn: Optional[sqlite3.Connection] = None
+        lock_ctx = _DB_RLOCK if is_sqlite else _null_lock()
+        with lock_ctx:
+            factory = _get_session_factory()
+            sess: Session = factory()
             try:
-                conn = _open_raw_conn()
-                yield conn
+                yield sess
                 if write:
-                    conn.commit()
+                    sess.commit()
                 return
-            except sqlite3.OperationalError as exc:
-                if conn is not None:
-                    try:
-                        conn.rollback()
-                    except Exception:
-                        pass
-                msg = str(exc).lower()
+            except OperationalError as exc:
+                try:
+                    sess.rollback()
+                except Exception:
+                    pass
                 last_err = exc
+                msg = str(exc).lower()
                 if ("locked" in msg or "busy" in msg) and attempt < retries - 1:
                     time.sleep(0.05 * (attempt + 1))
                     continue
                 raise
             except Exception:
-                if conn is not None:
-                    try:
-                        conn.rollback()
-                    except Exception:
-                        pass
+                try:
+                    sess.rollback()
+                except Exception:
+                    pass
                 raise
             finally:
-                if conn is not None:
-                    try:
-                        conn.close()
-                    except Exception:
-                        pass
+                try:
+                    sess.close()
+                except Exception:
+                    pass
     if last_err:
         raise last_err
 
 
-def init_all_tables(force: bool = False) -> None:
-    """Create all J.A.R.V.I.S. tables idempotently under the unified lock."""
-    target = get_db_path()
-    with _DB_RLOCK:
-        if not force and target in _INITIALIZED_PATHS and os.path.exists(target):
-            return
-        with db_session(write=True) as conn:
-            cur = conn.cursor()
-            cur.execute("""
-                CREATE TABLE IF NOT EXISTS account (
-                    id INTEGER PRIMARY KEY CHECK (id = 1),
-                    starting_capital REAL NOT NULL,
-                    cash_balance REAL NOT NULL,
-                    updated_at TEXT NOT NULL
-                )
-            """)
-            cur.execute("""
-                CREATE TABLE IF NOT EXISTS positions (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    symbol TEXT NOT NULL,
-                    side TEXT NOT NULL,
-                    product TEXT NOT NULL,
-                    qty INTEGER NOT NULL,
-                    entry_price REAL NOT NULL,
-                    stop_loss REAL,
-                    target_price REAL,
-                    margin_used REAL NOT NULL,
-                    status TEXT NOT NULL,
-                    exit_price REAL,
-                    realized_pnl REAL DEFAULT 0.0,
-                    opened_at TEXT NOT NULL,
-                    closed_at TEXT,
-                    notes TEXT
-                )
-            """)
-            cur.execute("""
-                CREATE TABLE IF NOT EXISTS autobot_state (
-                    id INTEGER PRIMARY KEY CHECK (id = 1),
-                    enabled INTEGER NOT NULL DEFAULT 1,
-                    min_conviction REAL NOT NULL DEFAULT 75.0,
-                    max_positions INTEGER NOT NULL DEFAULT 6,
-                    last_run_ist TEXT
-                )
-            """)
-            cur.execute("""
-                CREATE TABLE IF NOT EXISTS autobot_logs (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    symbol TEXT NOT NULL,
-                    market TEXT NOT NULL,
-                    action TEXT NOT NULL,
-                    conviction REAL NOT NULL,
-                    price REAL NOT NULL,
-                    qty INTEGER NOT NULL,
-                    status TEXT NOT NULL,
-                    reason TEXT NOT NULL,
-                    created_at TEXT NOT NULL
-                )
-            """)
-            cur.execute("""
-                CREATE TABLE IF NOT EXISTS connector_settings (
-                    key TEXT PRIMARY KEY,
-                    value TEXT NOT NULL,
-                    updated_at TEXT NOT NULL
-                )
-            """)
-            cur.execute("""
-                CREATE TABLE IF NOT EXISTS webhook_events (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    source TEXT NOT NULL,
-                    symbol TEXT NOT NULL,
-                    action TEXT NOT NULL,
-                    price REAL,
-                    payload TEXT NOT NULL,
-                    executed INTEGER DEFAULT 0,
-                    received_at TEXT NOT NULL
-                )
-            """)
-            # 09:30 AM Anchored Daily Predictions & Self-Correction Residuals
-            cur.execute("""
-                CREATE TABLE IF NOT EXISTS session_predictions (
-                    symbol TEXT NOT NULL,
-                    session_date TEXT NOT NULL,
-                    anchor_time_ist TEXT NOT NULL,
-                    anchor_price REAL NOT NULL,
-                    anchor_pred_close REAL NOT NULL,
-                    anchor_pred_high REAL NOT NULL,
-                    anchor_pred_low REAL NOT NULL,
-                    anchor_bias TEXT NOT NULL,
-                    anchor_confidence REAL NOT NULL,
-                    model_version TEXT NOT NULL,
-                    actual_close REAL,
-                    actual_high REAL,
-                    actual_low REAL,
-                    close_error_pct REAL,
-                    high_error_pct REAL,
-                    low_error_pct REAL,
-                    direction_correct INTEGER,
-                    metadata_json TEXT,
-                    updated_at TEXT NOT NULL,
-                    PRIMARY KEY (symbol, session_date)
-                )
-            """)
-            # Persistent RAG Memory / Indexed Documents
-            cur.execute("""
-                CREATE TABLE IF NOT EXISTS rag_documents (
-                    doc_id TEXT PRIMARY KEY,
-                    symbol TEXT,
-                    category TEXT NOT NULL,
-                    title TEXT NOT NULL,
-                    content TEXT NOT NULL,
-                    metadata_json TEXT,
-                    updated_at TEXT NOT NULL
-                )
-            """)
+@contextmanager
+def _null_lock() -> Iterator[None]:
+    yield None
 
-            row = cur.execute("SELECT id, starting_capital FROM account WHERE id = 1").fetchone()
-            now = datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S IST")
-            if not row:
-                cur.execute(
-                    "INSERT INTO account (id, starting_capital, cash_balance, updated_at) VALUES (1, ?, ?, ?)",
-                    (DEFAULT_CAPITAL, DEFAULT_CAPITAL, now),
-                )
-            else:
-                pos_count = cur.execute("SELECT COUNT(*) FROM positions").fetchone()[0]
-                if float(row["starting_capital"]) == 500000.0 and pos_count == 0:
-                    cur.execute(
-                        "UPDATE account SET starting_capital = ?, cash_balance = ?, updated_at = ? WHERE id = 1",
-                        (DEFAULT_CAPITAL, DEFAULT_CAPITAL, now),
+
+def _migrate_legacy_tables_if_needed(eng: Engine) -> None:
+    """Safely bridge pre-SQLAlchemy SQLite databases that lack `session_id` or `paper_accounts`."""
+    insp = inspect(eng)
+    tables = set(insp.get_table_names())
+    with eng.begin() as conn:
+        if "positions" in tables:
+            pos_cols = {c["name"] for c in insp.get_columns("positions")}
+            if "session_id" not in pos_cols:
+                conn.execute(text("ALTER TABLE positions ADD COLUMN session_id VARCHAR(64) NOT NULL DEFAULT 'default'"))
+        if "account" in tables and "paper_accounts" in tables:
+            existing_default = conn.execute(
+                text("SELECT session_id FROM paper_accounts WHERE session_id = 'default'")
+            ).fetchone()
+            if not existing_default:
+                legacy_row = conn.execute(text("SELECT starting_capital, cash_balance, updated_at FROM account WHERE id = 1")).fetchone()
+                if legacy_row:
+                    conn.execute(
+                        text(
+                            "INSERT INTO paper_accounts (session_id, starting_capital, cash_balance, updated_at) "
+                            "VALUES (:sid, :sc, :cb, :ua)"
+                        ),
+                        {
+                            "sid": "default",
+                            "sc": float(legacy_row[0]),
+                            "cb": float(legacy_row[1]),
+                            "ua": str(legacy_row[2]),
+                        },
                     )
 
-            bot_row = cur.execute("SELECT id FROM autobot_state WHERE id = 1").fetchone()
-            if not bot_row:
-                cur.execute(
-                    "INSERT INTO autobot_state (id, enabled, min_conviction, max_positions) VALUES (1, 1, 75.0, 6)"
-                )
-        _INITIALIZED_PATHS.add(target)
+
+def init_all_tables(force: bool = False) -> None:
+    """Create all J.A.R.V.I.S. tables idempotently via SQLAlchemy 2.x."""
+    url = get_database_url()
+    with _DB_RLOCK:
+        if not force and url in _INITIALIZED_URLS:
+            if not url.startswith("sqlite") or os.path.exists(get_db_path()):
+                return
+
+        eng = get_engine()
+        Base.metadata.create_all(eng)
+        _migrate_legacy_tables_if_needed(eng)
+
+        now = datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S IST")
+        with sa_session(write=True) as sess:
+            acc = sess.get(PaperAccount, "default")
+            if acc is None:
+                sess.add(PaperAccount(session_id="default", starting_capital=DEFAULT_CAPITAL, cash_balance=DEFAULT_CAPITAL, updated_at=now))
+            else:
+                pos_cnt = sess.scalar(select(func.count()).select_from(Position).where(Position.session_id == "default")) or 0
+                if float(acc.starting_capital) == 500000.0 and pos_cnt == 0:
+                    acc.starting_capital = DEFAULT_CAPITAL
+                    acc.cash_balance = DEFAULT_CAPITAL
+                    acc.updated_at = now
+
+            bot = sess.get(AutobotState, 1)
+            if bot is None:
+                sess.add(AutobotState(id=1, enabled=True, min_conviction=75.0, max_positions=6))
+
+        _INITIALIZED_URLS.add(url)
+
+
+def ensure_paper_account(sess: Session, session_id: str = "default") -> PaperAccount:
+    sid = (session_id or "default")[:64]
+    acc = sess.get(PaperAccount, sid)
+    if acc is None:
+        now = datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S IST")
+        acc = PaperAccount(session_id=sid, starting_capital=DEFAULT_CAPITAL, cash_balance=DEFAULT_CAPITAL, updated_at=now)
+        sess.add(acc)
+        sess.flush()
+    return acc
+
+
+def _dialect_upsert(sess: Session, model: Any, values: Dict[str, Any], index_elements: List[str], update_cols: Dict[str, Any]) -> None:
+    dialect = sess.bind.dialect.name if sess.bind is not None else "sqlite"
+    if dialect == "postgresql":
+        stmt = pg_insert(model).values(**values).on_conflict_do_update(
+            index_elements=index_elements,
+            set_=update_cols,
+        )
+    else:
+        stmt = sqlite_insert(model).values(**values).on_conflict_do_update(
+            index_elements=index_elements,
+            set_=update_cols,
+        )
+    sess.execute(stmt)
 
 
 def get_session_prediction(symbol: str, session_date: str) -> Optional[Dict[str, Any]]:
     init_all_tables()
-    with db_session(write=False) as conn:
-        row = conn.execute(
-            "SELECT * FROM session_predictions WHERE symbol = ? AND session_date = ?",
-            (symbol, session_date),
-        ).fetchone()
+    with sa_session(write=False) as sess:
+        row = sess.get(SessionPrediction, (symbol, session_date))
         if not row:
             return None
-        d = dict(row)
-        if d.get("metadata_json"):
+        d = {
+            "symbol": row.symbol,
+            "session_date": row.session_date,
+            "anchor_time_ist": row.anchor_time_ist,
+            "anchor_price": row.anchor_price,
+            "anchor_pred_close": row.anchor_pred_close,
+            "anchor_pred_high": row.anchor_pred_high,
+            "anchor_pred_low": row.anchor_pred_low,
+            "anchor_bias": row.anchor_bias,
+            "anchor_confidence": row.anchor_confidence,
+            "model_version": row.model_version,
+            "actual_close": row.actual_close,
+            "actual_high": row.actual_high,
+            "actual_low": row.actual_low,
+            "close_error_pct": row.close_error_pct,
+            "high_error_pct": row.high_error_pct,
+            "low_error_pct": row.low_error_pct,
+            "direction_correct": row.direction_correct,
+            "metadata_json": row.metadata_json,
+            "updated_at": row.updated_at,
+        }
+        if row.metadata_json:
             try:
-                d["metadata"] = json.loads(d["metadata_json"])
+                d["metadata"] = json.loads(row.metadata_json)
             except Exception:
                 d["metadata"] = {}
         return d
@@ -269,68 +421,75 @@ def upsert_session_prediction(record: Dict[str, Any]) -> None:
     init_all_tables()
     now = datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S IST")
     meta_json = json.dumps(record.get("metadata") or {})
-    with db_session(write=True) as conn:
-        conn.execute(
-            """
-            INSERT INTO session_predictions (
-                symbol, session_date, anchor_time_ist, anchor_price,
-                anchor_pred_close, anchor_pred_high, anchor_pred_low,
-                anchor_bias, anchor_confidence, model_version,
-                actual_close, actual_high, actual_low,
-                close_error_pct, high_error_pct, low_error_pct,
-                direction_correct, metadata_json, updated_at
-            )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(symbol, session_date) DO UPDATE SET
-                actual_close = COALESCE(excluded.actual_close, session_predictions.actual_close),
-                actual_high = COALESCE(excluded.actual_high, session_predictions.actual_high),
-                actual_low = COALESCE(excluded.actual_low, session_predictions.actual_low),
-                close_error_pct = COALESCE(excluded.close_error_pct, session_predictions.close_error_pct),
-                high_error_pct = COALESCE(excluded.high_error_pct, session_predictions.high_error_pct),
-                low_error_pct = COALESCE(excluded.low_error_pct, session_predictions.low_error_pct),
-                direction_correct = COALESCE(excluded.direction_correct, session_predictions.direction_correct),
-                updated_at = excluded.updated_at
-            """,
-            (
-                record["symbol"],
-                record["session_date"],
-                record["anchor_time_ist"],
-                float(record["anchor_price"]),
-                float(record["anchor_pred_close"]),
-                float(record["anchor_pred_high"]),
-                float(record["anchor_pred_low"]),
-                record["anchor_bias"],
-                float(record["anchor_confidence"]),
-                record.get("model_version", "v3-ml-dl"),
-                record.get("actual_close"),
-                record.get("actual_high"),
-                record.get("actual_low"),
-                record.get("close_error_pct"),
-                record.get("high_error_pct"),
-                record.get("low_error_pct"),
-                record.get("direction_correct"),
-                meta_json,
-                now,
-            ),
-        )
+    values = {
+        "symbol": record["symbol"],
+        "session_date": record["session_date"],
+        "anchor_time_ist": record["anchor_time_ist"],
+        "anchor_price": float(record["anchor_price"]),
+        "anchor_pred_close": float(record["anchor_pred_close"]),
+        "anchor_pred_high": float(record["anchor_pred_high"]),
+        "anchor_pred_low": float(record["anchor_pred_low"]),
+        "anchor_bias": record["anchor_bias"],
+        "anchor_confidence": float(record["anchor_confidence"]),
+        "model_version": record.get("model_version", "v3-ml-dl"),
+        "actual_close": record.get("actual_close"),
+        "actual_high": record.get("actual_high"),
+        "actual_low": record.get("actual_low"),
+        "close_error_pct": record.get("close_error_pct"),
+        "high_error_pct": record.get("high_error_pct"),
+        "low_error_pct": record.get("low_error_pct"),
+        "direction_correct": record.get("direction_correct"),
+        "metadata_json": meta_json,
+        "updated_at": now,
+    }
+    with sa_session(write=True) as sess:
+        update_cols = {
+            "updated_at": now,
+            **{
+                k: record[k]
+                for k in (
+                    "actual_close",
+                    "actual_high",
+                    "actual_low",
+                    "close_error_pct",
+                    "high_error_pct",
+                    "low_error_pct",
+                    "direction_correct",
+                )
+                if record.get(k) is not None
+            },
+        }
+        _dialect_upsert(sess, SessionPrediction, values, ["symbol", "session_date"], update_cols)
 
 
 def get_recent_prediction_calibration(symbol: str, limit: int = 20) -> Dict[str, Any]:
     """Read historical prediction residuals for online self-correction."""
     init_all_tables()
-    with db_session(write=False) as conn:
-        rows = conn.execute(
-            """
-            SELECT session_date, anchor_price, anchor_pred_close, anchor_pred_high, anchor_pred_low,
-                   actual_close, actual_high, actual_low, close_error_pct, high_error_pct, low_error_pct, direction_correct
-            FROM session_predictions
-            WHERE symbol = ? AND actual_close IS NOT NULL
-            ORDER BY session_date DESC
-            LIMIT ?
-            """,
-            (symbol, limit),
-        ).fetchall()
-    items = [dict(r) for r in rows]
+    items: List[Dict[str, Any]] = []
+    with sa_session(write=False) as sess:
+        rows = sess.scalars(
+            select(SessionPrediction)
+            .where(SessionPrediction.symbol == symbol, SessionPrediction.actual_close.is_not(None))
+            .order_by(desc(SessionPrediction.session_date))
+            .limit(limit)
+        ).all()
+        items = [
+            {
+                "session_date": r.session_date,
+                "anchor_price": r.anchor_price,
+                "anchor_pred_close": r.anchor_pred_close,
+                "anchor_pred_high": r.anchor_pred_high,
+                "anchor_pred_low": r.anchor_pred_low,
+                "actual_close": r.actual_close,
+                "actual_high": r.actual_high,
+                "actual_low": r.actual_low,
+                "close_error_pct": r.close_error_pct,
+                "high_error_pct": r.high_error_pct,
+                "low_error_pct": r.low_error_pct,
+                "direction_correct": r.direction_correct,
+            }
+            for r in rows
+        ]
     if not items:
         return {"count": 0, "mean_close_bias_pct": 0.0, "mean_high_bias_pct": 0.0, "mean_low_bias_pct": 0.0, "live_dir_acc_pct": None, "history": []}
     close_errs = [float(r["close_error_pct"]) for r in items if r.get("close_error_pct") is not None]
@@ -357,69 +516,90 @@ def upsert_rag_document(
 ) -> None:
     init_all_tables()
     now = datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S IST")
-    with db_session(write=True) as conn:
-        conn.execute(
-            """
-            INSERT INTO rag_documents (doc_id, symbol, category, title, content, metadata_json, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(doc_id) DO UPDATE SET
-                symbol = excluded.symbol,
-                category = excluded.category,
-                title = excluded.title,
-                content = excluded.content,
-                metadata_json = excluded.metadata_json,
-                updated_at = excluded.updated_at
-            """,
-            (doc_id, symbol, category, title, content, json.dumps(metadata or {}), now),
-        )
+    values = {
+        "doc_id": doc_id,
+        "symbol": symbol,
+        "category": category,
+        "title": title,
+        "content": content,
+        "metadata_json": json.dumps(metadata or {}),
+        "updated_at": now,
+    }
+    update_cols = {
+        "symbol": symbol,
+        "category": category,
+        "title": title,
+        "content": content,
+        "metadata_json": values["metadata_json"],
+        "updated_at": now,
+    }
+    with sa_session(write=True) as sess:
+        _dialect_upsert(sess, RagDocument, values, ["doc_id"], update_cols)
 
 
 def load_rag_documents(symbol: Optional[str] = None, limit: int = 40) -> List[Dict[str, Any]]:
     init_all_tables()
-    with db_session(write=False) as conn:
+    with sa_session(write=False) as sess:
+        stmt = select(RagDocument).order_by(desc(RagDocument.updated_at)).limit(limit)
         if symbol:
-            rows = conn.execute(
-                """
-                SELECT doc_id, symbol, category, title, content, updated_at
-                FROM rag_documents
-                WHERE symbol IS NULL OR symbol = ?
-                ORDER BY updated_at DESC
-                LIMIT ?
-                """,
-                (symbol, limit),
-            ).fetchall()
-        else:
-            rows = conn.execute(
-                "SELECT doc_id, symbol, category, title, content, updated_at FROM rag_documents ORDER BY updated_at DESC LIMIT ?",
-                (limit,),
-            ).fetchall()
-    return [
-        {
-            "id": r["doc_id"],
-            "title": r["title"],
-            "category": r["category"],
-            "content": r["content"],
-            "symbol": r["symbol"],
-            "updated_at": r["updated_at"],
-        }
-        for r in rows
-    ]
+            stmt = (
+                select(RagDocument)
+                .where((RagDocument.symbol.is_(None)) | (RagDocument.symbol == symbol))
+                .order_by(desc(RagDocument.updated_at))
+                .limit(limit)
+            )
+        rows = sess.scalars(stmt).all()
+        return [
+            {
+                "id": r.doc_id,
+                "title": r.title,
+                "category": r.category,
+                "content": r.content,
+                "symbol": r.symbol,
+                "updated_at": r.updated_at,
+            }
+            for r in rows
+        ]
 
 
 def get_db_health() -> Dict[str, Any]:
-    """Return live SQLite DB health, WAL mode, and row counts for diagnostics."""
-    init_all_tables()
-    with db_session(write=False) as conn:
-        jm = conn.execute("PRAGMA journal_mode").fetchone()
-        counts = {}
-        for tbl in ("positions", "autobot_logs", "session_predictions", "rag_documents", "connector_settings", "webhook_events"):
-            counts[tbl] = conn.execute(f"SELECT COUNT(*) FROM {tbl}").fetchone()[0]
-    return {
-        "ok": True,
-        "path": get_db_path(),
-        "journal_mode": jm[0] if jm else "unknown",
-        "counts": counts,
-    }
+    """Run a real DB connectivity check (SELECT 1), report active dialect and table counts."""
+    try:
+        init_all_tables()
+        eng = get_engine()
+        dialect = eng.dialect.name
+        with sa_session(write=False) as sess:
+            sess.execute(text("SELECT 1"))
+            journal_mode = "postgresql"
+            if dialect == "sqlite":
+                jm = sess.execute(text("PRAGMA journal_mode")).fetchone()
+                journal_mode = jm[0] if jm else "sqlite"
+
+            counts = {
+                "paper_accounts": int(sess.scalar(select(func.count()).select_from(PaperAccount)) or 0),
+                "positions": int(sess.scalar(select(func.count()).select_from(Position)) or 0),
+                "autobot_logs": int(sess.scalar(select(func.count()).select_from(AutobotLog)) or 0),
+                "session_predictions": int(sess.scalar(select(func.count()).select_from(SessionPrediction)) or 0),
+                "rag_documents": int(sess.scalar(select(func.count()).select_from(RagDocument)) or 0),
+                "connector_settings": int(sess.scalar(select(func.count()).select_from(ConnectorSetting)) or 0),
+                "webhook_events": int(sess.scalar(select(func.count()).select_from(WebhookEvent)) or 0),
+            }
+        return {
+            "ok": True,
+            "dialect": dialect,
+            "persistent": dialect == "postgresql" or not _IS_SERVERLESS,
+            "journal_mode": journal_mode,
+            "counts": counts,
+        }
+    except Exception as exc:
+        return {
+            "ok": False,
+            "dialect": "unknown",
+            "persistent": False,
+            "journal_mode": "error",
+            "error": str(exc)[:180],
+            "counts": {},
+        }
 
 
 init_all_tables()

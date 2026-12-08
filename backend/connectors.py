@@ -21,8 +21,10 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from curl_cffi import requests as cffi_requests
 
+from sqlalchemy import delete, desc, select
+
 from .auth import validate_webhook_url
-from .db import DB_PATH, db_session, init_all_tables
+from .db import ConnectorSetting, DB_PATH, WebhookEvent, init_all_tables, sa_session
 
 ALLOWED_NON_SECRET_SETTINGS = {
     "broker_mode",
@@ -189,11 +191,10 @@ def fetch_frankfurter_fx_sync() -> Dict[str, Any]:
 
 def init_connectors_db() -> None:
     init_all_tables()
-    # Purge any legacy plaintext secret rows from SQLite (secrets are env-only)
+    # Purge any legacy plaintext secret rows from DB (secrets are env-only)
     try:
-        placeholders = ",".join("?" for _ in _LEGACY_SECRET_KEYS)
-        with db_session(write=True) as conn:
-            conn.execute(f"DELETE FROM connector_settings WHERE key IN ({placeholders})", _LEGACY_SECRET_KEYS)
+        with sa_session(write=True) as sess:
+            sess.execute(delete(ConnectorSetting).where(ConnectorSetting.key.in_(_LEGACY_SECRET_KEYS)))
     except Exception:
         pass
 
@@ -205,9 +206,9 @@ def get_setting(key: str, default: str = "") -> str:
     if key in _LEGACY_SECRET_KEYS:
         return ""
     init_all_tables()
-    with db_session(write=False) as conn:
-        row = conn.execute("SELECT value FROM connector_settings WHERE key = ?", (key,)).fetchone()
-        return str(row["value"]) if row else default
+    with sa_session(write=False) as sess:
+        row = sess.get(ConnectorSetting, key)
+        return str(row.value) if row else default
 
 
 def set_setting(key: str, value: str) -> None:
@@ -218,15 +219,13 @@ def set_setting(key: str, value: str) -> None:
         cleaned = validate_webhook_url(cleaned)
     init_all_tables()
     now = datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S IST")
-    with db_session(write=True) as conn:
-        conn.execute(
-            """
-            INSERT INTO connector_settings (key, value, updated_at)
-            VALUES (?, ?, ?)
-            ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
-            """,
-            (key, cleaned, now),
-        )
+    with sa_session(write=True) as sess:
+        row = sess.get(ConnectorSetting, key)
+        if row is None:
+            sess.add(ConnectorSetting(key=key, value=cleaned, updated_at=now))
+        else:
+            row.value = cleaned
+            row.updated_at = now
 
 
 def log_webhook_event(
@@ -239,22 +238,38 @@ def log_webhook_event(
 ) -> int:
     init_all_tables()
     now = datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S IST")
-    with db_session(write=True) as conn:
-        cur = conn.execute(
-            """
-            INSERT INTO webhook_events (source, symbol, action, price, payload, executed, received_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-            """,
-            (source, symbol, action, price, json.dumps(payload), 1 if executed else 0, now),
+    with sa_session(write=True) as sess:
+        ev = WebhookEvent(
+            source=source,
+            symbol=symbol,
+            action=action,
+            price=price,
+            payload=json.dumps(payload),
+            executed=bool(executed),
+            received_at=now,
         )
-        return int(cur.lastrowid)
+        sess.add(ev)
+        sess.flush()
+        return int(ev.id)
 
 
 def get_webhook_events(limit: int = 20) -> List[Dict[str, Any]]:
     init_all_tables()
-    with db_session(write=False) as conn:
-        rows = conn.execute("SELECT * FROM webhook_events ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
-        return [dict(r) for r in rows]
+    with sa_session(write=False) as sess:
+        rows = sess.scalars(select(WebhookEvent).order_by(desc(WebhookEvent.id)).limit(limit)).all()
+        return [
+            {
+                "id": r.id,
+                "source": r.source,
+                "symbol": r.symbol,
+                "action": r.action,
+                "price": r.price,
+                "payload": r.payload,
+                "executed": bool(r.executed),
+                "received_at": r.received_at,
+            }
+            for r in rows
+        ]
 
 
 def fetch_live_crypto_sync() -> List[Dict[str, Any]]:
