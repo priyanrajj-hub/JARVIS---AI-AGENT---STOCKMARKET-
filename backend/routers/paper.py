@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import csv
 import io
 import os
@@ -17,7 +16,7 @@ from ..auth import (
     require_admin,
     require_paper_session_or_admin,
 )
-from ..auto_trader import get_autobot_status, maybe_autobot_tick, run_autobot_cycle, set_autobot_enabled
+from ..auto_trader import get_autobot_status, run_autobot_cycle, set_autobot_enabled
 from ..market_data import fetch_all_quotes, fetch_chart
 from ..paper_trader import close_position, get_portfolio, place_order, reset_account
 from ..services import resolve_hook
@@ -75,7 +74,6 @@ async def paper_portfolio(
             max_age=86400 * 7,
         )
     quotes = await resolve_hook("fetch_all_quotes", fetch_all_quotes)(force=False)
-    await asyncio.to_thread(maybe_autobot_tick, quotes, 120.0)
     live_prices = {sym: q["price"] for sym, q in quotes.items()}
     return resolve_hook("get_portfolio", get_portfolio)(live_prices, session_id=sid)
 

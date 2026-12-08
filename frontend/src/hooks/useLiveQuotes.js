@@ -24,8 +24,14 @@ export function useLiveQuotes(activeSymbol, interval) {
   const [errorMsg, setErrorMsg] = useState("");
   const [overviewError, setOverviewError] = useState("");
   const [lastUpdatedIst, setLastUpdatedIst] = useState("");
+  const [streamMode, setStreamMode] = useState("connecting");
 
   const wsRef = useRef(null);
+  const pollInFlightRef = useRef(false);
+  const marketOpenRef = useRef(false);
+  useEffect(() => {
+    marketOpenRef.current = Boolean(overview?.market?.is_open);
+  }, [overview?.market?.is_open]);
 
   const _stampNow = () => {
     setLastUpdatedIst(
@@ -81,7 +87,7 @@ export function useLiveQuotes(activeSymbol, interval) {
     }
   }, []);
 
-  const loadStock = useCallback(async (sym, intv, force = false) => {
+  const loadStock = useCallback(async (sym, intv, force = false, silentRetry = true) => {
     setLoadingStock(true);
     setErrorMsg("");
     setLiveCandle(null);
@@ -96,6 +102,11 @@ export function useLiveQuotes(activeSymbol, interval) {
         _stampNow();
       } else {
         setErrorMsg(detailRes.reason?.message || "Failed to load live feed");
+        if (silentRetry) {
+          window.setTimeout(() => {
+            loadStock(sym, intv, true, false);
+          }, 1800);
+        }
       }
       if (newsRes.status === "fulfilled") {
         setNewsItems(newsRes.value.items || []);
@@ -123,45 +134,88 @@ export function useLiveQuotes(activeSymbol, interval) {
   }, [activeSymbol, interval, loadStock]);
 
   useEffect(() => {
+    let closedByHook = false;
+    let pollTimer = null;
     if (wsRef.current) wsRef.current.close();
     const proto = window.location.protocol === "https:" ? "wss" : "ws";
     const wsUrl = `${proto}://${window.location.host}/ws/live/${encodeURIComponent(activeSymbol)}?interval=${interval}`;
-    const ws = new WebSocket(wsUrl);
-    wsRef.current = ws;
+    let ws = null;
 
-    ws.onmessage = (ev) => {
-      try {
-        const msg = JSON.parse(ev.data);
-        if (msg.type === "tick") {
-          setLiveCandle(msg.latest_candle);
-          _stampNow();
-          setStockData((prev) =>
-            prev && prev.symbol === msg.symbol
-              ? { ...prev, price: msg.price, change: msg.change, pct_change: msg.pct_change, last_trade_ist: msg.last_trade_ist }
-              : prev
-          );
-          if (msg.benchmarks?.length) {
-            setOverview((prev) =>
-              prev
-                ? {
-                    ...prev,
-                    market: msg.market,
-                    us_market: msg.us_market || prev.us_market,
-                    benchmarks: msg.benchmarks,
-                    us_indices: msg.us_indices || prev.us_indices,
-                    gold_live: msg.gold_live || prev.gold_live,
-                    silver_live: msg.silver_live || prev.silver_live,
-                  }
+    const startPollingFallback = () => {
+      if (closedByHook || pollTimer !== null) return;
+      setStreamMode("poll");
+      const ms = marketOpenRef.current ? 15000 : 35000;
+      pollTimer = window.setInterval(async () => {
+        if (closedByHook || pollInFlightRef.current || document.visibilityState === "hidden") return;
+        pollInFlightRef.current = true;
+        try {
+          const [stk, ov] = await Promise.all([
+            apiJson(`/api/stock/${encodeURIComponent(activeSymbol)}?interval=${interval}&force=false`).catch(() => null),
+            apiJson("/api/market/overview?force=false").catch(() => null),
+          ]);
+          if (!closedByHook && stk) {
+            setStockData(stk);
+            setErrorMsg("");
+            const candles = stk.series?.candles || [];
+            if (candles.length) setLiveCandle(candles[candles.length - 1]);
+            _stampNow();
+          }
+          if (!closedByHook && ov) setOverview(ov);
+        } finally {
+          pollInFlightRef.current = false;
+        }
+      }, ms);
+    };
+
+    try {
+      ws = new WebSocket(wsUrl);
+      wsRef.current = ws;
+      ws.onopen = () => {
+        if (!closedByHook) setStreamMode("ws");
+      };
+      ws.onerror = () => startPollingFallback();
+      ws.onclose = () => startPollingFallback();
+      ws.onmessage = (ev) => {
+        try {
+          const msg = JSON.parse(ev.data);
+          if (msg.type === "tick") {
+            setLiveCandle(msg.latest_candle);
+            _stampNow();
+            setStockData((prev) =>
+              prev && prev.symbol === msg.symbol
+                ? { ...prev, price: msg.price, change: msg.change, pct_change: msg.pct_change, last_trade_ist: msg.last_trade_ist }
                 : prev
             );
+            if (msg.benchmarks?.length) {
+              setOverview((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      market: msg.market,
+                      us_market: msg.us_market || prev.us_market,
+                      benchmarks: msg.benchmarks,
+                      us_indices: msg.us_indices || prev.us_indices,
+                      gold_live: msg.gold_live || prev.gold_live,
+                      silver_live: msg.silver_live || prev.silver_live,
+                    }
+                  : prev
+              );
+            }
+            if (msg.portfolio) setPortfolio(msg.portfolio);
           }
-          if (msg.portfolio) setPortfolio(msg.portfolio);
+        } catch {
+          // ignore parse errors
         }
-      } catch {
-        // ignore parse errors
-      }
+      };
+    } catch {
+      startPollingFallback();
+    }
+
+    return () => {
+      closedByHook = true;
+      if (pollTimer !== null) window.clearInterval(pollTimer);
+      ws?.close();
     };
-    return () => ws.close();
   }, [activeSymbol, interval]);
 
   return {
@@ -189,6 +243,7 @@ export function useLiveQuotes(activeSymbol, interval) {
     errorMsg,
     overviewError,
     lastUpdatedIst,
+    streamMode,
     loadOverviewAndSectors,
     loadScanner,
     loadStock,

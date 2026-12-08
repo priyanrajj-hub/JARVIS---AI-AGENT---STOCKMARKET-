@@ -206,10 +206,78 @@ def test_hybrid_rag_persistence_indian_feeds_tv_fiscal_and_fallbacks(tmp_path, m
     assert q is not None and q["price"] == 1340.0 and len(pts) == 2
 
     df_5m = fallback_feeds._resample_points_to_ohlcv(pts, "5m", day_open=1330.0, day_high=1345.0, day_low=1325.0)
-    monkeypatch.setattr(market_data, "_http_get_json", lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("Yahoo offline")))
-    monkeypatch.setattr(fallback_feeds, "fetch_delta_crypto_chart", lambda sym, interval="5m": None)
-    monkeypatch.setattr(fallback_feeds, "fetch_google_finance_chart", lambda sym, interval="5m": {"symbol": sym, "name": "Reliance", "currency": "INR", "exchange": "NSE", "sector_id": "energy", "sector_name": "Energy", "interval": interval, "range": "gf_1d_1m", "price": 1340.0, "prev_close": 1330.0, "change": 10.0, "pct_change": 0.75, "day_open": 1330.0, "day_high": 1345.0, "day_low": 1325.0, "day_volume": 5000000, "week52_high": None, "week52_low": None, "last_trade_epoch": int(df_5m["time"].iloc[-1]), "last_trade_ist": "09:20 IST", "df": df_5m})
-    assert market_data.fetch_chart_sync("RELIANCE.NS", interval="5m", force=True)["range"] == "gf_1d_1m"
+    with monkeypatch.context() as mp:
+        mp.setattr(market_data, "_http_get_json", lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("Yahoo offline")))
+        mp.setattr(fallback_feeds, "fetch_delta_crypto_chart", lambda sym, interval="5m": None)
+        mp.setattr(fallback_feeds, "fetch_moneycontrol_chart", lambda sym, interval="5m": None)
+        mp.setattr(fallback_feeds, "fetch_nse_india_chart", lambda sym, interval="5m": None)
+        mp.setattr(fallback_feeds, "fetch_coingecko_ohlc_chart", lambda sym, interval="5m": None)
+        mp.setattr(fallback_feeds, "fetch_google_finance_chart", lambda sym, interval="5m": {"symbol": sym, "source": "Google Finance", "name": "Reliance", "currency": "INR", "exchange": "NSE", "sector_id": "energy", "sector_name": "Energy", "interval": interval, "range": "gf_1d_1m", "price": 1340.0, "prev_close": 1330.0, "change": 10.0, "pct_change": 0.75, "day_open": 1330.0, "day_high": 1345.0, "day_low": 1325.0, "day_volume": 5000000, "week52_high": None, "week52_low": None, "last_trade_epoch": int(df_5m["time"].iloc[-1]), "last_trade_ist": "09:20 IST", "df": df_5m})
+        assert market_data.fetch_chart_sync("RELIANCE.NS", interval="5m", force=True)["range"] == "gf_1d_1m"
+
+    # Test Moneycontrol, NSE India, and CoinGecko OHLC parsers offline
+    fallback_feeds._MC_CHART_CIRCUIT_UNTIL = 0.0
+    fallback_feeds._NSE_CHART_CIRCUIT_UNTIL = 0.0
+    fallback_feeds._CG_CHART_CIRCUIT_UNTIL = 0.0
+
+    class _MockResp:
+        def __init__(self, status_code, payload):
+            self.status_code = status_code
+            self._payload = payload
+
+        def json(self):
+            return self._payload
+
+    def _mock_cffi_get(url, **kwargs):
+        if "moneycontrol.com" in url:
+            return _MockResp(
+                200,
+                {
+                    "s": "ok",
+                    "t": [1765079100, 1765079400],
+                    "o": [1330.0, 1335.0],
+                    "h": [1338.0, 1344.0],
+                    "l": [1328.0, 1334.0],
+                    "c": [1335.0, 1342.0],
+                    "v": [12000, 18000],
+                },
+            )
+        if "coingecko.com" in url:
+            return _MockResp(
+                200,
+                [
+                    [1765079100000, 91000.0, 91500.0, 90800.0, 91300.0],
+                    [1765079400000, 91300.0, 92000.0, 91200.0, 91900.0],
+                ],
+            )
+        return _MockResp(404, {})
+
+    class _MockSession:
+        def __init__(self, **kwargs):
+            pass
+
+        def get(self, url, **kwargs):
+            if "chart-databyindex" in url:
+                return _MockResp(
+                    200,
+                    {
+                        "closePrice": 25845.0,
+                        "grapthData": [[1765079100000, 25900.0], [1765079400000, 25935.35]],
+                    },
+                )
+            return _MockResp(200, {})
+
+    monkeypatch.setattr(fallback_feeds.cffi_requests, "get", _mock_cffi_get)
+    monkeypatch.setattr(fallback_feeds.cffi_requests, "Session", _MockSession)
+
+    mc_chart = fallback_feeds.fetch_moneycontrol_chart("RELIANCE.NS", "5m")
+    assert mc_chart is not None and mc_chart["source"] == "Moneycontrol TechCharts" and mc_chart["price"] == 1342.0
+
+    nse_chart = fallback_feeds.fetch_nse_india_chart("^NSEI", "5m")
+    assert nse_chart is not None and nse_chart["source"] == "NSE India Live" and nse_chart["prev_close"] == 25845.0
+
+    cg_chart = fallback_feeds.fetch_coingecko_ohlc_chart("BTC-USD", "5m")
+    assert cg_chart is not None and cg_chart["source"] == "CoinGecko OHLC" and cg_chart["price"] == 91900.0
 
 
 def test_jarvis_agent_and_api_routers_offline(tmp_path, monkeypatch):

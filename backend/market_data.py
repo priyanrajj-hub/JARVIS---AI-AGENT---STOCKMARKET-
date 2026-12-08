@@ -407,19 +407,30 @@ def fetch_chart_sync(symbol: str, interval: str = "5m", range_override: Optional
                 _trip_yahoo_circuit(60.0)
 
     if raw is None or not (raw.get("chart") or {}).get("result"):
-        from .fallback_feeds import fetch_delta_crypto_chart, fetch_google_finance_chart
+        from .fallback_feeds import (
+            fetch_coingecko_ohlc_chart,
+            fetch_delta_crypto_chart,
+            fetch_google_finance_chart,
+            fetch_moneycontrol_chart,
+            fetch_nse_india_chart,
+        )
 
-        fb_payload = None
-        try:
-            fb_payload = fetch_delta_crypto_chart(symbol, interval=interval)
-        except Exception as exc:
-            last_exc = exc
-        if fb_payload is None:
+        fb_payload: Optional[Dict[str, Any]] = None
+        for fb_fn in (
+            lambda: fetch_delta_crypto_chart(symbol, interval=interval),
+            lambda: fetch_moneycontrol_chart(symbol, interval=interval),
+            lambda: fetch_google_finance_chart(symbol, interval=interval),
+            lambda: fetch_nse_india_chart(symbol, interval=interval),
+            lambda: fetch_coingecko_ohlc_chart(symbol, interval=interval),
+        ):
             try:
-                fb_payload = fetch_google_finance_chart(symbol, interval=interval)
+                fb_payload = fb_fn()
+                if fb_payload is not None:
+                    break
             except Exception as exc:
                 last_exc = exc
         if fb_payload is not None:
+            _mark_feed_status(fb_payload.get("source", "fallback_feed"), degraded=False)
             return _cache_set(cache_key, fb_payload)
         raise last_exc or ValueError(f"Failed to fetch chart for {symbol}")
 
@@ -488,6 +499,7 @@ def fetch_chart_sync(symbol: str, interval: str = "5m", range_override: Optional
 
     payload = {
         "symbol": symbol,
+        "source": "Yahoo Finance",
         "name": meta.get("longName") or meta.get("shortName") or lookup_meta.get("name") or symbol,
         "currency": meta.get("currency", "INR" if symbol.endswith(".NS") or symbol.startswith("^") else "USD"),
         "exchange": meta.get("fullExchangeName") or meta.get("exchangeName") or "NSE",

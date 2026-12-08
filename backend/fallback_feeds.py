@@ -9,9 +9,11 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
+from urllib.parse import quote
 
 import pandas as pd
 from curl_cffi import requests as cffi_requests
@@ -20,6 +22,9 @@ from .sectors import SYMBOL_LOOKUP
 
 IST = timezone(timedelta(hours=5, minutes=30))
 _BLOCK_RE = re.compile(r"AF_initDataCallback\(\{key:\s*'(ds:\d+)'.*?data:(.*?),\s*sideChannel:", re.S)
+_MC_CHART_CIRCUIT_UNTIL: float = 0.0
+_NSE_CHART_CIRCUIT_UNTIL: float = 0.0
+_CG_CHART_CIRCUIT_UNTIL: float = 0.0
 
 _GF_INDEX_MAP = {
     "^NSEI": ["NIFTY_50:INDEXNSE"],
@@ -245,6 +250,7 @@ def fetch_delta_crypto_chart(symbol: str, interval: str = "5m") -> Optional[Dict
 
     return {
         "symbol": symbol,
+        "source": "Delta Exchange India",
         "name": meta.get("name", f"{delta_sym} Perpetual"),
         "currency": "USD",
         "exchange": "Delta Exchange India",
@@ -323,6 +329,7 @@ def fetch_google_finance_chart(symbol: str, interval: str = "5m") -> Optional[Di
 
     return {
         "symbol": symbol,
+        "source": "Google Finance",
         "name": quote_info["name"] or lookup_meta.get("name") or symbol,
         "currency": quote_info["currency"],
         "exchange": exch,
@@ -388,3 +395,233 @@ def fetch_google_finance_quotes_batch(symbols: List[str]) -> Dict[str, Dict[str,
             if res:
                 out[res["symbol"]] = res
     return out
+
+
+def _finalize_ohlcv_payload(
+    symbol: str,
+    df: pd.DataFrame,
+    interval: str,
+    source: str,
+    range_tag: str,
+    currency: str = "INR",
+    exchange: str = "NSE",
+    prev_close_override: Optional[float] = None,
+) -> Optional[Dict[str, Any]]:
+    if df is None or len(df) == 0:
+        return None
+    df = df.sort_values("time").drop_duplicates("time").reset_index(drop=True)
+    if "dt_ist" not in df.columns:
+        df["dt_ist"] = pd.to_datetime(df["time"], unit="s", utc=True).dt.tz_convert(IST)
+    if "date_ist" not in df.columns:
+        df["date_ist"] = df["dt_ist"].dt.date
+
+    unique_dates = df["date_ist"].unique()
+    latest_date = unique_dates[-1]
+    today_df = df[df["date_ist"] == latest_date]
+    live_price = float(df["close"].iloc[-1])
+    if prev_close_override is not None and prev_close_override > 0:
+        prev_close = float(prev_close_override)
+    elif len(unique_dates) >= 2:
+        prev_close = float(df[df["date_ist"] == unique_dates[-2]]["close"].iloc[-1])
+    else:
+        prev_close = float(df["open"].iloc[0])
+
+    change = live_price - prev_close
+    pct_change = (change / prev_close * 100.0) if prev_close else 0.0
+    reg_time = int(df["time"].iloc[-1])
+    meta = SYMBOL_LOOKUP.get(symbol, {})
+    return {
+        "symbol": symbol,
+        "source": source,
+        "name": meta.get("name") or symbol,
+        "currency": currency,
+        "exchange": exchange,
+        "sector_id": meta.get("sector_id", "custom"),
+        "sector_name": meta.get("sector_name", "Market Equity"),
+        "interval": interval,
+        "range": range_tag,
+        "price": round(live_price, 2),
+        "prev_close": round(prev_close, 2),
+        "change": round(change, 2),
+        "pct_change": round(pct_change, 2),
+        "day_open": round(float(today_df["open"].iloc[0]), 2),
+        "day_high": round(float(today_df["high"].max()), 2),
+        "day_low": round(float(today_df["low"].min()), 2),
+        "day_volume": int(today_df["volume"].sum()),
+        "week52_high": round(float(df["high"].max()), 2),
+        "week52_low": round(float(df["low"].min()), 2),
+        "last_trade_epoch": reg_time,
+        "last_trade_ist": datetime.fromtimestamp(reg_time, tz=IST).strftime("%Y-%m-%d %H:%M:%S IST"),
+        "df": df,
+    }
+
+
+def fetch_moneycontrol_chart(symbol: str, interval: str = "5m") -> Optional[Dict[str, Any]]:
+    """Fetch live OHLCV candles from Moneycontrol TechCharts UDF API (Indian indices & NSE stocks)."""
+    global _MC_CHART_CIRCUIT_UNTIL
+    if time.time() < _MC_CHART_CIRCUIT_UNTIL:
+        return None
+
+    s = symbol.upper().strip()
+    idx_map = {"^NSEI": "in;NSX", "^NSEBANK": "in;nbx", "^BSESN": "in;SEN", "^CNXIT": "in;cnxit"}
+    if s in idx_map:
+        kind = "index"
+        mc_sym = idx_map[s]
+    elif s.endswith(".NS") or s.endswith(".BO"):
+        kind = "stock"
+        mc_sym = s.replace(".NS", "").replace(".BO", "")
+    else:
+        return None
+
+    res_map = {"1m": "1", "2m": "3", "5m": "5", "15m": "15", "30m": "30", "60m": "60", "1h": "60", "1d": "1D"}
+    resolution = res_map.get(interval, "5")
+    to_ts = int(time.time())
+    from_ts = to_ts - (86400 * 365 if resolution == "1D" else 86400 * 21)
+    url = (
+        f"https://priceapi.moneycontrol.com/techCharts/indianMarket/{kind}/history"
+        f"?symbol={quote(mc_sym, safe='')}&resolution={resolution}&from={from_ts}&to={to_ts}&countback=500&currencyCode=INR"
+    )
+    try:
+        r = cffi_requests.get(
+            url,
+            impersonate="chrome",
+            headers={"Referer": "https://www.moneycontrol.com/", "Accept": "application/json"},
+            timeout=4,
+        )
+        if r.status_code != 200:
+            return None
+        data = r.json()
+        if data.get("s") != "ok":
+            return None
+        ts = data.get("t") or []
+        os_arr = data.get("o") or []
+        hs_arr = data.get("h") or []
+        ls_arr = data.get("l") or []
+        cs_arr = data.get("c") or []
+        vs_arr = data.get("v") or [0.0] * len(ts)
+        rows = [
+            {
+                "time": int(t),
+                "open": float(o),
+                "high": float(h),
+                "low": float(l),
+                "close": float(c),
+                "volume": float(v or 0.0),
+            }
+            for t, o, h, l, c, v in zip(ts, os_arr, hs_arr, ls_arr, cs_arr, vs_arr)
+            if None not in (t, o, h, l, c)
+        ]
+        if not rows:
+            return None
+        df = pd.DataFrame(rows)
+        return _finalize_ohlcv_payload(
+            symbol=symbol,
+            df=df,
+            interval=interval,
+            source="Moneycontrol TechCharts",
+            range_tag=f"mc_{resolution}",
+            currency="INR",
+            exchange="BSE" if s.endswith(".BO") or s == "^BSESN" else "NSE",
+        )
+    except Exception:
+        _MC_CHART_CIRCUIT_UNTIL = time.time() + 60.0
+        return None
+
+
+def fetch_nse_india_chart(symbol: str, interval: str = "5m") -> Optional[Dict[str, Any]]:
+    """Fetch official NSE India intraday chart series as live exchange fallback."""
+    global _NSE_CHART_CIRCUIT_UNTIL
+    if time.time() < _NSE_CHART_CIRCUIT_UNTIL:
+        return None
+
+    s = symbol.upper().strip()
+    nse_idx_map = {
+        "^NSEI": "NIFTY 50",
+        "^NSEBANK": "NIFTY BANK",
+        "^INDIAVIX": "INDIA VIX",
+        "^CNXIT": "NIFTY IT",
+    }
+    if s in nse_idx_map:
+        index_param = nse_idx_map[s]
+        is_idx = True
+    elif s.endswith(".NS"):
+        index_param = f"{s[:-3]}EQN"
+        is_idx = False
+    else:
+        return None
+
+    try:
+        sess: Any = cffi_requests.Session(impersonate="chrome")
+        sess.get("https://www.nseindia.com/", timeout=4)
+        url = f"https://www.nseindia.com/api/chart-databyindex?index={quote(index_param)}" + ("&indices=true" if is_idx else "")
+        r = sess.get(url, headers={"Referer": "https://www.nseindia.com/"}, timeout=4)
+        if r.status_code != 200:
+            return None
+        data = r.json()
+        raw_pts = data.get("grapthData") or data.get("graphData") or []
+        pts: List[Tuple[int, float, float]] = []
+        for item in raw_pts:
+            if isinstance(item, (list, tuple)) and len(item) >= 2:
+                ts_ms = float(item[0])
+                px = float(item[1])
+                pts.append((int(ts_ms // 1000 if ts_ms > 1e11 else ts_ms), px, 0.0))
+        if not pts:
+            return None
+        df = _resample_points_to_ohlcv(pts, interval)
+        prev_c = data.get("closePrice")
+        return _finalize_ohlcv_payload(
+            symbol=symbol,
+            df=df,
+            interval=interval,
+            source="NSE India Live",
+            range_tag="nse_1d",
+            currency="INR",
+            exchange="NSE",
+            prev_close_override=float(prev_c) if prev_c else None,
+        )
+    except Exception:
+        _NSE_CHART_CIRCUIT_UNTIL = time.time() + 60.0
+        return None
+
+
+def fetch_coingecko_ohlc_chart(symbol: str, interval: str = "5m") -> Optional[Dict[str, Any]]:
+    """Fetch CoinGecko OHLC candles for major crypto pairs when Delta & Yahoo are unavailable."""
+    global _CG_CHART_CIRCUIT_UNTIL
+    if time.time() < _CG_CHART_CIRCUIT_UNTIL:
+        return None
+    cg_map = {"BTC-USD": "bitcoin", "ETH-USD": "ethereum", "SOL-USD": "solana", "XRP-USD": "ripple"}
+    coin_id = cg_map.get(symbol.upper())
+    if not coin_id:
+        return None
+    days = "30" if interval == "1d" else "1"
+    try:
+        r = cffi_requests.get(
+            f"https://api.coingecko.com/api/v3/coins/{coin_id}/ohlc?vs_currency=usd&days={days}",
+            impersonate="chrome",
+            timeout=4,
+        )
+        if r.status_code != 200:
+            return None
+        raw = r.json()
+        if not isinstance(raw, list) or not raw:
+            return None
+        rows = [
+            {"time": int(row[0] // 1000), "open": float(row[1]), "high": float(row[2]), "low": float(row[3]), "close": float(row[4]), "volume": 0.0}
+            for row in raw
+            if isinstance(row, list) and len(row) >= 5
+        ]
+        if not rows:
+            return None
+        df = pd.DataFrame(rows)
+        return _finalize_ohlcv_payload(
+            symbol=symbol,
+            df=df,
+            interval=interval,
+            source="CoinGecko OHLC",
+            range_tag=f"cg_{days}d",
+            currency="USD",
+            exchange="CRYPTO",
+        )
+    except Exception:
+        _CG_CHART_CIRCUIT_UNTIL = time.time() + 60.0
+        return None

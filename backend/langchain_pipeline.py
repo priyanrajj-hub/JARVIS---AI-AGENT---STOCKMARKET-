@@ -207,59 +207,63 @@ def run_langchain_rag_synthesis(
     evidence_str = "\n\n".join(
         f"[{c['id']}] {c['title']}: {c['content']}" for c in retrieved_chunks
     )
-    primary_name, primary_model, primary_chain = providers[0]
-    chain: Runnable = primary_chain
-    if len(providers) > 1:
-        chain = primary_chain.with_fallbacks([c for _, _, c in providers[1:]])
-
     tracer = JarvisTraceCallbackHandler()
-    try:
-        raw_text = chain.invoke(
-            {"evidence": evidence_str, "question": query},
-            config={"callbacks": [tracer], "run_name": "jarvis_rag_synthesis"},
-        )
-        raw_text = (raw_text or "").strip()
-        if not raw_text:
-            return {
-                "ok": False,
-                "text": None,
-                "provider": primary_name,
-                "model": primary_model,
-                "latency_ms": round((time.perf_counter() - t0) * 1000.0, 2),
-                "guardrail_rejected": False,
-                "errors": tracer.errors + ["empty_llm_output"],
-            }
+    failed_providers_auth = set()
+    used_name, used_model = providers[0][0], providers[0][1]
+    raw_text = ""
 
-        og = run_output_guardrails(raw_text, retrieved_chunks, enforce_disclaimer=True)
-        if not og["grounding"]["zero_hallucination_pass"]:
-            return {
-                "ok": False,
-                "text": None,
-                "provider": primary_name,
-                "model": primary_model,
-                "latency_ms": round((time.perf_counter() - t0) * 1000.0, 2),
-                "guardrail_rejected": True,
-                "grounding": og["grounding"],
-                "errors": tracer.errors,
-            }
+    for p_name, p_model, p_chain in providers:
+        if p_name in failed_providers_auth:
+            continue
+        used_name, used_model = p_name, p_model
+        try:
+            res = p_chain.invoke(
+                {"evidence": evidence_str, "question": query},
+                config={"callbacks": [tracer], "run_name": "jarvis_rag_synthesis"},
+            )
+            candidate = (res or "").strip()
+            if candidate:
+                raw_text = candidate
+                break
+            tracer.errors.append(f"{p_name}:{p_model}:empty_output")
+        except Exception as exc:
+            err_str = str(exc)[:160]
+            tracer.errors.append(f"{p_name}:{p_model}:{err_str}")
+            low_e = err_str.lower()
+            if any(k in low_e for k in ("api_key_invalid", "api key not valid", "401", "unauthorized", "402", "payment required", "403", "permission denied")):
+                failed_providers_auth.add(p_name)
 
-        return {
-            "ok": True,
-            "text": og["reply"],
-            "provider": primary_name,
-            "model": primary_model,
-            "latency_ms": round((time.perf_counter() - t0) * 1000.0, 2),
-            "guardrail_rejected": False,
-            "grounding": og["grounding"],
-            "errors": tracer.errors,
-        }
-    except Exception as exc:
+    if not raw_text:
         return {
             "ok": False,
             "text": None,
-            "provider": primary_name,
-            "model": primary_model,
+            "provider": used_name,
+            "model": used_model,
             "latency_ms": round((time.perf_counter() - t0) * 1000.0, 2),
             "guardrail_rejected": False,
-            "errors": tracer.errors + [str(exc)[:160]],
+            "errors": tracer.errors or ["all_providers_failed"],
         }
+
+    og = run_output_guardrails(raw_text, retrieved_chunks, enforce_disclaimer=True)
+    if not og["grounding"]["zero_hallucination_pass"]:
+        return {
+            "ok": False,
+            "text": None,
+            "provider": used_name,
+            "model": used_model,
+            "latency_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+            "guardrail_rejected": True,
+            "grounding": og["grounding"],
+            "errors": tracer.errors,
+        }
+
+    return {
+        "ok": True,
+        "text": og["reply"],
+        "provider": used_name,
+        "model": used_model,
+        "latency_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+        "guardrail_rejected": False,
+        "grounding": og["grounding"],
+        "errors": tracer.errors,
+    }

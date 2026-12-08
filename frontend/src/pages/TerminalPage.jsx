@@ -23,6 +23,7 @@ export default function TerminalPage({
   pred,
   snap,
   liveCandle,
+  streamMode,
   loadingStock,
   errorMsg,
   overlays,
@@ -129,6 +130,11 @@ export default function TerminalPage({
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
             <div className="card-title">
               <Activity size={14} className="cyan" /> Live Price Action &amp; AI Trajectory Cone
+              {stockData?.feed_source && (
+                <span className="badge badge-cyan" style={{ fontSize: 9.5, textTransform: "none" }}>
+                  {stockData.feed_source} · {streamMode === "ws" ? "WS LIVE" : "LIVE POLL"}
+                </span>
+              )}
             </div>
             <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
               {[

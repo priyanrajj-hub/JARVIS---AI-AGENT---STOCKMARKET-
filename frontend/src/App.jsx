@@ -76,6 +76,7 @@ export default function App() {
     errorMsg,
     overviewError,
     lastUpdatedIst,
+    streamMode,
     loadOverviewAndSectors,
     loadScanner,
     loadStock,
@@ -430,6 +431,7 @@ export default function App() {
                 pred={pred}
                 snap={snap}
                 liveCandle={liveCandle}
+                streamMode={streamMode}
                 loadingStock={loadingStock}
                 errorMsg={errorMsg}
                 overlays={overlays}

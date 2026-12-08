@@ -333,6 +333,7 @@ async def build_stock_analysis_data(symbol: str, interval: str = "5m", force: bo
     return {
         "market": resolve_hook("get_nse_market_status", get_nse_market_status)(),
         "feed_health": get_feed_health(),
+        "feed_source": chart_data.get("source", "Yahoo Finance"),
         "symbol": chart_data["symbol"],
         "name": chart_data["name"],
         "currency": chart_data["currency"],
