@@ -26,7 +26,7 @@ from .db import (
     get_session_prediction,
     upsert_session_prediction,
 )
-from .deep_models import fit_and_evaluate_ensemble
+from .deep_models import fit_and_evaluate_ensemble, purged_walk_forward_validate
 
 IST = timezone(timedelta(hours=5, minutes=30))
 
@@ -614,6 +614,26 @@ def run_ml_prediction(
     else:
         audit_summary = {"days_audited": 0, "dir_acc_pct": None, "close_mae_pct": None, "high_mae_pct": None, "low_mae_pct": None, "range_capture_pct": None}
 
+    np.random.seed(42)
+    purge_horizon = max(6, min(steps_ahead, 15))
+    validation_summary = (
+        purged_walk_forward_validate(
+            feats.iloc[valid].to_numpy(dtype=float),
+            y_close[valid],
+            horizon=purge_horizon,
+            n_splits=5,
+            clip_bound=0.06,
+            non_negative=False,
+        )
+        if n_valid >= 40
+        else purged_walk_forward_validate(
+            np.empty((0, 1)),
+            np.empty((0,)),
+            horizon=purge_horizon,
+            n_splits=5,
+        )
+    )
+
     if n_valid >= 40:
         X_tr = feats.iloc[valid].to_numpy(dtype=float)
         y_c_tr = y_close[valid]
@@ -826,6 +846,7 @@ def run_ml_prediction(
             "locked": True,
         },
         "backtest_audit": audit_summary,
+        "validation": validation_summary,
         "calibration": {
             "samples": calibration.get("count", 0),
             "mean_close_bias_pct": calibration.get("mean_close_bias_pct", 0.0),

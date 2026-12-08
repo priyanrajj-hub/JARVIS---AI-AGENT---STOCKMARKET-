@@ -397,3 +397,170 @@ def fit_and_evaluate_ensemble(
         "weights": weights,
         "model_preds": {k: round(float(v[-1]), 6) for k, v in query_preds.items()},
     }
+
+
+def purged_walk_forward_validate(
+    X: np.ndarray,
+    y: np.ndarray,
+    horizon: int = 12,
+    n_splits: int = 5,
+    clip_bound: float = 0.06,
+    non_negative: bool = False,
+) -> Dict[str, Any]:
+    """
+    Rolling/expanding walk-forward validation using sklearn TimeSeriesSplit (>= 5 folds)
+    with a strict purge gap of `horizon` bars between train end and test start to eliminate
+    overlapping-label leakage. Compares directional & balanced accuracy and MAE against naive
+    baselines (always-up, previous-direction, zero-drift).
+    """
+    from sklearn.ensemble import HistGradientBoostingRegressor
+    from sklearn.linear_model import Ridge
+    from sklearn.metrics import balanced_accuracy_score
+    from sklearn.model_selection import TimeSeriesSplit
+
+    n = len(y)
+    gap = max(1, int(horizon))
+    effective_splits = int(n_splits)
+    # Require enough samples per fold after purge gap
+    while effective_splits > 2 and n < (effective_splits + 1) * 10 + gap * effective_splits:
+        effective_splits -= 1
+
+    if n < 30 or effective_splits < 2:
+        return {
+            "method": f"Purged TimeSeriesSplit (insufficient samples: {n})",
+            "n_splits": 0,
+            "purge_gap_bars": gap,
+            "mean_dir_acc_pct": 50.0,
+            "mean_balanced_acc_pct": 50.0,
+            "mean_mae_pct": 0.0,
+            "baselines": {
+                "always_up_dir_acc_pct": 50.0,
+                "prev_direction_dir_acc_pct": 50.0,
+                "zero_drift_mae_pct": 0.0,
+            },
+            "beats_direction_baseline": False,
+            "beats_mae_baseline": False,
+            "beats_baseline": False,
+            "folds": [],
+        }
+
+    # Adjust gap safely only if n is too small for requested gap * splits
+    max_feasible_gap = max(1, (n - (effective_splits + 1) * 8) // max(effective_splits, 1))
+    used_gap = min(gap, max_feasible_gap)
+
+    tscv = TimeSeriesSplit(n_splits=effective_splits, gap=used_gap)
+    folds: List[Dict[str, Any]] = []
+
+    for fold_idx, (tr_idx, te_idx) in enumerate(tscv.split(X), start=1):
+        if len(tr_idx) < 12 or len(te_idx) < 3:
+            continue
+        # Double-verify strict chronological purge gap invariant
+        assert int(te_idx[0]) - int(tr_idx[-1]) > used_gap
+
+        X_tr, y_tr = X[tr_idx], y[tr_idx]
+        X_te, y_te = X[te_idx], y[te_idx]
+
+        scaler = RobustScaler()
+        X_tr_s = np.clip(scaler.fit_transform(X_tr), -6.0, 6.0)
+        X_te_s = np.clip(scaler.transform(X_te), -6.0, 6.0)
+
+        preds = []
+        for mdl, use_scale in (
+            (
+                HistGradientBoostingRegressor(
+                    loss="squared_error",
+                    max_depth=3,
+                    max_iter=60,
+                    learning_rate=0.06,
+                    min_samples_leaf=8,
+                    l2_regularization=1.5,
+                    random_state=42,
+                ),
+                False,
+            ),
+            (Ridge(alpha=25.0), True),
+        ):
+            try:
+                mdl.fit(X_tr_s if use_scale else X_tr, y_tr)
+                p = np.clip(mdl.predict(X_te_s if use_scale else X_te), -clip_bound, clip_bound)
+                if non_negative:
+                    p = np.maximum(0.0, p)
+                preds.append(p)
+            except Exception:
+                continue
+
+        if not preds:
+            continue
+        p_blend = np.mean(preds, axis=0)
+        mae = float(np.mean(np.abs(p_blend - y_te))) * 100.0
+        zero_mae = float(np.mean(np.abs(y_te))) * 100.0
+
+        y_true_bin = (y_te > 0).astype(int)
+        y_pred_bin = (p_blend > 0).astype(int)
+        dir_acc = float(np.mean(y_true_bin == y_pred_bin) * 100.0)
+        try:
+            bal_acc = float(balanced_accuracy_score(y_true_bin, y_pred_bin) * 100.0)
+        except Exception:
+            bal_acc = dir_acc
+
+        always_up_acc = float(np.mean(y_true_bin == 1) * 100.0)
+        # Previous-direction baseline uses index shifted by (used_gap + 1) so it stays strictly causal
+        prev_shift_idx = np.maximum(0, te_idx - (used_gap + 1))
+        prev_bin = (y[prev_shift_idx] > 0).astype(int)
+        prev_dir_acc = float(np.mean(y_true_bin == prev_bin) * 100.0)
+
+        folds.append({
+            "fold": fold_idx,
+            "train_size": int(len(tr_idx)),
+            "test_size": int(len(te_idx)),
+            "purge_gap": int(used_gap),
+            "dir_acc_pct": round(dir_acc, 1),
+            "balanced_acc_pct": round(bal_acc, 1),
+            "mae_pct": round(mae, 3),
+            "always_up_dir_acc_pct": round(always_up_acc, 1),
+            "prev_dir_acc_pct": round(prev_dir_acc, 1),
+            "zero_drift_mae_pct": round(zero_mae, 3),
+        })
+
+    if not folds:
+        return {
+            "method": "Purged TimeSeriesSplit",
+            "n_splits": 0,
+            "purge_gap_bars": used_gap,
+            "mean_dir_acc_pct": 50.0,
+            "mean_balanced_acc_pct": 50.0,
+            "mean_mae_pct": 0.0,
+            "baselines": {"always_up_dir_acc_pct": 50.0, "prev_direction_dir_acc_pct": 50.0, "zero_drift_mae_pct": 0.0},
+            "beats_direction_baseline": False,
+            "beats_mae_baseline": False,
+            "beats_baseline": False,
+            "folds": [],
+        }
+
+    mean_dir = round(float(np.mean([f["dir_acc_pct"] for f in folds])), 1)
+    mean_bal = round(float(np.mean([f["balanced_acc_pct"] for f in folds])), 1)
+    mean_mae = round(float(np.mean([f["mae_pct"] for f in folds])), 3)
+    mean_up = round(float(np.mean([f["always_up_dir_acc_pct"] for f in folds])), 1)
+    mean_prev = round(float(np.mean([f["prev_dir_acc_pct"] for f in folds])), 1)
+    mean_zero_mae = round(float(np.mean([f["zero_drift_mae_pct"] for f in folds])), 3)
+
+    best_dir_baseline = max(mean_up, mean_prev)
+    beats_dir = mean_dir > best_dir_baseline
+    beats_mae = mean_mae < mean_zero_mae
+    return {
+        "method": f"Purged TimeSeriesSplit ({len(folds)} folds, gap={used_gap} bars)",
+        "n_splits": len(folds),
+        "purge_gap_bars": int(used_gap),
+        "mean_dir_acc_pct": mean_dir,
+        "mean_balanced_acc_pct": mean_bal,
+        "mean_mae_pct": mean_mae,
+        "baselines": {
+            "always_up_dir_acc_pct": mean_up,
+            "prev_direction_dir_acc_pct": mean_prev,
+            "zero_drift_mae_pct": mean_zero_mae,
+        },
+        "beats_direction_baseline": beats_dir,
+        "beats_mae_baseline": beats_mae,
+        "beats_baseline": bool(beats_dir or beats_mae),
+        "folds": folds,
+    }

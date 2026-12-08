@@ -120,6 +120,31 @@ async def fetch_screener(symbol: str) -> Dict[str, Any]:
     return await loop.run_in_executor(None, fetch_screener_sync, symbol)
 
 
+def compute_nse_trade_costs(buy_val: float, sell_val: float) -> Dict[str, float]:
+    """
+    Compute NSE Equity Intraday MIS transaction charges (brokerage, STT, exchange txn,
+    SEBI turnover fee, stamp duty, and 18% GST). Shared across Trading Tools & Backtester.
+    """
+    buy_v = max(0.0, float(buy_val))
+    sell_v = max(0.0, float(sell_val))
+    turnover = buy_v + sell_v
+    brokerage = min(20.0, buy_v * 0.0003) + min(20.0, sell_v * 0.0003)
+    stt = round(sell_v * 0.00025, 4)
+    exch_txn = round(turnover * 0.0000297, 4)
+    sebi = round(turnover * 0.000001, 4)
+    stamp = round(buy_v * 0.00003, 4)
+    gst = round(0.18 * (brokerage + exch_txn + sebi), 4)
+    total = round(brokerage + stt + exch_txn + sebi + stamp + gst, 2)
+    return {
+        "total_charges": total,
+        "brokerage": round(brokerage, 2),
+        "stt": round(stt, 2),
+        "exchange_sebi": round(exch_txn + sebi, 2),
+        "stamp": round(stamp, 2),
+        "gst": round(gst, 2),
+    }
+
+
 def compute_trading_tools(
     price: float,
     day_high: float,
@@ -152,16 +177,10 @@ def compute_trading_tools(
 
     # NSE Equity Intraday MIS Charge Structure (buy + sell sample on max_mis_qty or 10 shares)
     sample_qty = max(1, min(max_mis_qty, 25) if max_mis_qty > 0 else 2)
-    turnover = sample_qty * price * 2.0
     buy_val = sample_qty * price
     sell_val = sample_qty * price
-    brokerage = min(20.0, buy_val * 0.0003) + min(20.0, sell_val * 0.0003)
-    stt = round(sell_val * 0.00025, 2)
-    exch_txn = round(turnover * 0.0000297, 2)
-    sebi = round(turnover * 0.000001, 2)
-    stamp = round(buy_val * 0.00003, 2)
-    gst = round(0.18 * (brokerage + exch_txn + sebi), 2)
-    total_charges = round(brokerage + stt + exch_txn + sebi + stamp + gst, 2)
+    charges = compute_nse_trade_costs(buy_val, sell_val)
+    total_charges = charges["total_charges"]
     breakeven_pts = round(total_charges / max(sample_qty, 1), 2)
 
     capital_tiers = []
@@ -185,11 +204,11 @@ def compute_trading_tools(
             "total_charges_inr": total_charges,
             "breakeven_points": breakeven_pts,
             "breakdown": {
-                "brokerage": round(brokerage, 2),
-                "stt": stt,
-                "exchange_sebi": round(exch_txn + sebi, 2),
-                "stamp": stamp,
-                "gst": gst,
+                "brokerage": charges["brokerage"],
+                "stt": charges["stt"],
+                "exchange_sebi": charges["exchange_sebi"],
+                "stamp": charges["stamp"],
+                "gst": charges["gst"],
             },
         },
         "capital_tiers": capital_tiers,

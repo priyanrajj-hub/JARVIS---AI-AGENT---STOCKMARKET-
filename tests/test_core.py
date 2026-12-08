@@ -849,3 +849,63 @@ def test_phase2_sqlalchemy_alembic_and_session_isolation(monkeypatch, tmp_path):
     assert len(r_rst.json()["open_positions"]) == 0
     assert r_rst.json()["starting_capital"] == 12000.0
     assert len(c_b.get("/api/paper/portfolio").json()["open_positions"]) == 1
+
+
+def test_phase4_purged_validation_and_backtester(monkeypatch, tmp_path):
+    """Verify purged TimeSeriesSplit (>=5 folds, purge gap), baselines, vectorized backtester costs & /api/backtest."""
+    from fastapi.testclient import TestClient
+    import backend.db as db_mod
+    from backend import main as main_mod
+    from backend.backtest import run_vectorized_backtest
+    from backend.deep_models import purged_walk_forward_validate
+    from backend.screener_tools import compute_nse_trade_costs
+
+    monkeypatch.setenv("JARVIS_DB_PATH", str(tmp_path / "phase4_val.db"))
+    db_mod._INITIALIZED_URLS.clear()
+    db_mod.init_all_tables(force=True)
+
+    df = _make_multiday_5m_ohlcv(n_days=22, bars_per_day=75)
+    tech = compute_technicals(df, interval="5m")
+    ml = run_ml_prediction(tech["df"], interval="5m", steps_ahead=12, symbol="^NSEI", canonical_df=tech["df"])
+
+    val = ml["validation"]
+    assert val["n_splits"] >= 5
+    assert val["purge_gap_bars"] == 12
+    assert isinstance(val["beats_baseline"], bool)
+    assert "always_up_dir_acc_pct" in val["baselines"]
+    assert "prev_direction_dir_acc_pct" in val["baselines"]
+    assert "zero_drift_mae_pct" in val["baselines"]
+    assert 0.0 <= val["mean_balanced_acc_pct"] <= 100.0
+
+    # Verify purge gap invariant directly
+    rng = np.random.default_rng(7)
+    X_syn = rng.normal(0, 1, size=(240, 6))
+    y_syn = rng.normal(0, 0.01, size=(240,))
+    val2 = purged_walk_forward_validate(X_syn, y_syn, horizon=10, n_splits=5)
+    assert val2["n_splits"] == 5
+    assert all(f["purge_gap"] == 10 for f in val2["folds"])
+
+    # Vectorized backtester net of NSE charges + slippage + reproducibility
+    bt1 = run_vectorized_backtest(tech["df"], symbol="RELIANCE.NS", days=22, initial_capital=100000.0, slippage_bps=5.0)
+    bt2 = run_vectorized_backtest(tech["df"], symbol="RELIANCE.NS", days=22, initial_capital=100000.0, slippage_bps=5.0)
+    assert bt1["total_return_pct"] == bt2["total_return_pct"]
+    assert bt1["total_costs_inr"] > 0.0
+    assert bt1["total_slippage_inr"] > 0.0
+    assert bt1["trade_count"] >= 1
+    assert len(bt1["equity_curve"]) >= 10
+    assert "sharpe" in bt1 and "sortino" in bt1 and "max_drawdown_pct" in bt1
+    # Verify reusable NSE charge helper
+    c = compute_nse_trade_costs(50000.0, 50500.0)
+    assert c["total_charges"] > 0.0 and c["stt"] > 0.0
+
+    # Endpoint /api/backtest/{symbol} mocked offline
+    async def fake_chart(*_a, **_kw):
+        return {"symbol": "RELIANCE.NS", "price": float(df["close"].iloc[-1]), "df": df}
+
+    monkeypatch.setattr(main_mod, "fetch_chart", fake_chart)
+    client = TestClient(main_mod.app)
+    r = client.get("/api/backtest/RELIANCE.NS?days=20")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["symbol"] == "RELIANCE.NS"
+    assert "validation" in body and body["validation"]["n_splits"] >= 5

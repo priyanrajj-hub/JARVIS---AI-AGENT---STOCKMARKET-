@@ -22,6 +22,7 @@ import TradingChart from "./components/TradingChart";
 const SectorHeatmap = lazy(() => import("./components/SectorHeatmap"));
 const ScannerView = lazy(() => import("./components/ScannerView"));
 const PaperDesk = lazy(() => import("./components/PaperDesk"));
+const BacktestPanel = lazy(() => import("./components/BacktestPanel"));
 import JarvisCopilot from "./components/JarvisCopilot";
 const HeatmapsHub = lazy(() => import("./components/HeatmapsHub"));
 import KeyLevelsLadder from "./components/KeyLevelsLadder";
@@ -441,7 +442,10 @@ export default function App() {
             <Flame size={14} /> Heatmaps & Matrix
           </button>
           <button className={`nav-tab ${activeTab === "sharks" ? "active" : ""}`} onClick={() => setActiveTab("sharks")}>
-            <Building2 size={14} /> Big Sharks & Quants
+            <Building2 size={14} /> Quant Engines &amp; Flows
+          </button>
+          <button className={`nav-tab ${activeTab === "backtest" ? "active" : ""}`} onClick={() => setActiveTab("backtest")}>
+            <Activity size={14} /> Backtest &amp; Validation
           </button>
           <button className={`nav-tab ${activeTab === "scanner" ? "active" : ""}`} onClick={() => setActiveTab("scanner")}>
             <Radar size={14} /> Intraday Scanner
@@ -831,20 +835,28 @@ export default function App() {
                             {bp.action}
                           </div>
                         </div>
-                        <div style={{ textAlign: "right" }}>
-                          <div style={{ fontSize: 10, color: "var(--text-secondary)" }}>CONVICTION</div>
-                          <div className="mono" style={{ fontSize: 22, fontWeight: 800 }}>{bp.conviction}%</div>
+                        <div style={{ textAlign: "right" }} title="Heuristic signal score (0-100) from indicator & range alignment — NOT a probability">
+                          <div style={{ fontSize: 10, color: "var(--text-secondary)" }}>SIGNAL SCORE (?)</div>
+                          <div className="mono" style={{ fontSize: 22, fontWeight: 800 }}>{bp.signal_score ?? bp.conviction}</div>
                         </div>
                       </div>
 
                       {/* ML Walk-Forward Forecast */}
                       <div style={{ background: "var(--bg-root)", border: "1px solid var(--border)", borderRadius: 8, padding: 10 }}>
-                        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, marginBottom: 8 }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, marginBottom: 8, gap: 6, flexWrap: "wrap" }}>
                           <span style={{ color: "var(--cyan)", fontWeight: 700, display: "flex", alignItems: "center", gap: 4 }}>
                             <Sparkles size={12} /> {pred.model}
                           </span>
-                          <span className="mono" style={{ color: "var(--text-secondary)" }}>
-                            WF Acc: <strong>{pred.walk_forward_accuracy_pct}%</strong>
+                          <span
+                            className={`badge ${pred.validation?.beats_baseline ? "badge-green" : "badge-amber"}`}
+                            style={{ fontSize: 9.5 }}
+                            title={
+                              pred.validation
+                                ? `${pred.validation.method} | Bal Acc ${pred.validation.mean_balanced_acc_pct}% vs Up ${pred.validation.baselines?.always_up_dir_acc_pct}% / Zero MAE ${pred.validation.baselines?.zero_drift_mae_pct}%`
+                                : "Walk-forward validation against naive baselines"
+                            }
+                          >
+                            Beats Naive Baseline: {pred.validation?.beats_baseline ? "YES" : "NO"}
                           </span>
                         </div>
                         <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6 }}>
@@ -1113,6 +1125,12 @@ export default function App() {
                   setConnectorsData(await apiJson("/api/connectors"));
                 }}
               />
+            </Suspense>
+          )}
+
+          {activeTab === "backtest" && (
+            <Suspense fallback={<div className="card" style={{ padding: 20 }}>Loading Backtester &amp; Walk-Forward Audit…</div>}>
+              <BacktestPanel symbol={activeSymbol} />
             </Suspense>
           )}
 

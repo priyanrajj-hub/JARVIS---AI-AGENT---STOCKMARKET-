@@ -61,6 +61,7 @@ from .early_warning import compute_early_warning
 from .paper_trader import close_position, get_portfolio, place_order, reset_account
 from .predictor import run_ml_prediction
 from .ai_insights import compute_ai_insights
+from .backtest import run_vectorized_backtest
 from .quant_algos import compute_all_strategies
 from .screener_tools import compute_trading_tools, fetch_screener
 from .sectors import BENCHMARK_INDICES, CORE_SECTOR_IDS, GLOBAL_WATCHLIST, SECTORS, SYMBOL_LOOKUP, US_BENCHMARK_INDICES
@@ -839,6 +840,30 @@ async def prediction_history(symbol: str, limit: int = 20) -> Dict[str, Any]:
         "symbol": symbol,
         "calibration": get_recent_prediction_calibration(symbol, limit=limit),
     }
+
+
+@app.get("/api/backtest/{symbol}")
+async def get_backtest_report(
+    symbol: str,
+    days: int = Query(default=30, ge=5, le=180),
+    initial_capital: float = Query(default=100000.0, ge=10000.0, le=10_000_000.0),
+) -> Dict[str, Any]:
+    """Run vectorized historical strategy backtest vs Buy-and-Hold net of NSE charges & slippage."""
+    try:
+        chart_data = await fetch_chart(symbol, interval="15m", force=False)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    tech = compute_technicals(chart_data["df"], interval="15m")
+    bt = run_vectorized_backtest(
+        tech["df"],
+        symbol=symbol,
+        days=days,
+        initial_capital=initial_capital,
+    )
+    ml = run_ml_prediction(tech["df"], interval="15m", steps_ahead=12, symbol=symbol, canonical_df=tech["df"])
+    bt["validation"] = ml.get("validation")
+    return bt
 
 
 @app.get("/api/search")
