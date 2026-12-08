@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Globe, Radar, RefreshCw, SlidersHorizontal, TrendingUp } from "lucide-react";
 import Sparkline from "./Sparkline";
 import SymbolLogo from "./SymbolLogo";
+import { apiJson } from "../hooks/useApi";
 
 const OPP_FILTERS = [
   { id: "ALL", label: "All Opportunities" },
@@ -35,8 +36,7 @@ export default function ScannerView({ items = [], filter, onFilterChange, onCust
   const loadOpportunities = async (force = false) => {
     setLoadingOpp(true);
     try {
-      const r = await fetch(`/api/scanner/opportunities?force=${force}`);
-      const d = await r.json();
+      const d = await apiJson(`/api/scanner/opportunities?force=${force}`);
       if (d.items) setOppItems(d.items);
     } catch {
       // ignore

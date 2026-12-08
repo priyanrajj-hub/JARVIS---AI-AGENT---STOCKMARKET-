@@ -127,7 +127,7 @@ def _parse_gf_blocks(html: str, gf_ticker: str) -> Tuple[Optional[Dict[str, Any]
 
 def _fetch_gf_page(gf_ticker: str, window: str = "") -> Tuple[Optional[Dict[str, Any]], List[Tuple[int, float, float]]]:
     url = f"https://www.google.com/finance/quote/{gf_ticker}" + (f"?window={window}" if window else "")
-    r = cffi_requests.get(url, impersonate="chrome", timeout=7)
+    r = cffi_requests.get(url, impersonate="chrome", timeout=5)
     if r.status_code != 200:
         return None, []
     return _parse_gf_blocks(r.text, gf_ticker)
@@ -383,7 +383,7 @@ def fetch_google_finance_quotes_batch(symbols: List[str]) -> Dict[str, Dict[str,
         return None
 
     out: Dict[str, Dict[str, Any]] = {}
-    with ThreadPoolExecutor(max_workers=10) as pool:
+    with ThreadPoolExecutor(max_workers=18) as pool:
         for res in pool.map(_one, symbols):
             if res:
                 out[res["symbol"]] = res

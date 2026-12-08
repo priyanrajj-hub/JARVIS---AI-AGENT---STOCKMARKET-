@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Bot, Briefcase, Download, Play, Power, RotateCcw, XCircle } from "lucide-react";
 import SymbolLogo from "./SymbolLogo";
+import { apiJson } from "../hooks/useApi";
 
 export default function PaperDesk({
   portfolio,
@@ -18,8 +19,7 @@ export default function PaperDesk({
 
   const loadBot = async () => {
     try {
-      const r = await fetch("/api/paper/autobot");
-      const d = await r.json();
+      const d = await apiJson("/api/paper/autobot");
       setBotStatus(d);
     } catch {
       // ignore
@@ -33,24 +33,12 @@ export default function PaperDesk({
   if (!portfolio) return null;
   const totalPnlPos = portfolio.total_pnl >= 0;
 
-  const _adminHeaders = () => {
-    const tok = typeof sessionStorage !== "undefined" ? sessionStorage.getItem("jarvis_admin_token") || "" : "";
-    return tok ? { "X-Admin-Token": tok } : {};
-  };
-
   const toggleBot = async () => {
     if (!botStatus) return;
     try {
-      const r = await fetch(`/api/paper/autobot/toggle?enabled=${!botStatus.enabled}`, {
+      const d = await apiJson(`/api/paper/autobot/toggle?enabled=${!botStatus.enabled}`, {
         method: "POST",
-        credentials: "include",
-        headers: _adminHeaders(),
       });
-      const d = await r.json();
-      if (!r.ok) {
-        setBotMsg(`Error (${r.status}): ${d.detail || "Admin token required (set in Plugins & CI tab)"}`);
-        return;
-      }
       setBotStatus(d);
     } catch (err) {
       setBotMsg(`Error: ${err.message}`);
@@ -61,16 +49,9 @@ export default function PaperDesk({
     setBotRunning(true);
     setBotMsg("Scanning Nifty 50, Sensex, Commodities & US Leaders...");
     try {
-      const r = await fetch("/api/paper/autobot/run?force_scan=true", {
+      const d = await apiJson("/api/paper/autobot/run?force_scan=true", {
         method: "POST",
-        credentials: "include",
-        headers: _adminHeaders(),
       });
-      const d = await r.json();
-      if (!r.ok) {
-        setBotMsg(`Error (${r.status}): ${d.detail || "Admin token required (set X-Admin-Token in Plugins & CI)"}`);
-        return;
-      }
       if (d.status) setBotStatus(d.status);
       if (d.portfolio && onPortfolioUpdate) onPortfolioUpdate(d.portfolio);
       const execCount = (d.executed || []).length;

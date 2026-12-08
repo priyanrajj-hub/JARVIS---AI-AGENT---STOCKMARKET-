@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { AlertTriangle, CheckCircle2, LineChart, RefreshCw, XCircle } from "lucide-react";
+import { apiJson } from "../hooks/useApi";
 
 export default function BacktestPanel({ symbol = "RELIANCE.NS" }) {
   const [days, setDays] = useState(30);
@@ -11,9 +12,7 @@ export default function BacktestPanel({ symbol = "RELIANCE.NS" }) {
     setLoading(true);
     setErr("");
     try {
-      const res = await fetch(`/api/backtest/${encodeURIComponent(targetSym)}?days=${targetDays}`);
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.detail || "Backtest failed");
+      const json = await apiJson(`/api/backtest/${encodeURIComponent(targetSym)}?days=${targetDays}`);
       setData(json);
     } catch (e) {
       setErr(e.message);

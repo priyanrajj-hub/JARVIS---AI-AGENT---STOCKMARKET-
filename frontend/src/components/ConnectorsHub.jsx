@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Plug, GitBranch, Webhook, Send, Save, Coins, Globe, TrendingUp, Zap, ExternalLink } from "lucide-react";
 import SymbolLogo from "./SymbolLogo";
+import { apiJson } from "../hooks/useApi";
 
 const CONNECTOR_DOMAINS = {
   yahoo_live_feed: "finance.yahoo.com",
@@ -73,8 +74,7 @@ export default function ConnectorsHub({ connectorsData, onSaveSettings, onTestAl
     if (connectorsData?.delta_live) {
       setDeltaLive(connectorsData.delta_live);
     } else {
-      fetch("/api/delta/live")
-        .then((r) => r.json())
+      apiJson("/api/delta/live")
         .then((d) => d.instruments && setDeltaLive(d.instruments))
         .catch(() => {});
     }

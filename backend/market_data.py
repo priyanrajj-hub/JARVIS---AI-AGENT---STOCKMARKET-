@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import random
+import threading
 import time
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
@@ -23,6 +24,7 @@ from .sectors import (
     ALL_STOCK_SYMBOLS,
     COMMODITY_AND_INDEX_SYMBOLS,
     GLOBAL_WATCHLIST,
+    SECTORS,
     SYMBOL_LOOKUP,
     US_SCREENER_SYMBOLS,
 )
@@ -42,7 +44,10 @@ INTERVAL_RANGE_MAP: Dict[str, str] = {
     "1d": "2y",
 }
 
-_EXECUTOR = ThreadPoolExecutor(max_workers=10)
+_EXECUTOR = ThreadPoolExecutor(max_workers=16)
+_QUOTES_EXECUTOR = ThreadPoolExecutor(max_workers=16)
+_QUOTES_LOCK = threading.Lock()
+_YAHOO_CIRCUIT_UNTIL: float = 0.0
 
 # Lightweight in-memory TTL cache + provider health state
 _CACHE: Dict[str, Tuple[float, Any]] = {}
@@ -53,6 +58,15 @@ _PROVIDER_HEALTH: Dict[str, Any] = {
     "last_error": "",
     "last_updated_ist": None,
 }
+
+
+def _is_yahoo_tripped() -> bool:
+    return time.time() < _YAHOO_CIRCUIT_UNTIL
+
+
+def _trip_yahoo_circuit(seconds: float = 60.0) -> None:
+    global _YAHOO_CIRCUIT_UNTIL
+    _YAHOO_CIRCUIT_UNTIL = max(_YAHOO_CIRCUIT_UNTIL, time.time() + seconds)
 
 
 def get_feed_health() -> Dict[str, Any]:
@@ -175,9 +189,15 @@ def _http_get_text(url: str, timeout: int = 8) -> str:
 
 
 def _fetch_spark_batch(symbols: List[str], range_str: str = "5d", interval: str = "15m") -> Dict[str, Any]:
+    if _is_yahoo_tripped():
+        return {}
     encoded = quote(",".join(symbols), safe=",")
     url = f"https://query1.finance.yahoo.com/v8/finance/spark?symbols={encoded}&range={range_str}&interval={interval}"
-    return _http_get_json(url, timeout=6)
+    try:
+        return _http_get_json(url, timeout=4)
+    except Exception:
+        _trip_yahoo_circuit(60.0)
+        raise
 
 
 def _parse_spark_quote(sym: str, data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -236,7 +256,7 @@ def _parse_spark_quote(sym: str, data: Dict[str, Any]) -> Optional[Dict[str, Any
 
 
 def fetch_all_quotes_sync(force: bool = False) -> Dict[str, Dict[str, Any]]:
-    """Fetch live quotes for all NSE benchmarks + 130+ sector stocks + global watchlist."""
+    """Fetch live quotes for all NSE benchmarks + 130+ sector stocks + global watchlist (singleflight coalesced)."""
     market = get_nse_market_status()
     ttl = 5.0 if market["is_open"] else 30.0
     if not force:
@@ -244,69 +264,94 @@ def fetch_all_quotes_sync(force: bool = False) -> Dict[str, Dict[str, Any]]:
         if cached is not None:
             return cached
 
-    all_syms = list(dict.fromkeys(
-        ALL_BENCHMARK_SYMBOLS + ALL_STOCK_SYMBOLS + [g["symbol"] for g in GLOBAL_WATCHLIST]
-    ))
-    batches = [all_syms[i:i + 20] for i in range(0, len(all_syms), 20)]
+    with _QUOTES_LOCK:
+        # Double-check after acquiring lock so concurrent callers reuse the singleflight fetch
+        cached = _cache_get("all_quotes", 5.0 if force else ttl)
+        if cached is not None:
+            return cached
 
-    futures = [_EXECUTOR.submit(_fetch_spark_batch, b, "5d", "15m") for b in batches]
-    results: Dict[str, Dict[str, Any]] = {}
-    for fut in futures:
-        try:
-            payload = fut.result(timeout=8)
-            for sym, raw in payload.items():
-                parsed = _parse_spark_quote(sym, raw)
-                if parsed:
-                    results[sym] = parsed
-        except Exception:
-            continue
+        results: Dict[str, Dict[str, Any]] = {}
+        if not _is_yahoo_tripped():
+            all_syms = list(dict.fromkeys(
+                ALL_BENCHMARK_SYMBOLS + ALL_STOCK_SYMBOLS + [g["symbol"] for g in GLOBAL_WATCHLIST]
+            ))
+            batches = [all_syms[i:i + 20] for i in range(0, len(all_syms), 20)]
 
-    if not results:
-        from .fallback_feeds import fetch_delta_crypto_chart, fetch_google_finance_quotes_batch
+            # Probe first batch fast; if Yahoo fails/resets, circuit-break immediately instead of waiting on 7 more failing batches
+            try:
+                first_payload = _fetch_spark_batch(batches[0], "5d", "15m")
+                for sym, raw in first_payload.items():
+                    parsed = _parse_spark_quote(sym, raw)
+                    if parsed:
+                        results[sym] = parsed
+            except Exception:
+                first_payload = {}
 
-        fallback_syms = list(dict.fromkeys(
-            ALL_BENCHMARK_SYMBOLS
-            + ALL_STOCK_SYMBOLS[:20]
-            + [g["symbol"] for g in GLOBAL_WATCHLIST][:12]
-        ))
-        try:
-            results.update(fetch_google_finance_quotes_batch(fallback_syms))
-        except Exception:
-            pass
-        for crypto_sym in ("BTC-USD", "ETH-USD", "SOL-USD"):
-            if crypto_sym not in results:
+            if results and len(batches) > 1 and not _is_yahoo_tripped():
+                futures = [_QUOTES_EXECUTOR.submit(_fetch_spark_batch, b, "5d", "15m") for b in batches[1:]]
+                for fut in futures:
+                    try:
+                        payload = fut.result(timeout=6)
+                        for sym, raw in payload.items():
+                            parsed = _parse_spark_quote(sym, raw)
+                            if parsed:
+                                results[sym] = parsed
+                    except Exception:
+                        continue
+
+        used_fallback = False
+        if len(results) < 20:
+            from .fallback_feeds import fetch_delta_crypto_chart, fetch_google_finance_quotes_batch
+
+            sector_leads = [st["symbol"] for sec in SECTORS for st in sec["stocks"][:2]]
+            fallback_candidates = list(dict.fromkeys(
+                ALL_BENCHMARK_SYMBOLS
+                + sector_leads
+                + [g["symbol"] for g in GLOBAL_WATCHLIST][:12]
+            ))
+            missing_syms = [s for s in fallback_candidates if s not in results]
+            if missing_syms:
+                used_fallback = True
                 try:
-                    dc = fetch_delta_crypto_chart(crypto_sym, "15m")
-                    if dc:
-                        df_dc = dc["df"]
-                        rng_pct = ((dc["day_high"] - dc["day_low"]) / dc["day_low"] * 100.0) if dc["day_low"] else 0.0
-                        results[crypto_sym] = {
-                            "symbol": crypto_sym,
-                            "name": dc["name"],
-                            "sector_id": dc["sector_id"],
-                            "sector_name": dc["sector_name"],
-                            "sector_share": 0.0,
-                            "nifty50": False,
-                            "price": dc["price"],
-                            "prev_close": dc["prev_close"],
-                            "change": dc["change"],
-                            "pct_change": dc["pct_change"],
-                            "day_open": dc["day_open"],
-                            "day_high": dc["day_high"],
-                            "day_low": dc["day_low"],
-                            "intraday_range_pct": round(rng_pct, 2),
-                            "last_trade_epoch": dc["last_trade_epoch"],
-                            "last_trade_ist": dc["last_trade_ist"],
-                            "sparkline": [round(float(x), 2) for x in df_dc["close"].tail(25).tolist()],
-                        }
+                    results.update(fetch_google_finance_quotes_batch(missing_syms))
                 except Exception:
-                    continue
+                    pass
+            for crypto_sym in ("BTC-USD", "ETH-USD", "SOL-USD"):
+                if crypto_sym not in results:
+                    used_fallback = True
+                    try:
+                        dc = fetch_delta_crypto_chart(crypto_sym, "15m")
+                        if dc:
+                            df_dc = dc["df"]
+                            rng_pct = ((dc["day_high"] - dc["day_low"]) / dc["day_low"] * 100.0) if dc["day_low"] else 0.0
+                            results[crypto_sym] = {
+                                "symbol": crypto_sym,
+                                "name": dc["name"],
+                                "sector_id": dc["sector_id"],
+                                "sector_name": dc["sector_name"],
+                                "sector_share": 0.0,
+                                "nifty50": False,
+                                "price": dc["price"],
+                                "prev_close": dc["prev_close"],
+                                "change": dc["change"],
+                                "pct_change": dc["pct_change"],
+                                "day_open": dc["day_open"],
+                                "day_high": dc["day_high"],
+                                "day_low": dc["day_low"],
+                                "intraday_range_pct": round(rng_pct, 2),
+                                "last_trade_epoch": dc["last_trade_epoch"],
+                                "last_trade_ist": dc["last_trade_ist"],
+                                "sparkline": [round(float(x), 2) for x in df_dc["close"].tail(25).tolist()],
+                            }
+                    except Exception:
+                        continue
 
-    if results:
-        _mark_feed_status("yahoo_spark" if any(True for _ in results) and not _CACHE.get("used_gf_quotes") else "fallback_feed", degraded=False)
-        return _cache_set("all_quotes", results)
-    _mark_feed_status("unavailable", degraded=True, error="All quote sources returned empty")
-    return results
+        if results:
+            source_name = "google_finance_fallback" if used_fallback else "yahoo_spark"
+            _mark_feed_status(source_name, degraded=used_fallback and len(results) < 12)
+            return _cache_set("all_quotes", results)
+        _mark_feed_status("unavailable", degraded=True, error="All quote sources returned empty")
+        return results
 
 
 async def fetch_all_quotes(force: bool = False) -> Dict[str, Dict[str, Any]]:
@@ -338,25 +383,28 @@ def fetch_chart_sync(symbol: str, interval: str = "5m", range_override: Optional
     ]
     raw = None
     last_exc: Optional[Exception] = None
-    for url in urls:
-        try:
-            candidate = _http_get_json(url, timeout=4)
-            if (candidate.get("chart") or {}).get("result"):
-                raw = candidate
+    if not _is_yahoo_tripped():
+        for url in urls:
+            try:
+                candidate = _http_get_json(url, timeout=4)
+                if (candidate.get("chart") or {}).get("result"):
+                    raw = candidate
+                    break
+            except Exception as exc:
+                last_exc = exc
+                _trip_yahoo_circuit(60.0)
                 break
-        except Exception as exc:
-            last_exc = exc
-            continue
-    if raw is None and range_str == "60d":
-        try:
-            candidate = _http_get_json(
-                f"https://query1.finance.yahoo.com/v8/finance/chart/{encoded_sym}?interval={interval}&range=1mo&includePrePost=false",
-                timeout=4,
-            )
-            if (candidate.get("chart") or {}).get("result"):
-                raw = candidate
-        except Exception as exc:
-            last_exc = exc
+        if raw is None and range_str == "60d" and not _is_yahoo_tripped():
+            try:
+                candidate = _http_get_json(
+                    f"https://query1.finance.yahoo.com/v8/finance/chart/{encoded_sym}?interval={interval}&range=1mo&includePrePost=false",
+                    timeout=4,
+                )
+                if (candidate.get("chart") or {}).get("result"):
+                    raw = candidate
+            except Exception as exc:
+                last_exc = exc
+                _trip_yahoo_circuit(60.0)
 
     if raw is None or not (raw.get("chart") or {}).get("result"):
         from .fallback_feeds import fetch_delta_crypto_chart, fetch_google_finance_chart
@@ -730,17 +778,18 @@ def fetch_52w_and_opportunities_sync(quotes: Dict[str, Dict[str, Any]]) -> Dict[
     scan_syms = list(dict.fromkeys(india_top + US_SCREENER_SYMBOLS + COMMODITY_AND_INDEX_SYMBOLS))
     batches = [scan_syms[i:i + 20] for i in range(0, len(scan_syms), 20)]
 
-    futures = [_EXECUTOR.submit(_fetch_spark_batch, b, "1y", "1d") for b in batches]
     high_low_map: Dict[str, Tuple[float, float]] = {}
-    for fut in futures:
-        try:
-            payload = fut.result(timeout=18)
-            for sym, raw in payload.items():
-                closes = [float(c) for c in (raw.get("close") or []) if c is not None]
-                if closes:
-                    high_low_map[sym] = (max(closes), min(closes))
-        except Exception:
-            continue
+    if not _is_yahoo_tripped():
+        futures = [_EXECUTOR.submit(_fetch_spark_batch, b, "1y", "1d") for b in batches]
+        for fut in futures:
+            try:
+                payload = fut.result(timeout=8)
+                for sym, raw in payload.items():
+                    closes = [float(c) for c in (raw.get("close") or []) if c is not None]
+                    if closes:
+                        high_low_map[sym] = (max(closes), min(closes))
+            except Exception:
+                continue
 
     items: List[Dict[str, Any]] = []
     us_set = set(US_SCREENER_SYMBOLS)

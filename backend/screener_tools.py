@@ -16,10 +16,12 @@ from bs4 import BeautifulSoup
 from curl_cffi import requests as cffi_requests
 
 _SCREENER_CACHE: Dict[str, Tuple[float, Dict[str, Any]]] = {}
+_SCREENER_CIRCUIT_UNTIL: float = 0.0
 
 
 def fetch_screener_sync(symbol: str) -> Dict[str, Any]:
     """Fetch live Screener.in fundamentals, shareholding (Promoter/FII/DII) and Pros/Cons."""
+    global _SCREENER_CIRCUIT_UNTIL
     clean = symbol.upper().replace(".NS", "").replace(".BO", "").strip()
     if clean.startswith("^") or "=" in clean or "-" in clean:
         return {"available": False, "symbol": symbol, "reason": "Screener.in covers Indian NSE/BSE equities."}
@@ -27,6 +29,9 @@ def fetch_screener_sync(symbol: str) -> Dict[str, Any]:
     cached = _SCREENER_CACHE.get(clean)
     if cached and (time.time() - cached[0]) < 300.0:
         return cached[1]
+
+    if time.time() < _SCREENER_CIRCUIT_UNTIL:
+        return {"available": False, "symbol": symbol, "reason": f"Screener.in temporarily unreachable for {clean}"}
 
     urls = [
         f"https://www.screener.in/company/{quote(clean)}/consolidated/",
@@ -36,13 +41,14 @@ def fetch_screener_sync(symbol: str) -> Dict[str, Any]:
     used_url = ""
     for url in urls:
         try:
-            r = cffi_requests.get(url, impersonate="chrome", timeout=10)
+            r = cffi_requests.get(url, impersonate="chrome", timeout=4)
             if r.status_code == 200 and "top-ratios" in r.text:
                 html = r.text
                 used_url = url
                 break
         except Exception:
-            continue
+            _SCREENER_CIRCUIT_UNTIL = time.time() + 60.0
+            break
 
     if not html:
         return {"available": False, "symbol": symbol, "reason": f"No Screener.in profile found for {clean}"}

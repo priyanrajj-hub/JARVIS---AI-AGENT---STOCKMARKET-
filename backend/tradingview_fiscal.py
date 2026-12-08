@@ -19,6 +19,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from curl_cffi import requests as cffi_requests
 
 _TV_CACHE: Dict[str, Tuple[float, Dict[str, Any]]] = {}
+_TV_CIRCUIT_UNTIL: float = 0.0
 
 _TV_COLUMNS = [
     "name", "close", "change", "volume",
@@ -146,13 +147,14 @@ def compute_local_tv_matrix(snapshot: Dict[str, Any]) -> Dict[str, Any]:
 
 def fetch_tradingview_technicals_sync(symbol: str, snapshot: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Fetch TradingView Scanner rating & fundamentals, falling back cleanly to local OHLCV matrix."""
+    global _TV_CIRCUIT_UNTIL
     cached = _TV_CACHE.get(symbol)
     if cached and (time.time() - cached[0]) < 120.0:
         return cached[1]
 
     market, tv_ticker = _to_tv_ticker(symbol)
     local_matrix = compute_local_tv_matrix(snapshot or {})
-    if market == "global":
+    if market == "global" or time.time() < _TV_CIRCUIT_UNTIL:
         return local_matrix
 
     try:
@@ -160,7 +162,7 @@ def fetch_tradingview_technicals_sync(symbol: str, snapshot: Optional[Dict[str, 
             f"https://scanner.tradingview.com/{market}/scan",
             json={"symbols": {"tickers": [tv_ticker]}, "columns": _TV_COLUMNS},
             impersonate="chrome",
-            timeout=6,
+            timeout=4,
         )
         if r.status_code == 200:
             rows = r.json().get("data") or []
@@ -212,7 +214,7 @@ def fetch_tradingview_technicals_sync(symbol: str, snapshot: Optional[Dict[str, 
                 _TV_CACHE[symbol] = (time.time(), out)
                 return out
     except Exception:
-        pass
+        _TV_CIRCUIT_UNTIL = time.time() + 60.0
 
     return local_matrix
 

@@ -44,7 +44,10 @@ app = FastAPI(title="J.A.R.V.I.S. Live Trading & AI Predictor", version="2.1.0")
 _DEFAULT_CORS_ORIGINS = (
     "https://jarvis-ai-stockmarket.vercel.app,"
     "http://localhost:5173,"
+    "http://localhost:8000,"
     "http://127.0.0.1:8000,"
+    "http://127.0.0.1:8090,"
+    "http://localhost:8090,"
     "http://127.0.0.1:5173"
 )
 _CORS_ORIGINS = [
@@ -98,7 +101,27 @@ async def observability_and_security_middleware(request: Request, call_next):
                 headers={"Retry-After": str(retry_after), "X-Request-ID": request_id},
             )
 
-        response = await call_next(request)
+        try:
+            response = await call_next(request)
+        except Exception as exc:
+            elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+            METRICS["requests_total"] += 1
+            METRICS["requests_5xx"] += 1
+            METRICS["latency_ms_sum"] += elapsed_ms
+            API_LOGGER.error(
+                "unhandled_exception",
+                extra={"request_id": request_id, "method": request.method, "path": request.url.path, "error": str(exc)},
+            )
+            response = JSONResponse(
+                status_code=500,
+                content={"detail": f"Internal server error: {exc}", "request_id": request_id},
+            )
+            response.headers["X-Request-ID"] = request_id
+            response.headers["Content-Security-Policy"] = _CSP_POLICY
+            response.headers["X-Content-Type-Options"] = "nosniff"
+            response.headers["X-Frame-Options"] = "DENY"
+            return response
+
         elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
 
         METRICS["requests_total"] += 1

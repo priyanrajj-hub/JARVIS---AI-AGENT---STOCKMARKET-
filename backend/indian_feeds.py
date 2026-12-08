@@ -18,6 +18,8 @@ from curl_cffi import requests as cffi_requests
 _MMI_CACHE: Tuple[float, Dict[str, Any]] | None = None
 _MC_RSS_CACHE: Tuple[float, List[Dict[str, Any]]] | None = None
 _TT_STOCK_CACHE: Dict[str, Tuple[float, Dict[str, Any]]] = {}
+_TT_CIRCUIT_UNTIL: float = 0.0
+_MC_CIRCUIT_UNTIL: float = 0.0
 
 _BULL_WORDS = {
     "surge", "rally", "jump", "gain", "soar", "beat", "profit", "growth", "upgrade",
@@ -54,16 +56,18 @@ def classify_mmi_zone(val: float) -> str:
 
 def fetch_tickertape_mmi_sync() -> Dict[str, Any]:
     """Fetch India Market Mood Index (MMI) from Tickertape public API."""
-    global _MMI_CACHE
+    global _MMI_CACHE, _TT_CIRCUIT_UNTIL
     if _MMI_CACHE and (time.time() - _MMI_CACHE[0]) < 180.0:
         return _MMI_CACHE[1]
+    if time.time() < _TT_CIRCUIT_UNTIL:
+        return _MMI_CACHE[1] if _MMI_CACHE else {"available": False, "value": None, "zone": "Unavailable", "source": "Tickertape MMI"}
 
     try:
         r = cffi_requests.get(
             "https://api.tickertape.in/mmi/now",
             impersonate="chrome",
             headers={"Accept": "application/json"},
-            timeout=6,
+            timeout=4,
         )
         if r.status_code == 200:
             payload = r.json()
@@ -80,12 +84,13 @@ def fetch_tickertape_mmi_sync() -> Dict[str, Any]:
             _MMI_CACHE = (time.time(), out)
             return out
     except Exception:
-        pass
+        _TT_CIRCUIT_UNTIL = time.time() + 60.0
     return _MMI_CACHE[1] if _MMI_CACHE else {"available": False, "value": None, "zone": "Unavailable", "source": "Tickertape MMI"}
 
 
 def fetch_tickertape_stock_sync(symbol: str) -> Dict[str, Any]:
     """Fetch public Tickertape equity metadata/scorecard by NSE ticker."""
+    global _TT_CIRCUIT_UNTIL
     clean = symbol.upper().replace(".NS", "").replace(".BO", "").strip()
     if not clean or clean.startswith("^") or "=" in clean or "-" in clean:
         return {"available": False, "symbol": symbol}
@@ -93,13 +98,15 @@ def fetch_tickertape_stock_sync(symbol: str) -> Dict[str, Any]:
     cached = _TT_STOCK_CACHE.get(clean)
     if cached and (time.time() - cached[0]) < 300.0:
         return cached[1]
+    if time.time() < _TT_CIRCUIT_UNTIL:
+        return {"available": False, "symbol": symbol}
 
     try:
         r = cffi_requests.get(
             f"https://api.tickertape.in/search?text={quote(clean)}&types=stock&pageNumber=0",
             impersonate="chrome",
             headers={"Accept": "application/json"},
-            timeout=6,
+            timeout=4,
         )
         if r.status_code == 200:
             items = (r.json().get("data") or {}).get("stocks") or []
@@ -138,7 +145,7 @@ def fetch_tickertape_stock_sync(symbol: str) -> Dict[str, Any]:
                 _TT_STOCK_CACHE[clean] = (time.time(), out)
                 return out
     except Exception:
-        pass
+        _TT_CIRCUIT_UNTIL = time.time() + 60.0
     return {"available": False, "symbol": symbol}
 
 
@@ -188,6 +195,22 @@ def fetch_moneycontrol_rss_sync(limit: int = 10) -> List[Dict[str, Any]]:
                         all_items.append(it)
         except Exception:
             continue
+
+    if not all_items:
+        fallback_urls = [
+            ("https://news.google.com/rss/search?q=site:moneycontrol.com+stock+market+nifty&hl=en-IN&gl=IN&ceid=IN:en", "Moneycontrol (via RSS Mirror)"),
+            ("https://news.google.com/rss/search?q=site:tickertape.in+OR+site:screener.in+NSE+stocks&hl=en-IN&gl=IN&ceid=IN:en", "Tickertape / Screener RSS"),
+        ]
+        for url, cat in fallback_urls:
+            try:
+                r = cffi_requests.get(url, impersonate="chrome", timeout=6)
+                if r.status_code == 200 and "<rss" in r.text.lower():
+                    for it in parse_moneycontrol_rss_xml(r.text, category=cat, limit=6):
+                        if it["title"] not in seen:
+                            seen.add(it["title"])
+                            all_items.append(it)
+            except Exception:
+                continue
 
     if all_items:
         _MC_RSS_CACHE = (time.time(), all_items)

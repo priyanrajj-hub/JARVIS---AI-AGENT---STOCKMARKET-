@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Flame, RefreshCw, ShieldAlert, TrendingUp } from "lucide-react";
+import { apiJson } from "../hooks/useApi";
 
 export default function EarlyWarningBanner() {
   const [ew, setEw] = useState(null);
@@ -8,8 +9,7 @@ export default function EarlyWarningBanner() {
   const load = async () => {
     setLoading(true);
     try {
-      const r = await fetch("/api/market/early-warning");
-      const d = await r.json();
+      const d = await apiJson("/api/market/early-warning");
       if (d && typeof d.score === "number") setEw(d);
     } catch {
       // ignore
