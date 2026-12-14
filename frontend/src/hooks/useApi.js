@@ -74,3 +74,16 @@ export async function apiJson(url, opts = {}) {
   }
   throw lastErr || new Error("API request failed");
 }
+
+export function safeExternalUrl(url) {
+  if (typeof url !== "string" || !url.trim()) return "";
+  try {
+    const parsed = new URL(url.trim(), window.location.origin);
+    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+      return parsed.href;
+    }
+    return "";
+  } catch {
+    return "";
+  }
+}

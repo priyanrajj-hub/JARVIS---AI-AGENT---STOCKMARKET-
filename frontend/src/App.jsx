@@ -78,9 +78,34 @@ export default function App() {
     lastUpdatedIst,
     streamMode,
     loadOverviewAndSectors,
+    loadSectors,
+    loadHeatmaps,
+    loadConnectors,
+    loadSharks,
     loadScanner,
     loadStock,
   } = useLiveQuotes(activeSymbol, interval);
+
+  useEffect(() => {
+    if (activeTab === "sectors" && sectors.length === 0) loadSectors(false);
+    else if (activeTab === "heatmaps" && !heatmapData) loadHeatmaps(false);
+    else if (activeTab === "connectors" && !connectorsData) loadConnectors();
+    else if (activeTab === "sharks" && !sharksData) loadSharks(false);
+    else if (activeTab === "scanner" && scannerItems.length === 0) loadScanner(scannerFilter, false);
+  }, [
+    activeTab,
+    sectors.length,
+    heatmapData,
+    connectorsData,
+    sharksData,
+    scannerItems.length,
+    scannerFilter,
+    loadSectors,
+    loadHeatmaps,
+    loadConnectors,
+    loadSharks,
+    loadScanner,
+  ]);
 
   useEffect(() => {
     const onKey = (e) => {
@@ -88,6 +113,8 @@ export default function App() {
       if (e.key === "/" && tag !== "input" && tag !== "textarea") {
         e.preventDefault();
         searchInputRef.current?.focus();
+      } else if (e.key === "Escape") {
+        setShowDropdown(false);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -117,16 +144,22 @@ export default function App() {
       setSearchResults([]);
       return;
     }
+    let cancelled = false;
     const t = window.setTimeout(async () => {
       try {
         const data = await apiJson(`/api/search?q=${encodeURIComponent(q)}`);
-        setSearchResults(data.results || []);
-        setShowDropdown(true);
+        if (!cancelled) {
+          setSearchResults(data.results || []);
+          setShowDropdown(true);
+        }
       } catch {
-        setSearchResults([]);
+        if (!cancelled) setSearchResults([]);
       }
     }, 240);
-    return () => window.clearTimeout(t);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(t);
+    };
   }, [searchQ]);
 
   const handleSelectSymbol = (sym) => {
@@ -345,12 +378,17 @@ export default function App() {
             /
           </span>
           {showDropdown && searchResults.length > 0 && (
-            <div className="search-dropdown">
+            <div className="search-dropdown" role="listbox" aria-label="Symbol search results">
               {searchResults.map((item) => (
-                <div
+                <button
                   key={item.symbol}
+                  type="button"
+                  role="option"
+                  aria-selected={item.symbol === activeSymbol}
                   className="search-item"
+                  style={{ width: "100%", textAlign: "left", background: "transparent", border: "none", borderBottom: "1px solid rgba(30, 41, 59, 0.6)", color: "inherit" }}
                   onMouseDown={() => handleSelectSymbol(item.symbol)}
+                  onClick={() => handleSelectSymbol(item.symbol)}
                 >
                   <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                     <SymbolLogo symbol={item.symbol} name={item.name} size={22} radius={6} />
@@ -359,8 +397,8 @@ export default function App() {
                       <div style={{ fontSize: 11, color: "var(--text-muted)" }}>{item.name}</div>
                     </div>
                   </div>
-                  <span className="badge badge-muted">{item.sector_name}</span>
-                </div>
+                  <span className="badge badge-muted">{item.sector_name || item.sector}</span>
+                </button>
               ))}
             </div>
           )}
@@ -453,7 +491,7 @@ export default function App() {
                 <SectorHeatmap
                   sectors={sectors}
                   onSelectStock={handleSelectSymbol}
-                  onRefresh={() => loadOverviewAndSectors(true)}
+                  onRefresh={() => loadSectors(true)}
                 />
               </Suspense>
             )}
@@ -464,7 +502,7 @@ export default function App() {
                   heatmapData={heatmapData}
                   niftyBenchmark={overview?.benchmarks?.[0]}
                   onSelectStock={handleSelectSymbol}
-                  onRefresh={() => loadOverviewAndSectors(true)}
+                  onRefresh={() => loadHeatmaps(true)}
                 />
               </Suspense>
             )}
@@ -479,7 +517,7 @@ export default function App() {
                     setSelectedStrategy(id);
                     setActiveTab("terminal");
                   }}
-                  onRefresh={() => loadOverviewAndSectors(true)}
+                  onRefresh={() => loadSharks(true)}
                 />
               </Suspense>
             )}

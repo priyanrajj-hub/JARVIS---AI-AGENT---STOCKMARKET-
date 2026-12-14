@@ -152,9 +152,24 @@ def _cache_get(key: str, ttl: float) -> Optional[Any]:
     return None
 
 
+_CACHE_MAX = 256
+
+
 def _cache_set(key: str, val: Any) -> Any:
+    if len(_CACHE) >= _CACHE_MAX and key not in _CACHE:
+        oldest_key = min(_CACHE, key=lambda k: _CACHE[k][0])
+        _CACHE.pop(oldest_key, None)
     _CACHE[key] = (time.time(), val)
     return val
+
+
+def _safe_parse_rss(xml_text: str) -> Optional[ET.Element]:
+    if not xml_text or len(xml_text) > 512_000:
+        return None
+    upper = xml_text[:4096].upper()
+    if "<!DOCTYPE" in upper or "<!ENTITY" in upper:
+        return None
+    return ET.fromstring(xml_text)
 
 
 def _retry_with_jitter(fn: Callable[[], T], retries: int = 2, base_delay: float = 0.2) -> T:
@@ -616,7 +631,9 @@ def fetch_live_news_sync(symbol: str = "^NSEI") -> List[Dict[str, Any]]:
         rss_sym = "^NSEI" if symbol == "^NSEI" else symbol
         url = f"https://feeds.finance.yahoo.com/rss/2.0/headline?s={quote(rss_sym)}&region=IN&lang=en-IN"
         xml_text = _http_get_text(url, timeout=8)
-        root = ET.fromstring(xml_text)
+        root = _safe_parse_rss(xml_text)
+        if root is None:
+            raise ValueError("RSS feed rejected")
         for item in root.findall("./channel/item")[:10]:
             title = (item.findtext("title") or "").strip()
             link = (item.findtext("link") or "").strip()
@@ -642,7 +659,9 @@ def fetch_live_news_sync(symbol: str = "^NSEI") -> List[Dict[str, Any]]:
                 q_name = f"{q_name} NSE stock share price"
             g_url = f"https://news.google.com/rss/search?q={quote(q_name)}&hl=en-IN&gl=IN&ceid=IN:en"
             xml_text = _http_get_text(g_url, timeout=8)
-            root = ET.fromstring(xml_text)
+            root = _safe_parse_rss(xml_text)
+            if root is None:
+                raise ValueError("RSS feed rejected")
             seen_titles = {it["title"] for it in items}
             for item in root.findall("./channel/item")[:8]:
                 title = (item.findtext("title") or "").strip()
@@ -688,7 +707,9 @@ def _fetch_google_rss_topic(query_str: str, category: str, limit: int = 6) -> Li
     try:
         g_url = f"https://news.google.com/rss/search?q={quote(query_str)}&hl=en-IN&gl=IN&ceid=IN:en"
         xml_text = _http_get_text(g_url, timeout=8)
-        root = ET.fromstring(xml_text)
+        root = _safe_parse_rss(xml_text)
+        if root is None:
+            return items
         for item in root.findall("./channel/item")[:limit]:
             title = (item.findtext("title") or "").strip()
             link = (item.findtext("link") or "").strip()

@@ -130,6 +130,7 @@ export default function LiveHomePulse({
                         onRefresh?.();
                       }}
                       style={{ background: "transparent", border: "none", color: "var(--text-muted)", cursor: "pointer", padding: 0, display: "inline-flex" }}
+                      aria-label="Sync live market data"
                       title="Sync Live Gold, Silver, Nifty, Sensex & US"
                     >
                       <RefreshCw size={10} />

@@ -209,7 +209,11 @@ def build_us_indices(quotes: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:
 
 async def build_market_overview_data(force: bool = False) -> Dict[str, Any]:
     quotes_fn = resolve_hook("fetch_all_quotes", fetch_all_quotes)
-    quotes = await quotes_fn(force=force)
+    quotes, fear_greed, forex_live = await asyncio.gather(
+        quotes_fn(force=force),
+        asyncio.to_thread(fetch_fear_greed_sync),
+        asyncio.to_thread(fetch_live_forex_sync),
+    )
     benchmarks = []
     for b in BENCHMARK_INDICES:
         q = quotes.get(b["symbol"])
@@ -236,8 +240,8 @@ async def build_market_overview_data(force: bool = False) -> Dict[str, Any]:
         "us_indices": resolve_hook("_build_us_indices", build_us_indices)(quotes),
         "gold_live": resolve_hook("_build_gold_live", build_gold_live)(quotes),
         "silver_live": resolve_hook("_build_silver_live", build_silver_live)(quotes),
-        "fear_greed": fetch_fear_greed_sync(),
-        "forex_live": fetch_live_forex_sync(),
+        "fear_greed": fear_greed,
+        "forex_live": forex_live,
         "global": global_list,
         "video_logic": video_logic,
         "breadth": {
@@ -275,13 +279,17 @@ async def build_stock_analysis_data(symbol: str, interval: str = "5m", force: bo
     else:
         canon_df = tech["df"]
 
-    ml_pred = run_ml_prediction(
-        tech["df"],
-        interval=interval,
-        steps_ahead=24,
-        symbol=chart_data["symbol"],
-        canonical_df=canon_df,
-        quotes=quotes,
+    ml_pred, tv_ta = await asyncio.gather(
+        asyncio.to_thread(
+            run_ml_prediction,
+            tech["df"],
+            interval=interval,
+            steps_ahead=24,
+            symbol=chart_data["symbol"],
+            canonical_df=canon_df,
+            quotes=quotes,
+        ),
+        asyncio.to_thread(fetch_tradingview_technicals_sync, chart_data["symbol"], tech["snapshot"]),
     )
 
     nifty_pct = quotes.get("^NSEI", {}).get("pct_change", 0.0)
@@ -328,7 +336,6 @@ async def build_stock_analysis_data(symbol: str, interval: str = "5m", force: bo
         pdl=(tech["snapshot"].get("cpr") or {}).get("pdl"),
         capital=10000.0,
     )
-    tv_ta = await asyncio.to_thread(fetch_tradingview_technicals_sync, chart_data["symbol"], tech["snapshot"])
 
     return {
         "market": resolve_hook("get_nse_market_status", get_nse_market_status)(),

@@ -8,7 +8,7 @@ import os
 from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator
 
 from ..auth import (
     generate_signed_session,
@@ -25,17 +25,31 @@ router = APIRouter()
 
 
 class PaperOrderRequest(BaseModel):
-    symbol: str
-    side: str
-    qty: int
-    product: str = "MIS"
-    stop_loss: Optional[float] = None
-    target_price: Optional[float] = None
-    notes: str = ""
+    symbol: str = Field(..., min_length=1, max_length=24)
+    side: str = Field(..., min_length=1, max_length=16)
+    qty: int = Field(..., ge=1, le=100_000)
+    product: str = Field(default="MIS", max_length=16)
+    stop_loss: Optional[float] = Field(default=None, gt=0, le=10_000_000)
+    target_price: Optional[float] = Field(default=None, gt=0, le=10_000_000)
+    notes: str = Field(default="", max_length=500)
+
+    @field_validator("side")
+    @classmethod
+    def _validate_side(cls, v: str) -> str:
+        norm = v.strip().upper()
+        if norm not in {"BUY", "SELL", "LONG", "SHORT"}:
+            raise ValueError("side must be one of BUY, SELL, LONG, SHORT")
+        return norm
 
 
 class ResetPortfolioRequest(BaseModel):
-    capital: float = 10000.0
+    capital: float = Field(default=10000.0, ge=10000.0, le=100_000_000.0)
+
+
+def _csv_safe(value: Any) -> Any:
+    if isinstance(value, str) and value and value[0] in ("=", "+", "-", "@", "\t", "\r"):
+        return f"'{value}"
+    return value
 
 
 @router.get("/api/paper/autobot")
@@ -149,11 +163,20 @@ async def export_paper_csv(session_id: Optional[str] = Depends(get_optional_sess
     writer.writerow(["ID", "Symbol", "Side", "Product", "Qty", "Entry", "Exit/LTP", "SL", "Target", "Status", "PnL", "Opened At", "Closed At", "Notes"])
     for p in port["open_positions"] + port["closed_trades"]:
         writer.writerow([
-            p["id"], p["symbol"], p["side"], p["product"], p["qty"],
-            p["entry_price"], p.get("exit_price") or p.get("ltp"),
-            p.get("stop_loss"), p.get("target_price"), p["status"],
+            p["id"],
+            _csv_safe(p["symbol"]),
+            _csv_safe(p["side"]),
+            _csv_safe(p["product"]),
+            p["qty"],
+            p["entry_price"],
+            p.get("exit_price") or p.get("ltp"),
+            p.get("stop_loss"),
+            p.get("target_price"),
+            _csv_safe(p["status"]),
             p.get("unrealized_pnl") if p["status"] == "OPEN" else p.get("realized_pnl"),
-            p["opened_at"], p.get("closed_at") or "", p.get("notes") or "",
+            _csv_safe(p["opened_at"]),
+            _csv_safe(p.get("closed_at") or ""),
+            _csv_safe(p.get("notes") or ""),
         ])
     return Response(
         content=buf.getvalue(),

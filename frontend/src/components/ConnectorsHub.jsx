@@ -308,7 +308,7 @@ export default function ConnectorsHub({ connectorsData, onSaveSettings, onTestAl
       )}
 
       {/* Delta Exchange India — Live Perpetuals & Futures Strip */}
-      <div className="card" style={{ borderColor: "rgba(247,147,26,0.3)", background: "linear-gradient(135deg,rgba(247,147,26,0.04) 0%,var(--bg-card) 100%)" }}>
+      <div className="card" style={{ borderColor: "rgba(247,147,26,0.3)", background: "linear-gradient(135deg,rgba(247,147,26,0.04) 0%,var(--bg-panel) 100%)" }}>
         <div className="card-header">
           <div className="card-title" style={{ color: "#f7931a" }}>
             <Zap size={15} style={{ color: "#f7931a" }} />
@@ -346,7 +346,7 @@ export default function ConnectorsHub({ connectorsData, onSaveSettings, onTestAl
                     <div style={{ fontSize: 10, color: "var(--text-secondary)", marginTop: 2 }}>Mark ${inst.mark_price?.toLocaleString("en-US")}</div>
                   )}
                   {inst.funding_rate != null && (
-                    <div style={{ fontSize: 10, color: inst.funding_rate >= 0 ? "var(--pos)" : "var(--neg)", marginTop: 1 }}>
+                    <div style={{ fontSize: 10, color: inst.funding_rate >= 0 ? "var(--green)" : "var(--red)", marginTop: 1 }}>
                       Funding {inst.funding_rate >= 0 ? "+" : ""}{(inst.funding_rate * 100).toFixed(4)}%
                     </div>
                   )}
@@ -401,7 +401,7 @@ export default function ConnectorsHub({ connectorsData, onSaveSettings, onTestAl
       </div>
 
       {/* Configuration Forms + TradingView Webhook Receiver */}
-      <div style={{ display: "grid", gridTemplateColumns: "1.1fr 1fr", gap: 12 }}>
+      <div className="two-col-responsive">
         <form className="card" onSubmit={handleSave} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           <div className="card-title"><Save size={14} className="cyan" /> Non-Secret Connector Config &amp; Admin Session</div>
           <div style={{ fontSize: 11, color: "var(--text-secondary)", background: "rgba(6,182,212,0.06)", border: "1px solid rgba(6,182,212,0.22)", borderRadius: 6, padding: "7px 10px" }}>
@@ -429,7 +429,7 @@ export default function ConnectorsHub({ connectorsData, onSaveSettings, onTestAl
             ))}
           </div>
 
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+          <div className="two-col-equal">
             <div>
               <div className="metric-label">Admin Token (sessionStorage only)</div>
               <input
@@ -457,6 +457,7 @@ export default function ConnectorsHub({ connectorsData, onSaveSettings, onTestAl
               <div className="metric-label">OpenAI-Compatible Base URL</div>
               <input
                 className="input-field mono"
+                aria-label="OpenAI-Compatible Base URL"
                 value={openaiBase}
                 onChange={(e) => setOpenaiBase(e.target.value)}
               />
@@ -466,6 +467,7 @@ export default function ConnectorsHub({ connectorsData, onSaveSettings, onTestAl
               <input
                 type="url"
                 className="input-field mono"
+                aria-label="Alert Webhook URL"
                 placeholder={connectorsData.settings?.has_alert_webhook ? "•••• Saved (enter new HTTPS URL to update)" : "https://discord.com/api/webhooks/..."}
                 value={alertUrl}
                 onChange={(e) => setAlertUrl(e.target.value)}
@@ -475,6 +477,7 @@ export default function ConnectorsHub({ connectorsData, onSaveSettings, onTestAl
               <div className="metric-label">Telegram Chat ID</div>
               <input
                 className="input-field mono"
+                aria-label="Telegram Chat ID"
                 placeholder="-100... or user id"
                 value={tgChat}
                 onChange={(e) => setTgChat(e.target.value)}

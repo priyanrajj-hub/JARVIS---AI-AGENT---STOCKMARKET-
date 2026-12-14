@@ -1,0 +1,24 @@
+# J.A.R.V.I.S. AI Stock Market Predictor
+
+> Educational real-time Indian (NSE/BSE), US equities, Gold & Silver per gram, and crypto futures terminal with Early-Warning Signals, 52-Week Low Screener, Purged Walk-Forward Backtesting, and Numerically Grounded RAG Co-Pilot (paper trading only; not SEBI-registered investment advice).
+
+Author: Priyanraj J (`priyanrajj-hub`)
+Website: https://jarvis-ai-stockmarket.vercel.app/
+Repository: https://github.com/priyanrajj-hub/JARVIS---AI-AGENT---STOCKMARKET-
+
+## Public Read-Only Endpoints
+
+- `GET /api/health` — Service status, runtime, LangChain provider availability, and live feed health.
+- `GET /api/ready` — Readiness probe checking database, universe size, and market session state.
+- `GET /api/market/overview` — Live Nifty 50, Sensex, Bank Nifty, US indices, Gold/Silver per gram, Fear & Greed, and breadth.
+- `GET /api/sectors` — 15 NSE sectors ranked by weighted % change with Nifty contribution.
+- `GET /api/scanner` — Intraday stock scanner filtered by sector, volatility, momentum, or Nifty 50 membership.
+- `GET /api/stock/{symbol}?interval=5m` — OHLCV series, technicals (VWAP/EMA/CPR/RSI/ATR/ORB), ML/DL forecast cone, and trade blueprint.
+- `GET /api/backtest/{symbol}?days=30` — Cost-aware vectorized backtest vs Buy-and-Hold and purged TimeSeriesSplit validation.
+- `GET /api/market/early-warning` — Cross-asset early-warning regime and smoke detector.
+- `GET /api/news/macro?symbol=^NSEI` — Aggregated market, central bank, and policy RSS headlines.
+- `GET /api/connectors` — Status of zero-key feeds and env-only optional integrations.
+
+## Disclaimer
+
+All forecasts, signals, and paper trades are strictly educational and simulated. Not SEBI-registered investment advice. Market data may be delayed or fall back to secondary providers.

@@ -151,7 +151,10 @@ def fetch_tickertape_stock_sync(symbol: str) -> Dict[str, Any]:
 
 def parse_moneycontrol_rss_xml(xml_text: str, category: str = "Moneycontrol Markets", limit: int = 8) -> List[Dict[str, Any]]:
     items: List[Dict[str, Any]] = []
-    if not xml_text:
+    if not xml_text or len(xml_text) > 512_000:
+        return items
+    upper = xml_text[:4096].upper()
+    if "<!DOCTYPE" in upper or "<!ENTITY" in upper:
         return items
     try:
         root = ET.fromstring(xml_text)

@@ -115,3 +115,89 @@ def test_cors_and_security_headers(monkeypatch):
 
     r_good_origin = client.get("/api/health", headers={"Origin": "https://jarvis-ai-stockmarket.vercel.app"})
     assert r_good_origin.headers.get("access-control-allow-origin") == "https://jarvis-ai-stockmarket.vercel.app"
+    assert r_good_origin.headers.get("Cross-Origin-Opener-Policy") == "same-origin-allow-popups"
+    assert r_good_origin.headers.get("X-Permitted-Cross-Domain-Policies") == "none"
+    assert "form-action 'self'" in r_good_origin.headers.get("Content-Security-Policy", "")
+
+
+def test_head_spa_unknown_api_and_traversal_guards():
+    client = TestClient(main_mod.app)
+
+    r_head = client.head("/")
+    assert r_head.status_code == 200
+
+    r_api_404 = client.get("/api/does-not-exist")
+    assert r_api_404.status_code == 404
+    assert r_api_404.json()["detail"] == "API endpoint not found"
+
+    r_trav = client.get("/%2e%2e/%2e%2e/pyproject.toml")
+    assert r_trav.status_code in (400, 404)
+    assert "jarvis-ai-stockmarket" not in r_trav.text
+
+    r_llms = client.get("/llms.txt")
+    if r_llms.status_code == 200 and "text/plain" in r_llms.headers.get("content-type", ""):
+        assert "J.A.R.V.I.S." in r_llms.text
+
+    r_fav = client.get("/favicon.ico")
+    assert r_fav.status_code in (200, 404)
+    if r_fav.status_code == 200:
+        assert "image/" in r_fav.headers.get("content-type", "")
+
+
+def test_logo_proxy_blocks_non_image_mime_types(monkeypatch):
+    from backend.routers import system as sys_router
+
+    sys_router._LOGO_CACHE.clear()
+
+    class _FakeResp:
+        def __init__(self, ctype, content):
+            self.status_code = 200
+            self.headers = {"content-type": ctype}
+            self.content = content
+
+    import curl_cffi.requests as cffi_requests
+
+    monkeypatch.setattr(
+        cffi_requests,
+        "get",
+        lambda *_a, **_kw: _FakeResp("text/html; charset=utf-8", b"<script>alert(1)</script>" * 10),
+    )
+    client = TestClient(main_mod.app)
+    r = client.get("/api/logo?domain=untrusted-test.example&label=XT")
+    assert r.status_code == 200
+    assert r.headers["content-type"].startswith("image/svg+xml")
+    assert "<script>" not in r.text
+    assert r.headers.get("X-Content-Type-Options") == "nosniff"
+    assert "sandbox" in r.headers.get("Content-Security-Policy", "")
+
+
+def test_csv_formula_injection_neutralized():
+    from backend.routers.paper import _csv_safe
+
+    assert _csv_safe("=cmd|' /C calc'!A0").startswith("'=")
+    assert _csv_safe("+1+1").startswith("'+")
+    assert _csv_safe("-1+1").startswith("'-")
+    assert _csv_safe("@SUM(A1)").startswith("'@")
+    assert _csv_safe("Normal note") == "Normal note"
+    assert _csv_safe(123.45) == 123.45
+
+
+def test_json_ld_and_manifest_valid_and_no_dangerously_set_inner_html():
+    import json
+    import pathlib
+    import re
+
+    root = pathlib.Path(__file__).resolve().parent.parent
+    html = (root / "frontend" / "index.html").read_text(encoding="utf-8")
+    m = re.search(r'<script type="application/ld\+json">(.*?)</script>', html, re.DOTALL)
+    assert m is not None
+    parsed = json.loads(m.group(1))
+    assert parsed["@context"] == "https://schema.org"
+    assert len(parsed["@graph"]) >= 2
+
+    manifest = json.loads((root / "frontend" / "public" / "manifest.json").read_text(encoding="utf-8"))
+    assert all(icon.get("purpose") in ("any", "maskable") for icon in manifest["icons"])
+
+    for jsx in (root / "frontend" / "src").rglob("*.jsx"):
+        assert "dangerouslySetInnerHTML" not in jsx.read_text(encoding="utf-8"), f"Unsafe HTML injection in {jsx}"
+

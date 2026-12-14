@@ -12,7 +12,10 @@ from pydantic import BaseModel, Field, field_validator
 from ..connectors import log_webhook_event
 from ..market_data import fetch_all_quotes
 from ..paper_trader import place_order
+from ..sectors import GLOBAL_WATCHLIST, SYMBOL_LOOKUP, US_SCREENER_SYMBOLS
 from ..services import resolve_hook
+
+_GLOBAL_SYMBOLS = set(US_SCREENER_SYMBOLS) | {g["symbol"] for g in GLOBAL_WATCHLIST} | {"BTC-USD", "ETH-USD", "SOL-USD", "GC=F", "SI=F", "CL=F", "BZ=F"}
 
 router = APIRouter()
 
@@ -48,7 +51,14 @@ async def tradingview_webhook(request: Request, req: TradingViewWebhookRequest) 
         raise HTTPException(status_code=403, detail="Invalid TradingView webhook secret")
 
     sym = req.symbol.upper().strip()
-    if not sym.endswith(".NS") and not sym.startswith("^") and sym not in ("NVDA", "AAPL", "TSLA", "BTC-USD", "GC=F"):
+    if (
+        not sym.endswith((".NS", ".BO"))
+        and not sym.startswith("^")
+        and "=" not in sym
+        and "-" not in sym
+        and sym not in SYMBOL_LOOKUP
+        and sym not in _GLOBAL_SYMBOLS
+    ):
         sym = f"{sym}.NS"
 
     quotes = await resolve_hook("fetch_all_quotes", fetch_all_quotes)(force=False)

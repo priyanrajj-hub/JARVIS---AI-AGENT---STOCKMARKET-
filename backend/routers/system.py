@@ -19,6 +19,21 @@ router = APIRouter()
 
 _LOGO_CACHE: Dict[str, tuple[bytes, str]] = {}
 _DOMAIN_RE = re.compile(r"^[a-z0-9][a-z0-9.-]{1,120}\.[a-z]{2,12}$")
+_ALLOWED_LOGO_TYPES = {
+    "image/png",
+    "image/jpeg",
+    "image/jpg",
+    "image/webp",
+    "image/gif",
+    "image/x-icon",
+    "image/vnd.microsoft.icon",
+    "image/bmp",
+}
+_LOGO_HEADERS = {
+    "Cache-Control": "public, max-age=2592000, immutable",
+    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": "default-src 'none'; sandbox",
+}
 
 
 def _fallback_logo_svg(label: str) -> bytes:
@@ -46,7 +61,7 @@ async def proxy_company_logo(
         return Response(
             content=_fallback_logo_svg(label),
             media_type="image/svg+xml",
-            headers={"Cache-Control": "public, max-age=2592000, immutable"},
+            headers=_LOGO_HEADERS,
         )
 
     cached = _LOGO_CACHE.get(dom)
@@ -55,7 +70,7 @@ async def proxy_company_logo(
         return Response(
             content=body,
             media_type=ctype,
-            headers={"Cache-Control": "public, max-age=2592000, immutable"},
+            headers=_LOGO_HEADERS,
         )
 
     from curl_cffi import requests as cffi_requests
@@ -67,14 +82,18 @@ async def proxy_company_logo(
     for url in urls:
         try:
             resp = await asyncio.to_thread(cffi_requests.get, url, timeout=4)
-            if resp.status_code == 200 and resp.content and len(resp.content) > 80:
-                ctype = resp.headers.get("content-type", "image/png").split(";")[0].strip()
+            if resp.status_code == 200 and resp.content and 80 < len(resp.content) <= 524288:
+                ctype = resp.headers.get("content-type", "").split(";")[0].strip().lower()
+                if ctype not in _ALLOWED_LOGO_TYPES:
+                    continue
+                if ctype == "image/jpg":
+                    ctype = "image/jpeg"
                 if len(_LOGO_CACHE) < 300:
                     _LOGO_CACHE[dom] = (resp.content, ctype)
                 return Response(
                     content=resp.content,
                     media_type=ctype,
-                    headers={"Cache-Control": "public, max-age=2592000, immutable"},
+                    headers=_LOGO_HEADERS,
                 )
         except Exception:
             continue
@@ -85,7 +104,7 @@ async def proxy_company_logo(
     return Response(
         content=svg_bytes,
         media_type="image/svg+xml",
-        headers={"Cache-Control": "public, max-age=2592000, immutable"},
+        headers=_LOGO_HEADERS,
     )
 
 

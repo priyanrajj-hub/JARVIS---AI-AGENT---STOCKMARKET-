@@ -16,6 +16,7 @@ Solves tick-to-tick flip-flopping and timeframe mismatch by:
 
 from __future__ import annotations
 
+from collections import OrderedDict
 from datetime import timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
@@ -41,8 +42,9 @@ INTERVAL_MINUTES = {
     "1d": 1440,
 }
 
-# In-memory cache keyed by (symbol, session_date, last_bar_epoch) to keep UI rock-steady
-_PRED_CACHE: Dict[Tuple[str, str, int], Dict[str, Any]] = {}
+# Bounded in-memory LRU cache keyed by (symbol, session_date, last_bar_epoch) to keep UI rock-steady
+_PRED_CACHE_MAX = 64
+_PRED_CACHE: OrderedDict[Tuple[str, str, int], Dict[str, Any]] = OrderedDict()
 
 
 def _is_nse_symbol(symbol: str) -> bool:
@@ -583,6 +585,7 @@ def run_ml_prediction(
     latest_epoch_sess = int(session_df["time"].iloc[-1])
     cache_key = (symbol or "ANON", f"{latest_date}:{interval}:{steps_ahead}", latest_epoch_sess)
     if symbol and cache_key in _PRED_CACHE:
+        _PRED_CACHE.move_to_end(cache_key)
         return _PRED_CACHE[cache_key]
 
     feats = _build_session_features(session_df, symbol=symbol, quotes=quotes)
@@ -882,9 +885,10 @@ def run_ml_prediction(
         "cone": forecast_cone,
     }
     if symbol:
-        if len(_PRED_CACHE) > 200:
-            _PRED_CACHE.clear()
+        while len(_PRED_CACHE) >= _PRED_CACHE_MAX:
+            _PRED_CACHE.popitem(last=False)
         _PRED_CACHE[cache_key] = result
+        _PRED_CACHE.move_to_end(cache_key)
     return result
 
 

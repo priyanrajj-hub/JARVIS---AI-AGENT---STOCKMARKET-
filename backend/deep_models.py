@@ -13,9 +13,11 @@ conformal residual quantile calibration.
 
 from __future__ import annotations
 
+import warnings
 from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 from sklearn.ensemble import ExtraTreesRegressor, HistGradientBoostingRegressor
+from sklearn.exceptions import ConvergenceWarning
 from sklearn.linear_model import Ridge
 from sklearn.neural_network import MLPRegressor
 from sklearn.preprocessing import RobustScaler
@@ -271,11 +273,11 @@ def fit_and_evaluate_ensemble(
                     hidden_layer_sizes=(32, 16),
                     activation="relu",
                     alpha=0.15,
-                    learning_rate_init=0.008,
+                    learning_rate_init=0.01,
                     batch_size=min(256, max(32, len(X_tr) // 4)),
-                    max_iter=150,
-                    tol=3e-3,
-                    n_iter_no_change=5,
+                    max_iter=90,
+                    tol=5e-3,
+                    n_iter_no_change=4,
                     early_stopping=len(X_tr) >= 60,
                     validation_fraction=0.15,
                     random_state=42,
@@ -296,7 +298,9 @@ def fit_and_evaluate_ensemble(
         try:
             Xin = X_tr_s if scaled else X_tr
             Xout = X_val_s if scaled else X_val
-            mdl.fit(Xin, y_tr)
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", ConvergenceWarning)
+                mdl.fit(Xin, y_tr)
             p = np.clip(mdl.predict(Xout), -clip_bound, clip_bound)
             if non_negative:
                 p = np.maximum(0.0, p)
@@ -351,7 +355,9 @@ def fit_and_evaluate_ensemble(
         try:
             Xin = X_full_s if scaled else X
             Xq = X_q_s if scaled else X_query
-            mdl.fit(Xin, y)
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", ConvergenceWarning)
+                mdl.fit(Xin, y)
             p = np.clip(mdl.predict(Xq), -clip_bound, clip_bound)
             if non_negative:
                 p = np.maximum(0.0, p)

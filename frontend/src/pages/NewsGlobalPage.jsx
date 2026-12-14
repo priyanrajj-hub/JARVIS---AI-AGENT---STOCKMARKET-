@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { Globe, Newspaper, Zap } from "lucide-react";
 import SymbolLogo, { getNewsDomain } from "../components/SymbolLogo";
+import { safeExternalUrl } from "../hooks/useApi";
 
 export default function NewsGlobalPage({ activeSymbol, macroPolicy, newsItems = [], overview, onSelectSymbol }) {
   const [newsCatFilter, setNewsCatFilter] = useState("ALL");
@@ -63,12 +64,14 @@ export default function NewsGlobalPage({ activeSymbol, macroPolicy, newsItems = 
             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
               {newsItems
                 .filter((n) => newsCatFilter === "ALL" || n.category === newsCatFilter)
-                .map((n, i) => (
+                .map((n, i) => {
+                  const safeHref = safeExternalUrl(n.link);
+                  return (
                   <a
                     key={i}
-                    href={n.link}
-                    target="_blank"
-                    rel="noreferrer"
+                    href={safeHref || undefined}
+                    target={safeHref ? "_blank" : undefined}
+                    rel={safeHref ? "noopener noreferrer" : undefined}
                     style={{
                       textDecoration: "none",
                       color: "inherit",
@@ -99,7 +102,8 @@ export default function NewsGlobalPage({ activeSymbol, macroPolicy, newsItems = 
                       {n.sentiment}
                     </span>
                   </a>
-                ))}
+                  );
+                })}
             </div>
           )}
         </div>

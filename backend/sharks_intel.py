@@ -8,14 +8,13 @@ from __future__ import annotations
 
 import asyncio
 import time
-import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Dict, List, Tuple
 from urllib.parse import quote
 
 from curl_cffi import requests as cffi_requests
 
-from .market_data import _score_headline
+from .market_data import _safe_parse_rss, _score_headline
 
 _EXECUTOR = ThreadPoolExecutor(max_workers=4)
 _SHARKS_CACHE: Tuple[float, Dict[str, Any]] | None = None
@@ -83,7 +82,9 @@ def _fetch_rss(query: str, category: str, limit: int = 8) -> List[Dict[str, Any]
     items: List[Dict[str, Any]] = []
     try:
         r = cffi_requests.get(url, impersonate="chrome", timeout=10)
-        root = ET.fromstring(r.text)
+        root = _safe_parse_rss(r.text)
+        if root is None:
+            return items
         for item in root.findall("./channel/item")[:limit]:
             title = (item.findtext("title") or "").strip()
             link = (item.findtext("link") or "").strip()

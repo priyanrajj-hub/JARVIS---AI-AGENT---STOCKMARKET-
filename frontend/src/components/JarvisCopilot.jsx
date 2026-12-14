@@ -20,13 +20,39 @@ const QUICK_PROMPTS = [
   "Portfolio P&L",
 ];
 
-function renderLines(text) {
-  return text.split("\n").map((line, i) => {
-    const formatted = line
-      .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
-      .replace(/`(.+?)`/g, '<code style="background:#172133;padding:1px 5px;border-radius:4px;color:#22d3ee;font-family:JetBrains Mono,monospace">$1</code>');
-    return <div key={i} style={{ marginBottom: 3 }} dangerouslySetInnerHTML={{ __html: formatted || "&nbsp;" }} />;
+function renderInlineSegments(line) {
+  const tokenRegex = /(\*\*[^*]+\*\*|`[^`]+`)/g;
+  const parts = line.split(tokenRegex);
+  return parts.map((part, idx) => {
+    if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
+      return <strong key={idx}>{part.slice(2, -2)}</strong>;
+    }
+    if (part.startsWith("`") && part.endsWith("`") && part.length > 2) {
+      return (
+        <code
+          key={idx}
+          style={{
+            background: "#172133",
+            padding: "1px 5px",
+            borderRadius: 4,
+            color: "#22d3ee",
+            fontFamily: "JetBrains Mono, monospace",
+          }}
+        >
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
+    return part;
   });
+}
+
+function renderLines(text) {
+  return String(text || "").split("\n").map((line, i) => (
+    <div key={i} style={{ marginBottom: 3 }}>
+      {line ? renderInlineSegments(line) : "\u00A0"}
+    </div>
+  ));
 }
 
 export default function JarvisCopilot({
@@ -67,7 +93,13 @@ export default function JarvisCopilot({
       setSlInput(String(stockData.blueprint.stop_loss));
       setTargetInput(String(stockData.blueprint.target_2));
     }
-  }, [stockData?.symbol, stockData?.blueprint?.stop_loss, stockData?.blueprint?.target_2]);
+  }, [stockData?.symbol, stockData?.blueprint?.direction, stockData?.blueprint?.stop_loss, stockData?.blueprint?.target_2]);
+
+  useEffect(() => {
+    if (portfolio?.starting_capital && capital === 10000 && portfolio.starting_capital !== 10000) {
+      setCapital(portfolio.starting_capital);
+    }
+  }, [portfolio?.starting_capital]);
 
   const ltp = stockData?.price || 0;
   const slNum = parseFloat(slInput) || 0;
@@ -228,6 +260,7 @@ export default function JarvisCopilot({
         <button
           type="button"
           onClick={() => setVoiceReply((v) => !v)}
+          aria-label={voiceReply ? "Disable voice readout" : "Enable voice readout"}
           title={voiceReply ? "Voice Readout ON" : "Voice Readout OFF"}
           style={{
             background: "transparent",
@@ -244,6 +277,7 @@ export default function JarvisCopilot({
             type="button"
             className="mobile-close-ai"
             onClick={onCloseMobile}
+            aria-label="Close AI Copilot drawer"
             title="Close AI Drawer"
           >
             <X size={16} />

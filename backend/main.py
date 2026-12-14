@@ -15,6 +15,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+if os.environ.get("VERCEL"):
+    os.environ.setdefault("JOBLIB_MULTIPROCESSING", "0")
+
 from .auth import extract_client_ip
 from .market_data import fetch_all_quotes, fetch_chart, get_nse_market_status
 from .paper_trader import get_portfolio
@@ -60,7 +63,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=_CORS_ORIGINS,
     allow_credentials=True,
-    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_methods=["GET", "HEAD", "POST", "OPTIONS"],
     allow_headers=["Content-Type", "X-Admin-Token", "X-Session-Token", "X-Request-ID"],
 )
 
@@ -72,9 +75,25 @@ _CSP_POLICY = (
     "img-src 'self' data: blob: https:; "
     "connect-src 'self' https: wss: ws:; "
     "object-src 'none'; "
+    "form-action 'self'; "
     "base-uri 'self'; "
     "frame-ancestors 'none'"
 )
+
+
+def _apply_security_headers(response, request_id: str, elapsed_ms: float | None = None) -> None:
+    response.headers["X-Request-ID"] = request_id
+    if elapsed_ms is not None:
+        response.headers["X-Process-Time-Ms"] = str(elapsed_ms)
+    if "Content-Security-Policy" not in response.headers:
+        response.headers["Content-Security-Policy"] = _CSP_POLICY
+    response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Permissions-Policy"] = "camera=(), geolocation=()"
+    response.headers["Cross-Origin-Opener-Policy"] = "same-origin-allow-popups"
+    response.headers["X-Permitted-Cross-Domain-Policies"] = "none"
 
 
 @app.middleware("http")
@@ -88,18 +107,25 @@ async def observability_and_security_middleware(request: Request, call_next):
         if request.url.path.startswith("/api/webhook/"):
             cl_hdr = request.headers.get("content-length")
             if cl_hdr and cl_hdr.isdigit() and int(cl_hdr) > 16384:
-                return JSONResponse(status_code=413, content={"detail": "Webhook payload too large", "request_id": request_id})
+                resp_413 = JSONResponse(
+                    status_code=413,
+                    content={"detail": "Webhook payload too large", "request_id": request_id},
+                )
+                _apply_security_headers(resp_413, request_id)
+                return resp_413
 
         retry_after = check_rate_limit(client_ip, request.url.path, method=request.method)
         if retry_after is not None:
             METRICS["requests_total"] += 1
             METRICS["requests_4xx"] += 1
             METRICS["rate_limited_total"] += 1
-            return JSONResponse(
+            resp_429 = JSONResponse(
                 status_code=429,
                 content={"detail": "Rate limit exceeded. Please retry shortly.", "request_id": request_id},
-                headers={"Retry-After": str(retry_after), "X-Request-ID": request_id},
+                headers={"Retry-After": str(retry_after)},
             )
+            _apply_security_headers(resp_429, request_id)
+            return resp_429
 
         try:
             response = await call_next(request)
@@ -114,12 +140,9 @@ async def observability_and_security_middleware(request: Request, call_next):
             )
             response = JSONResponse(
                 status_code=500,
-                content={"detail": f"Internal server error: {exc}", "request_id": request_id},
+                content={"detail": "Internal server error", "request_id": request_id},
             )
-            response.headers["X-Request-ID"] = request_id
-            response.headers["Content-Security-Policy"] = _CSP_POLICY
-            response.headers["X-Content-Type-Options"] = "nosniff"
-            response.headers["X-Frame-Options"] = "DENY"
+            _apply_security_headers(response, request_id, elapsed_ms)
             return response
 
         elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
@@ -133,14 +156,7 @@ async def observability_and_security_middleware(request: Request, call_next):
         elif response.status_code >= 500:
             METRICS["requests_5xx"] += 1
 
-        response.headers["X-Request-ID"] = request_id
-        response.headers["X-Process-Time-Ms"] = str(elapsed_ms)
-        response.headers["Content-Security-Policy"] = _CSP_POLICY
-        response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
-        response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["X-Frame-Options"] = "DENY"
-        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-        response.headers["Permissions-Policy"] = "camera=(), geolocation=()"
+        _apply_security_headers(response, request_id, elapsed_ms)
 
         API_LOGGER.info(
             "http_request",
@@ -165,17 +181,54 @@ app.include_router(webhooks.router)
 app.include_router(ai.router)
 
 # Serve compiled React frontend if available
-FRONTEND_DIST = os.path.join(os.path.dirname(os.path.dirname(__file__)), "frontend", "dist")
+FRONTEND_DIST = os.path.realpath(os.path.join(os.path.dirname(os.path.dirname(__file__)), "frontend", "dist"))
 if os.path.isdir(FRONTEND_DIST):
     assets_dir = os.path.join(FRONTEND_DIST, "assets")
     if os.path.isdir(assets_dir):
         app.mount("/assets", StaticFiles(directory=assets_dir), name="assets")
+    images_dir = os.path.join(FRONTEND_DIST, "images")
+    if os.path.isdir(images_dir):
+        app.mount("/images", StaticFiles(directory=images_dir), name="images")
 
-    @app.get("/{full_path:path}")
+    @app.api_route("/favicon.ico", methods=["GET", "HEAD"], include_in_schema=False)
+    async def serve_favicon():
+        icon_path = os.path.join(FRONTEND_DIST, "images", "jarvis-emblem.webp")
+        if os.path.isfile(icon_path):
+            return FileResponse(
+                icon_path,
+                media_type="image/webp",
+                headers={"Cache-Control": "public, max-age=604800, stale-while-revalidate=86400"},
+            )
+        return JSONResponse(status_code=404, content={"detail": "Favicon not found"})
+
+    @app.api_route("/{full_path:path}", methods=["GET", "HEAD"])
     async def serve_spa(full_path: str):
-        target = os.path.join(FRONTEND_DIST, full_path)
-        if full_path and os.path.isfile(target):
-            return FileResponse(target)
+        normalized = full_path.lstrip("/")
+        if normalized == "api" or normalized.startswith("api/"):
+            return JSONResponse(status_code=404, content={"detail": "API endpoint not found"})
+
+        if normalized:
+            candidate = os.path.realpath(os.path.join(FRONTEND_DIST, normalized))
+            try:
+                in_dist = os.path.commonpath([FRONTEND_DIST, candidate]) == FRONTEND_DIST
+            except ValueError:
+                in_dist = False
+            if not in_dist:
+                return JSONResponse(status_code=404, content={"detail": "Not found"})
+            if os.path.isfile(candidate):
+                if normalized.startswith("assets/"):
+                    cache_hdr = "public, max-age=31536000, immutable"
+                elif normalized.startswith("images/"):
+                    cache_hdr = "public, max-age=604800, stale-while-revalidate=86400"
+                elif normalized in ("manifest.json", "robots.txt", "sitemap.xml", "llms.txt"):
+                    cache_hdr = "public, max-age=3600, stale-while-revalidate=86400"
+                else:
+                    cache_hdr = "public, max-age=300"
+                media_type = "text/plain; charset=utf-8" if normalized == "llms.txt" else None
+                return FileResponse(candidate, media_type=media_type, headers={"Cache-Control": cache_hdr})
+            if normalized.startswith("assets/") or normalized.startswith("images/"):
+                return JSONResponse(status_code=404, content={"detail": "Asset not found"})
+
         return FileResponse(
             os.path.join(FRONTEND_DIST, "index.html"),
             headers={"Cache-Control": "no-cache, must-revalidate"},

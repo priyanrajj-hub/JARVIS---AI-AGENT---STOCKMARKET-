@@ -419,7 +419,50 @@ body,
 .badge-red { background: var(--red-soft); color: var(--red); }
 .badge-cyan { background: var(--cyan-soft); color: var(--cyan); }
 .badge-amber { background: var(--amber-soft); color: var(--amber); }
+.badge-purple { background: rgba(139, 92, 246, 0.18); color: #c4b5fd; }
 .badge-muted { background: #1e293b; color: var(--text-secondary); }
+
+.alert-banner {
+  padding: 8px 12px;
+  border-radius: 7px;
+  border: 1px solid rgba(239, 68, 68, 0.4);
+  background: var(--red-soft);
+  font-size: 12px;
+  margin-bottom: 10px;
+}
+
+.news-global-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+
+.two-col-responsive {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+
+.two-col-equal {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (max-width: 1024px) {
+  .news-global-grid,
+  .two-col-responsive {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 720px) {
+  .two-col-equal {
+    grid-template-columns: 1fr;
+  }
+}
 
 .btn {
   display: inline-flex;

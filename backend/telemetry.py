@@ -121,6 +121,10 @@ def check_rate_limit(client_ip: str, path: str, method: str = "GET") -> Optional
         return redis_res if redis_res > 0 else None
 
     now = time.time()
+    if len(_RATE_BUCKETS) > 1000:
+        stale_keys = [k for k, dq in _RATE_BUCKETS.items() if not dq or now - dq[-1] > 120.0]
+        for k in stale_keys:
+            _RATE_BUCKETS.pop(k, None)
     bucket = _RATE_BUCKETS[bucket_key]
     while bucket and now - bucket[0] > 60.0:
         bucket.popleft()

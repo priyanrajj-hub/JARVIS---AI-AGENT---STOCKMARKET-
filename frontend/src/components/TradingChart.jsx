@@ -340,8 +340,14 @@ export default function TradingChart({ stockData, overlays, liveCandle }) {
       }
     };
     window.addEventListener("resize", handleResize);
+    let resizeObserver = null;
+    if (typeof ResizeObserver !== "undefined" && containerRef.current) {
+      resizeObserver = new ResizeObserver(handleResize);
+      resizeObserver.observe(containerRef.current);
+    }
     return () => {
       window.removeEventListener("resize", handleResize);
+      resizeObserver?.disconnect();
       chart.remove();
       chartRef.current = null;
       candleSeriesRef.current = null;

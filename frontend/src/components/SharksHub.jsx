@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { Building2, Newspaper, RefreshCw, Sparkles } from "lucide-react";
 import SymbolLogo from "./SymbolLogo";
+import { safeExternalUrl } from "../hooks/useApi";
 
 function getSharkDomain(name = "") {
   const n = name.toLowerCase();
@@ -182,12 +183,14 @@ export default function SharksHub({ sharksData, stockData, onSelectStock, onSele
         </div>
 
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(340px, 1fr))", gap: 8 }}>
-          {filteredNews.map((n, idx) => (
+          {filteredNews.map((n, idx) => {
+            const safeHref = safeExternalUrl(n.link);
+            return (
             <a
               key={idx}
-              href={n.link}
-              target="_blank"
-              rel="noreferrer"
+              href={safeHref || undefined}
+              target={safeHref ? "_blank" : undefined}
+              rel={safeHref ? "noopener noreferrer" : undefined}
               style={{
                 textDecoration: "none",
                 color: "inherit",
@@ -214,7 +217,8 @@ export default function SharksHub({ sharksData, stockData, onSelectStock, onSele
                 {n.sentiment}
               </span>
             </a>
-          ))}
+            );
+          })}
         </div>
       </div>
     </div>

@@ -590,13 +590,13 @@ def get_db_health() -> Dict[str, Any]:
             "journal_mode": journal_mode,
             "counts": counts,
         }
-    except Exception as exc:
+    except Exception:
         return {
             "ok": False,
             "dialect": "unknown",
             "persistent": False,
             "journal_mode": "error",
-            "error": str(exc)[:180],
+            "error": "Database connectivity check failed",
             "counts": {},
         }
 

@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { Activity, Calculator, ExternalLink, FileSpreadsheet, Layers, ShieldCheck } from "lucide-react";
+import { safeExternalUrl } from "../hooks/useApi";
 
 export default function ScreenerToolsPanel({ symbol, screenerData, tradingviewTa, fiscalScorecard, tools }) {
   const [subTab, setSubTab] = useState("screener");
@@ -30,8 +31,8 @@ export default function ScreenerToolsPanel({ symbol, screenerData, tradingviewTa
           <button className={`chip ${subTab === "tools" ? "active" : ""}`} onClick={() => setSubTab("tools")}>
             Fib, ₹10K 5x MIS &amp; Fees
           </button>
-          {sc?.url && (
-            <a href={sc.url} target="_blank" rel="noreferrer" className="btn btn-sm" style={{ textDecoration: "none" }}>
+          {safeExternalUrl(sc?.url) && (
+            <a href={safeExternalUrl(sc.url)} target="_blank" rel="noopener noreferrer" className="btn btn-sm" style={{ textDecoration: "none" }}>
               <ExternalLink size={11} /> Screener.in
             </a>
           )}
@@ -131,7 +132,7 @@ export default function ScreenerToolsPanel({ symbol, screenerData, tradingviewTa
             )}
 
             {(sc.pros?.length > 0 || sc.cons?.length > 0) && (
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+              <div className="two-col-equal">
                 <div style={{ background: "var(--green-soft)", border: "1px solid rgba(16,185,129,0.3)", borderRadius: 8, padding: 8 }}>
                   <div style={{ fontSize: 10, fontWeight: 800, color: "var(--green)", marginBottom: 4 }}>SCREENER PROS</div>
                   {sc.pros?.length ? (
@@ -177,7 +178,7 @@ export default function ScreenerToolsPanel({ symbol, screenerData, tradingviewTa
 
           {/* ₹10,000 Min 5x MIS & Brokerage Breakdown */}
           {calc && (
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1.2fr", gap: 10 }}>
+            <div className="two-col-responsive">
               <div style={{ background: "var(--bg-root)", border: "1px solid var(--border)", borderRadius: 8, padding: 10 }}>
                 <div style={{ fontSize: 10, fontWeight: 700, color: "var(--cyan)", textTransform: "uppercase", marginBottom: 6, display: "flex", alignItems: "center", gap: 5 }}>
                   <Calculator size={12} /> NSE Intraday MIS Fee & Breakeven (₹10K Min)

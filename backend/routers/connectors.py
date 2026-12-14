@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -37,12 +38,12 @@ class BroadcastSignalRequest(BaseModel):
 
 @router.get("/api/connectors")
 async def connectors_overview() -> Dict[str, Any]:
-    return get_connectors_overview()
+    return await asyncio.to_thread(get_connectors_overview)
 
 
 @router.get("/api/delta/live")
 async def delta_live_feed() -> Dict[str, Any]:
-    instruments = fetch_delta_live_sync()
+    instruments = await asyncio.to_thread(fetch_delta_live_sync)
     status = "LIVE" if instruments else "UNAVAILABLE"
     return {
         "status": status,

@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiJson } from "./useApi";
 
+const IS_VERCEL_HOST =
+  typeof window !== "undefined" &&
+  window.location.hostname.toLowerCase().endsWith(".vercel.app");
+
 export function useLiveQuotes(activeSymbol, interval) {
   const [overview, setOverview] = useState(null);
   const [sectors, setSectors] = useState([]);
@@ -24,11 +28,15 @@ export function useLiveQuotes(activeSymbol, interval) {
   const [errorMsg, setErrorMsg] = useState("");
   const [overviewError, setOverviewError] = useState("");
   const [lastUpdatedIst, setLastUpdatedIst] = useState("");
-  const [streamMode, setStreamMode] = useState("connecting");
+  const [streamMode, setStreamMode] = useState(IS_VERCEL_HOST ? "poll" : "connecting");
 
   const wsRef = useRef(null);
+  const wsUnsupportedRef = useRef(IS_VERCEL_HOST);
   const pollInFlightRef = useRef(false);
   const marketOpenRef = useRef(false);
+  const stockReqIdRef = useRef(0);
+  const retryTimerRef = useRef(null);
+
   useEffect(() => {
     marketOpenRef.current = Boolean(overview?.market?.is_open);
   }, [overview?.market?.is_open]);
@@ -45,25 +53,66 @@ export function useLiveQuotes(activeSymbol, interval) {
     );
   };
 
-  const loadOverviewAndSectors = useCallback(async (force = false) => {
+  const loadSectors = useCallback(async (force = false) => {
+    try {
+      const sec = await apiJson(`/api/sectors?force=${force}`);
+      setSectors(sec.sectors || []);
+    } catch {
+      // ignore transient error
+    }
+  }, []);
+
+  const loadHeatmaps = useCallback(async (force = false) => {
+    try {
+      const hm = await apiJson(`/api/heatmaps?force=${force}`);
+      if (hm) setHeatmapData(hm);
+    } catch {
+      // ignore transient error
+    }
+  }, []);
+
+  const loadConnectors = useCallback(async () => {
+    try {
+      const conn = await apiJson("/api/connectors");
+      if (conn) setConnectorsData(conn);
+    } catch {
+      // ignore transient error
+    }
+  }, []);
+
+  const loadSharks = useCallback(async (force = false) => {
+    try {
+      const sh = await apiJson(`/api/sharks?force=${force}`);
+      if (sh) setSharksData(sh);
+    } catch {
+      // ignore transient error
+    }
+  }, []);
+
+  const loadOverviewAndSectors = useCallback(async (force = false, includeSecondary = false) => {
     setLoadingOverview(true);
     setOverviewError("");
     try {
-      const [ov, sec, port, hm, conn, sh] = await Promise.all([
+      const [ov, port] = await Promise.all([
         apiJson(`/api/market/overview?force=${force}`),
-        apiJson(`/api/sectors?force=${force}`),
         apiJson("/api/paper/portfolio"),
-        apiJson(`/api/heatmaps?force=${force}`).catch(() => null),
-        apiJson("/api/connectors").catch(() => null),
-        apiJson(`/api/sharks?force=${force}`).catch(() => null),
       ]);
       setOverview(ov);
-      setSectors(sec.sectors || []);
       setPortfolio(port);
-      if (hm) setHeatmapData(hm);
-      if (conn) setConnectorsData(conn);
-      if (sh) setSharksData(sh);
       _stampNow();
+
+      if (includeSecondary) {
+        const [sec, hm, conn, sh] = await Promise.allSettled([
+          apiJson(`/api/sectors?force=${force}`),
+          apiJson(`/api/heatmaps?force=${force}`),
+          apiJson("/api/connectors"),
+          apiJson(`/api/sharks?force=${force}`),
+        ]);
+        if (sec.status === "fulfilled" && sec.value) setSectors(sec.value.sectors || []);
+        if (hm.status === "fulfilled" && hm.value) setHeatmapData(hm.value);
+        if (conn.status === "fulfilled" && conn.value) setConnectorsData(conn.value);
+        if (sh.status === "fulfilled" && sh.value) setSharksData(sh.value);
+      }
     } catch (err) {
       setOverviewError(err.message || "Market overview feed unavailable");
     } finally {
@@ -88,6 +137,11 @@ export function useLiveQuotes(activeSymbol, interval) {
   }, []);
 
   const loadStock = useCallback(async (sym, intv, force = false, silentRetry = true) => {
+    const reqId = ++stockReqIdRef.current;
+    if (retryTimerRef.current !== null) {
+      window.clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+    }
     setLoadingStock(true);
     setErrorMsg("");
     setLiveCandle(null);
@@ -97,14 +151,18 @@ export function useLiveQuotes(activeSymbol, interval) {
         apiJson(`/api/news/macro?symbol=${encodeURIComponent(sym)}`),
         apiJson(`/api/screener/${encodeURIComponent(sym)}`),
       ]);
+      if (reqId !== stockReqIdRef.current) return;
+
       if (detailRes.status === "fulfilled") {
         setStockData(detailRes.value);
         _stampNow();
       } else {
         setErrorMsg(detailRes.reason?.message || "Failed to load live feed");
         if (silentRetry) {
-          window.setTimeout(() => {
-            loadStock(sym, intv, true, false);
+          retryTimerRef.current = window.setTimeout(() => {
+            if (reqId === stockReqIdRef.current) {
+              loadStock(sym, intv, true, false);
+            }
           }, 1800);
         }
       }
@@ -118,16 +176,21 @@ export function useLiveQuotes(activeSymbol, interval) {
         setTvFallback(scRes.value.tradingview_ta || null);
       }
     } catch (err) {
-      setErrorMsg(err.message);
+      if (reqId === stockReqIdRef.current) setErrorMsg(err.message);
     } finally {
-      setLoadingStock(false);
+      if (reqId === stockReqIdRef.current) setLoadingStock(false);
     }
   }, []);
 
   useEffect(() => {
-    loadOverviewAndSectors(false);
-    loadScanner("all", false);
-  }, [loadOverviewAndSectors, loadScanner]);
+    loadOverviewAndSectors(false, false);
+    return () => {
+      if (retryTimerRef.current !== null) {
+        window.clearTimeout(retryTimerRef.current);
+        retryTimerRef.current = null;
+      }
+    };
+  }, [loadOverviewAndSectors]);
 
   useEffect(() => {
     loadStock(activeSymbol, interval, false);
@@ -136,9 +199,10 @@ export function useLiveQuotes(activeSymbol, interval) {
   useEffect(() => {
     let closedByHook = false;
     let pollTimer = null;
-    if (wsRef.current) wsRef.current.close();
-    const proto = window.location.protocol === "https:" ? "wss" : "ws";
-    const wsUrl = `${proto}://${window.location.host}/ws/live/${encodeURIComponent(activeSymbol)}?interval=${interval}`;
+    if (wsRef.current) {
+      wsRef.current.close();
+      wsRef.current = null;
+    }
     let ws = null;
 
     const startPollingFallback = () => {
@@ -167,54 +231,70 @@ export function useLiveQuotes(activeSymbol, interval) {
       }, ms);
     };
 
-    try {
-      ws = new WebSocket(wsUrl);
-      wsRef.current = ws;
-      ws.onopen = () => {
-        if (!closedByHook) setStreamMode("ws");
-      };
-      ws.onerror = () => startPollingFallback();
-      ws.onclose = () => startPollingFallback();
-      ws.onmessage = (ev) => {
-        try {
-          const msg = JSON.parse(ev.data);
-          if (msg.type === "tick") {
-            setLiveCandle(msg.latest_candle);
-            _stampNow();
-            setStockData((prev) =>
-              prev && prev.symbol === msg.symbol
-                ? { ...prev, price: msg.price, change: msg.change, pct_change: msg.pct_change, last_trade_ist: msg.last_trade_ist }
-                : prev
-            );
-            if (msg.benchmarks?.length) {
-              setOverview((prev) =>
-                prev
-                  ? {
-                      ...prev,
-                      market: msg.market,
-                      us_market: msg.us_market || prev.us_market,
-                      benchmarks: msg.benchmarks,
-                      us_indices: msg.us_indices || prev.us_indices,
-                      gold_live: msg.gold_live || prev.gold_live,
-                      silver_live: msg.silver_live || prev.silver_live,
-                    }
+    if (wsUnsupportedRef.current) {
+      startPollingFallback();
+    } else {
+      const proto = window.location.protocol === "https:" ? "wss" : "ws";
+      const wsUrl = `${proto}://${window.location.host}/ws/live/${encodeURIComponent(activeSymbol)}?interval=${interval}`;
+      try {
+        ws = new WebSocket(wsUrl);
+        wsRef.current = ws;
+        ws.onopen = () => {
+          if (!closedByHook) setStreamMode("ws");
+        };
+        ws.onerror = () => {
+          wsUnsupportedRef.current = true;
+          startPollingFallback();
+        };
+        ws.onclose = () => {
+          if (!closedByHook && !wsRef.current) return;
+          startPollingFallback();
+        };
+        ws.onmessage = (ev) => {
+          try {
+            const msg = JSON.parse(ev.data);
+            if (msg.type === "tick") {
+              setLiveCandle(msg.latest_candle);
+              _stampNow();
+              setStockData((prev) =>
+                prev && prev.symbol === msg.symbol
+                  ? { ...prev, price: msg.price, change: msg.change, pct_change: msg.pct_change, last_trade_ist: msg.last_trade_ist }
                   : prev
               );
+              if (msg.benchmarks?.length) {
+                setOverview((prev) =>
+                  prev
+                    ? {
+                        ...prev,
+                        market: msg.market,
+                        us_market: msg.us_market || prev.us_market,
+                        benchmarks: msg.benchmarks,
+                        us_indices: msg.us_indices || prev.us_indices,
+                        gold_live: msg.gold_live || prev.gold_live,
+                        silver_live: msg.silver_live || prev.silver_live,
+                      }
+                    : prev
+                );
+              }
+              if (msg.portfolio) setPortfolio(msg.portfolio);
             }
-            if (msg.portfolio) setPortfolio(msg.portfolio);
+          } catch {
+            // ignore parse errors
           }
-        } catch {
-          // ignore parse errors
-        }
-      };
-    } catch {
-      startPollingFallback();
+        };
+      } catch {
+        wsUnsupportedRef.current = true;
+        startPollingFallback();
+      }
     }
 
     return () => {
       closedByHook = true;
       if (pollTimer !== null) window.clearInterval(pollTimer);
-      ws?.close();
+      if (ws) {
+        wsRef.current = null;
+        ws.close();
+      }
     };
   }, [activeSymbol, interval]);
 
@@ -245,6 +325,10 @@ export function useLiveQuotes(activeSymbol, interval) {
     lastUpdatedIst,
     streamMode,
     loadOverviewAndSectors,
+    loadSectors,
+    loadHeatmaps,
+    loadConnectors,
+    loadSharks,
     loadScanner,
     loadStock,
   };

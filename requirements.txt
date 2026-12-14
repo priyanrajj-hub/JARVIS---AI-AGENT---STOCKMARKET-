@@ -99,12 +99,16 @@ langchain-openai==1.8.8
     # via jarvis-ai-stockmarket (pyproject.toml)
 langchain-protocol==0.0.22
     # via langchain-core
-langsmith==0.16.10
-    # via langchain-core
+langsmith==0.16.12
+    # via
+    #   jarvis-ai-stockmarket (pyproject.toml)
+    #   langchain-core
 mako==1.4.3
     # via alembic
 markupsafe==3.0.4
     # via mako
+meteorjson==3.13.0
+    # via langsmith
 narwhals==2.30.0
     # via scikit-learn
 numpy==2.5.5
@@ -117,8 +121,6 @@ openai==3.66.0
     # via langchain-openai
 opentelemetry-api==1.46.1
     # via fastapi
-orjson==3.13.0
-    # via langsmith
 packaging==26.4
     # via
     #   langchain-core

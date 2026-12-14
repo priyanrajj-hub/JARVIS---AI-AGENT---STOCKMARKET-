@@ -156,8 +156,10 @@ async def stock_news(symbol: str) -> Dict[str, Any]:
 
 @router.get("/api/market/early-warning")
 async def market_early_warning() -> Dict[str, Any]:
-    quotes = await resolve_hook("fetch_all_quotes", fetch_all_quotes)(force=False)
-    fg = fetch_fear_greed_sync()
+    quotes, fg = await asyncio.gather(
+        resolve_hook("fetch_all_quotes", fetch_all_quotes)(force=False),
+        asyncio.to_thread(fetch_fear_greed_sync),
+    )
     macro = await fetch_macro_political_news(symbol="^NSEI", quotes=quotes)
     return compute_early_warning(quotes=quotes, fear_greed=fg, news_items=macro.get("items", []))
 
