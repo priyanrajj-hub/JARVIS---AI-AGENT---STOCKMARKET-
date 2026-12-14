@@ -180,19 +180,18 @@ app.include_router(connectors.router)
 app.include_router(webhooks.router)
 app.include_router(ai.router)
 
-# Serve compiled React frontend if available
-FRONTEND_DIST = os.path.realpath(os.path.join(os.path.dirname(os.path.dirname(__file__)), "frontend", "dist"))
-if os.path.isdir(FRONTEND_DIST):
-    assets_dir = os.path.join(FRONTEND_DIST, "assets")
+def _register_spa_routes(target_app: FastAPI, dist_dir: str) -> None:
+    resolved_dist = os.path.realpath(dist_dir)
+    assets_dir = os.path.join(resolved_dist, "assets")
     if os.path.isdir(assets_dir):
-        app.mount("/assets", StaticFiles(directory=assets_dir), name="assets")
-    images_dir = os.path.join(FRONTEND_DIST, "images")
+        target_app.mount("/assets", StaticFiles(directory=assets_dir), name="assets")
+    images_dir = os.path.join(resolved_dist, "images")
     if os.path.isdir(images_dir):
-        app.mount("/images", StaticFiles(directory=images_dir), name="images")
+        target_app.mount("/images", StaticFiles(directory=images_dir), name="images")
 
-    @app.api_route("/favicon.ico", methods=["GET", "HEAD"], include_in_schema=False)
+    @target_app.api_route("/favicon.ico", methods=["GET", "HEAD"], include_in_schema=False)
     async def serve_favicon():
-        icon_path = os.path.join(FRONTEND_DIST, "images", "jarvis-emblem.webp")
+        icon_path = os.path.join(resolved_dist, "images", "jarvis-emblem.webp")
         if os.path.isfile(icon_path):
             return FileResponse(
                 icon_path,
@@ -201,16 +200,16 @@ if os.path.isdir(FRONTEND_DIST):
             )
         return JSONResponse(status_code=404, content={"detail": "Favicon not found"})
 
-    @app.api_route("/{full_path:path}", methods=["GET", "HEAD"])
+    @target_app.api_route("/{full_path:path}", methods=["GET", "HEAD"])
     async def serve_spa(full_path: str):
         normalized = full_path.lstrip("/")
         if normalized == "api" or normalized.startswith("api/"):
             return JSONResponse(status_code=404, content={"detail": "API endpoint not found"})
 
         if normalized:
-            candidate = os.path.realpath(os.path.join(FRONTEND_DIST, normalized))
+            candidate = os.path.realpath(os.path.join(resolved_dist, normalized))
             try:
-                in_dist = os.path.commonpath([FRONTEND_DIST, candidate]) == FRONTEND_DIST
+                in_dist = os.path.commonpath([resolved_dist, candidate]) == resolved_dist
             except ValueError:
                 in_dist = False
             if not in_dist:
@@ -230,6 +229,12 @@ if os.path.isdir(FRONTEND_DIST):
                 return JSONResponse(status_code=404, content={"detail": "Asset not found"})
 
         return FileResponse(
-            os.path.join(FRONTEND_DIST, "index.html"),
+            os.path.join(resolved_dist, "index.html"),
             headers={"Cache-Control": "no-cache, must-revalidate"},
         )
+
+
+# Serve compiled React frontend if available
+FRONTEND_DIST = os.path.realpath(os.path.join(os.path.dirname(os.path.dirname(__file__)), "frontend", "dist"))
+if os.path.isdir(FRONTEND_DIST):
+    _register_spa_routes(app, FRONTEND_DIST)

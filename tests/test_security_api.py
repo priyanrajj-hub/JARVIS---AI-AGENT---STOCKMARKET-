@@ -120,8 +120,21 @@ def test_cors_and_security_headers(monkeypatch):
     assert "form-action 'self'" in r_good_origin.headers.get("Content-Security-Policy", "")
 
 
-def test_head_spa_unknown_api_and_traversal_guards():
-    client = TestClient(main_mod.app)
+def test_head_spa_unknown_api_and_traversal_guards(tmp_path):
+    import os
+    from fastapi import FastAPI
+
+    if os.path.isdir(main_mod.FRONTEND_DIST):
+        client = TestClient(main_mod.app)
+    else:
+        dist = tmp_path / "dist"
+        (dist / "images").mkdir(parents=True)
+        (dist / "index.html").write_text("<!doctype html><title>J.A.R.V.I.S.</title>", encoding="utf-8")
+        (dist / "llms.txt").write_text("# J.A.R.V.I.S.\n", encoding="utf-8")
+        (dist / "images" / "jarvis-emblem.webp").write_bytes(b"RIFF\x00\x00\x00\x00WEBP")
+        test_app = FastAPI()
+        main_mod._register_spa_routes(test_app, str(dist))
+        client = TestClient(test_app)
 
     r_head = client.head("/")
     assert r_head.status_code == 200
@@ -135,13 +148,13 @@ def test_head_spa_unknown_api_and_traversal_guards():
     assert "jarvis-ai-stockmarket" not in r_trav.text
 
     r_llms = client.get("/llms.txt")
-    if r_llms.status_code == 200 and "text/plain" in r_llms.headers.get("content-type", ""):
-        assert "J.A.R.V.I.S." in r_llms.text
+    assert r_llms.status_code == 200
+    assert "text/plain" in r_llms.headers.get("content-type", "")
+    assert "J.A.R.V.I.S." in r_llms.text
 
     r_fav = client.get("/favicon.ico")
-    assert r_fav.status_code in (200, 404)
-    if r_fav.status_code == 200:
-        assert "image/" in r_fav.headers.get("content-type", "")
+    assert r_fav.status_code == 200
+    assert "image/webp" in r_fav.headers.get("content-type", "")
 
 
 def test_logo_proxy_blocks_non_image_mime_types(monkeypatch):
