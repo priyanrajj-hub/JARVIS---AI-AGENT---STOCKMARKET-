@@ -263,7 +263,7 @@ def _find_anchor_0930_idx(df: pd.DataFrame, symbol: str) -> int:
 
     # Non-NSE: 15 minutes after first bar of latest session
     t0 = df["dt_ist"].iloc[today_idx[0]]
-    cutoff = t0 + pd.Timedelta(minutes=15)
+    cutoff = t0 + timedelta(minutes=15)
     le_15 = today_idx[df["dt_ist"].iloc[today_idx].to_numpy() <= cutoff]
     return int(le_15[-1]) if len(le_15) > 0 else int(today_idx[0])
 

@@ -6,6 +6,7 @@ Open=High/Low, RVOL, EMA/RSI/MACD/BB/ATR/Supertrend/ADX, and Candlestick Pattern
 
 from __future__ import annotations
 
+from datetime import timedelta
 from typing import Any, Dict, List
 import numpy as np
 import pandas as pd
@@ -338,8 +339,8 @@ def compute_technicals(df_raw: pd.DataFrame, interval: str = "5m") -> Dict[str, 
     is_intraday = interval in ("1m", "2m", "5m", "15m", "30m")
     if is_intraday and len(today_df) > 0:
         session_start = today_df["dt_ist"].iloc[0]
-        orb15_df = today_df[today_df["dt_ist"] < session_start + pd.Timedelta(minutes=15)]
-        orb30_df = today_df[today_df["dt_ist"] < session_start + pd.Timedelta(minutes=30)]
+        orb15_df = today_df[today_df["dt_ist"] < session_start + timedelta(minutes=15)]
+        orb30_df = today_df[today_df["dt_ist"] < session_start + timedelta(minutes=30)]
         if len(orb15_df) == 0:
             orb15_df = today_df.iloc[:1]
         if len(orb30_df) == 0:

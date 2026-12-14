@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, HTTPException, Query, WebSocket, WebSocketDisconnect
@@ -39,6 +40,15 @@ from ..technicals import compute_technicals
 from ..tradingview_fiscal import build_fiscal_scorecard, fetch_tradingview_technicals_sync
 
 router = APIRouter()
+
+_SYMBOL_RE = re.compile(r"^[A-Za-z0-9^.=_-]{1,24}$")
+
+
+def _validate_symbol(symbol: str) -> str:
+    cleaned = symbol.strip()
+    if not _SYMBOL_RE.match(cleaned):
+        raise HTTPException(status_code=400, detail="Invalid symbol format")
+    return cleaned
 
 
 @router.get("/api/market/overview")
@@ -104,15 +114,20 @@ async def scanner_opportunities(force: bool = False) -> Dict[str, Any]:
 
 @router.get("/api/stock/{symbol}")
 async def get_stock_analysis(symbol: str, interval: str = "5m", force: bool = False) -> Dict[str, Any]:
+    sym = _validate_symbol(symbol)
     try:
-        return await build_stock_analysis_data(symbol=symbol, interval=interval, force=force)
+        return await build_stock_analysis_data(symbol=sym, interval=interval, force=force)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.get("/api/predictions/{symbol}/history")
-async def prediction_history(symbol: str, limit: int = 20) -> Dict[str, Any]:
-    return {"symbol": symbol, "calibration": get_recent_prediction_calibration(symbol, limit=limit)}
+async def prediction_history(
+    symbol: str,
+    limit: int = Query(default=20, ge=1, le=200),
+) -> Dict[str, Any]:
+    sym = _validate_symbol(symbol)
+    return {"symbol": sym, "calibration": get_recent_prediction_calibration(sym, limit=limit)}
 
 
 @router.get("/api/backtest/{symbol}")
@@ -121,19 +136,20 @@ async def get_backtest_report(
     days: int = Query(default=30, ge=5, le=180),
     initial_capital: float = Query(default=100000.0, ge=10000.0, le=10_000_000.0),
 ) -> Dict[str, Any]:
+    sym = _validate_symbol(symbol)
     try:
-        chart_data = await resolve_hook("fetch_chart", fetch_chart)(symbol, interval="15m", force=False)
+        chart_data = await resolve_hook("fetch_chart", fetch_chart)(sym, interval="15m", force=False)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     tech = compute_technicals(chart_data["df"], interval="15m")
     bt = run_vectorized_backtest(
         tech["df"],
-        symbol=symbol,
+        symbol=sym,
         days=days,
         initial_capital=initial_capital,
     )
-    ml = run_ml_prediction(tech["df"], interval="15m", steps_ahead=12, symbol=symbol, canonical_df=tech["df"])
+    ml = run_ml_prediction(tech["df"], interval="15m", steps_ahead=12, symbol=sym, canonical_df=tech["df"])
     bt["validation"] = ml.get("validation")
     return bt
 
@@ -151,7 +167,8 @@ async def macro_political_news(symbol: str = "^NSEI") -> Dict[str, Any]:
 
 @router.get("/api/news/{symbol}")
 async def stock_news(symbol: str) -> Dict[str, Any]:
-    return {"symbol": symbol, "items": await fetch_live_news(symbol)}
+    sym = _validate_symbol(symbol)
+    return {"symbol": sym, "items": await fetch_live_news(sym)}
 
 
 @router.get("/api/market/early-warning")
@@ -165,16 +182,17 @@ async def market_early_warning() -> Dict[str, Any]:
 
 
 @router.get("/api/screener/{symbol}")
-async def get_screener_data(symbol: str, capital: float = 10000.0) -> Dict[str, Any]:
+async def get_screener_data(symbol: str, capital: float = Query(default=10000.0, ge=1000.0, le=100_000_000.0)) -> Dict[str, Any]:
     from ..indian_feeds import fetch_tickertape_stock_sync
 
-    screener_task = fetch_screener(symbol)
-    tt_task = asyncio.to_thread(fetch_tickertape_stock_sync, symbol)
-    tv_task = asyncio.to_thread(fetch_tradingview_technicals_sync, symbol, None)
+    sym = _validate_symbol(symbol)
+    screener_task = fetch_screener(sym)
+    tt_task = asyncio.to_thread(fetch_tickertape_stock_sync, sym)
+    tv_task = asyncio.to_thread(fetch_tradingview_technicals_sync, sym, None)
     quotes_task = resolve_hook("fetch_all_quotes", fetch_all_quotes)(force=False)
     screener, tickertape, tv_ta, quotes = await asyncio.gather(screener_task, tt_task, tv_task, quotes_task)
-    fiscal_scorecard = build_fiscal_scorecard(symbol, tv_data=tv_ta, screener_data=screener)
-    q = quotes.get(symbol)
+    fiscal_scorecard = build_fiscal_scorecard(sym, tv_data=tv_ta, screener_data=screener)
+    q = quotes.get(sym)
     tools = (
         compute_trading_tools(price=q["price"], day_high=q["day_high"], day_low=q["day_low"], capital=capital)
         if q

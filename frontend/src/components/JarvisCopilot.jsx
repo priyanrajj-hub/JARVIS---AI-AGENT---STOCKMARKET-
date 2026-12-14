@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Bot, Send, Calculator, ShieldAlert, Mic, MicOff, Volume2, VolumeX, X } from "lucide-react";
 import SymbolLogo from "./SymbolLogo";
 
@@ -86,6 +86,15 @@ export default function JarvisCopilot({
   const [slInput, setSlInput] = useState("");
   const [targetInput, setTargetInput] = useState("");
   const [orderStatus, setOrderStatus] = useState("");
+  const statusTimerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (statusTimerRef.current !== null) {
+        window.clearTimeout(statusTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (stockData?.blueprint) {
@@ -208,7 +217,8 @@ export default function JarvisCopilot({
         notes: `AI Blueprint (${stockData?.blueprint?.action || "MANUAL"})`,
       });
       setOrderStatus(`Filled ${side} ${qty} ${activeSymbol} @ ${ltp}`);
-      setTimeout(() => setOrderStatus(""), 4000);
+      if (statusTimerRef.current !== null) window.clearTimeout(statusTimerRef.current);
+      statusTimerRef.current = window.setTimeout(() => setOrderStatus(""), 4000);
     } catch (err) {
       setOrderStatus(`Rejected: ${err.message}`);
     }

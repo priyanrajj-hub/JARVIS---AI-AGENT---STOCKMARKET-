@@ -145,9 +145,21 @@ export default function ScannerView({ items = [], filter, onFilterChange, onCust
                           <SymbolLogo symbol={it.symbol} name={it.name} size={24} radius={6} />
                           <div>
                             <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
-                              <strong style={{ cursor: "pointer", color: "var(--cyan)" }} onClick={() => onSelectStock?.(it.symbol)}>
+                              <button
+                                type="button"
+                                onClick={() => onSelectStock?.(it.symbol)}
+                                style={{
+                                  background: "transparent",
+                                  border: "none",
+                                  padding: 0,
+                                  fontWeight: 700,
+                                  cursor: "pointer",
+                                  color: "var(--cyan)",
+                                  fontSize: "inherit",
+                                }}
+                              >
                                 {it.symbol}
-                              </strong>
+                              </button>
                               <span
                                 className={`badge ${it.region === "US" ? "badge-cyan" : it.region === "COMMODITY" ? "badge-amber" : "badge-muted"}`}
                                 style={{ fontSize: 8.5 }}
@@ -288,6 +300,7 @@ export default function ScannerView({ items = [], filter, onFilterChange, onCust
             type="number"
             step="0.2"
             placeholder="e.g. 1.0"
+            aria-label="Minimum absolute price move percent"
             className="input-field mono"
             style={{ width: 95 }}
             value={minChg}
@@ -300,6 +313,7 @@ export default function ScannerView({ items = [], filter, onFilterChange, onCust
             type="number"
             step="0.2"
             placeholder="e.g. 2.0"
+            aria-label="Minimum intraday range percent"
             className="input-field mono"
             style={{ width: 95 }}
             value={minRange}
@@ -308,7 +322,7 @@ export default function ScannerView({ items = [], filter, onFilterChange, onCust
         </div>
         <div>
           <div className="metric-label">Direction Bias</div>
-          <select className="input-field" style={{ width: 120 }} value={bias} onChange={(e) => setBias(e.target.value)}>
+          <select aria-label="Direction Bias" className="input-field" style={{ width: 120 }} value={bias} onChange={(e) => setBias(e.target.value)}>
             <option value="">All</option>
             <option value="BULLISH">Bullish Only</option>
             <option value="BEARISH">Bearish Only</option>

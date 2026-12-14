@@ -18,11 +18,28 @@ reviews:
       instructions: |
         Verify strict zero-hallucination grounding in rag_engine.py and jarvis_agent.py,
         ensure no mock/static market prices are ever injected, check numerical bounds
-        for CPR/VWAP/RSI/ATR calculations, and verify SQLite parameterized queries.
+        for CPR/VWAP/RSI/ATR calculations, verify SQLAlchemy parameterized queries,
+        avoid blocking sync I/O inside async endpoints, and prevent raw exception leaks.
     - path: "frontend/src/**/*.{js,jsx}"
       instructions: |
         Check React hook dependencies for fetch race conditions, ensure TradingView
-        Lightweight Charts instances are cleanly disposed on unmount, and verify XSS-safe rendering.
+        Lightweight Charts instances are cleanly disposed on unmount, verify XSS-safe
+        rendering (no dangerouslySetInnerHTML, validate external URLs), and check a11y labels.
+    - path: "frontend/{index.html,public/**}"
+      instructions: |
+        Verify JSON-LD parses strictly as valid JSON, manifest icon sizes match real
+        image dimensions, and llms.txt/sitemap.xml stay accurate and current.
+    - path: "{vercel.json,pyproject.toml,requirements*.txt,requirements.lock}"
+      instructions: |
+        Verify security headers (CSP, HSTS, COOP, X-Frame-Options), CDN caching rules,
+        and dependency pins free of known CVEs (avoid vulnerable orjson transitive pins).
+    - path: ".github/workflows/*.yml"
+      instructions: |
+        Enforce least-privilege permissions, concurrency cancellation, current action
+        majors (avoid deprecated Node.js 20 runtimes), and strict audit gates.
+    - path: "alembic/**/*.py"
+      instructions: |
+        Ensure migrations remain idempotent and compatible with both SQLite and PostgreSQL.
     - path: "tests/**/*.py"
       instructions: |
         Ensure deterministic tests with no brittle external network flakiness in CI.

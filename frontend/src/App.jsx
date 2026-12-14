@@ -28,9 +28,17 @@ const SharksHub = lazy(() => import("./components/SharksHub"));
 const BacktestPanel = lazy(() => import("./components/BacktestPanel"));
 const NewsGlobalPage = lazy(() => import("./pages/NewsGlobalPage"));
 
+const SYMBOL_PARAM_RE = /^[A-Za-z0-9^.=_-]{1,24}$/;
+
 export default function App() {
   const [activeTab, setActiveTab] = useState("terminal");
-  const [activeSymbol, setActiveSymbol] = useState("RELIANCE.NS");
+  const [activeSymbol, setActiveSymbol] = useState(() => {
+    if (typeof window !== "undefined") {
+      const sym = new URLSearchParams(window.location.search).get("symbol")?.trim();
+      if (sym && SYMBOL_PARAM_RE.test(sym)) return sym.toUpperCase();
+    }
+    return "RELIANCE.NS";
+  });
   const [interval, setIntervalVal] = useState("5m");
   const [selectedStrategy, setSelectedStrategy] = useState("jarvis_youtube");
   const [istClock, setIstClock] = useState("");
@@ -167,6 +175,11 @@ export default function App() {
     setActiveTab("terminal");
     setShowDropdown(false);
     setSearchQ("");
+    if (typeof window !== "undefined" && window.history?.replaceState && SYMBOL_PARAM_RE.test(sym)) {
+      const url = new URL(window.location.href);
+      url.searchParams.set("symbol", sym);
+      window.history.replaceState({}, "", url.toString());
+    }
   };
 
   const handlePlaceOrder = async (orderReq) => {

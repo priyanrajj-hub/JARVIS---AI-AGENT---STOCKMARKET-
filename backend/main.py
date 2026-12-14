@@ -219,11 +219,11 @@ def _register_spa_routes(target_app: FastAPI, dist_dir: str) -> None:
                     cache_hdr = "public, max-age=31536000, immutable"
                 elif normalized.startswith("images/"):
                     cache_hdr = "public, max-age=604800, stale-while-revalidate=86400"
-                elif normalized in ("manifest.json", "robots.txt", "sitemap.xml", "llms.txt"):
+                elif normalized in ("manifest.json", "robots.txt", "sitemap.xml", "llms.txt", ".well-known/security.txt"):
                     cache_hdr = "public, max-age=3600, stale-while-revalidate=86400"
                 else:
                     cache_hdr = "public, max-age=300"
-                media_type = "text/plain; charset=utf-8" if normalized == "llms.txt" else None
+                media_type = "text/plain; charset=utf-8" if normalized in ("llms.txt", ".well-known/security.txt") else None
                 return FileResponse(candidate, media_type=media_type, headers={"Cache-Control": cache_hdr})
             if normalized.startswith("assets/") or normalized.startswith("images/"):
                 return JSONResponse(status_code=404, content={"detail": "Asset not found"})

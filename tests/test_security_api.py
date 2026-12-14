@@ -214,3 +214,13 @@ def test_json_ld_and_manifest_valid_and_no_dangerously_set_inner_html():
     for jsx in (root / "frontend" / "src").rglob("*.jsx"):
         assert "dangerouslySetInnerHTML" not in jsx.read_text(encoding="utf-8"), f"Unsafe HTML injection in {jsx}"
 
+    sec_txt = (root / "frontend" / "public" / ".well-known" / "security.txt").read_text(encoding="utf-8")
+    assert "Contact:" in sec_txt and "Expires:" in sec_txt
+
+
+def test_market_symbol_and_limit_validation():
+    client = TestClient(main_mod.app)
+    assert client.get("/api/stock/BAD%20SYMBOL!").status_code == 400
+    assert client.get("/api/backtest/BAD$SYM").status_code == 400
+    assert client.get("/api/predictions/RELIANCE.NS/history?limit=9999").status_code == 422
+

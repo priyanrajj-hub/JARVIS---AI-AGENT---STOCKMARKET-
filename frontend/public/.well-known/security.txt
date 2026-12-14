@@ -1,0 +1,5 @@
+Contact: https://github.com/priyanrajj-hub/JARVIS---AI-AGENT---STOCKMARKET-/security/advisories/new
+Expires: 2027-12-14T00:00:00.000Z
+Preferred-Languages: en
+Canonical: https://jarvis-ai-stockmarket.vercel.app/.well-known/security.txt
+Policy: https://github.com/priyanrajj-hub/JARVIS---AI-AGENT---STOCKMARKET-/blob/main/SECURITY.md
