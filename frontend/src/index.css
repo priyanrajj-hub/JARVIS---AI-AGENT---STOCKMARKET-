@@ -114,19 +114,14 @@ body,
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 7px 14px;
-  min-height: 46px;
+  gap: 8px 10px;
+  padding: 6px 14px;
+  min-height: 72px;
   background: rgba(9, 14, 24, 0.96);
   backdrop-filter: blur(10px);
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.top-bar::-webkit-scrollbar {
-  display: none;
+  flex-wrap: wrap;
 }
 
 .brand {
@@ -224,10 +219,11 @@ body,
   justify-content: space-between;
   gap: 10px;
   padding: 6px 14px;
+  min-height: 44px;
   background: var(--bg-panel);
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
 }
 
 .nav-tabs {
@@ -235,9 +231,19 @@ body,
   align-items: center;
   gap: 4px;
   overflow-x: auto;
-  flex-wrap: wrap;
-  max-width: 100%;
+  flex-wrap: nowrap;
+  scrollbar-width: none;
+  flex: 1 1 auto;
   min-width: 0;
+}
+.nav-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+@media (max-width: 900px) {
+  .nav-bar {
+    flex-wrap: wrap;
+  }
 }
 
 .nav-tab {
