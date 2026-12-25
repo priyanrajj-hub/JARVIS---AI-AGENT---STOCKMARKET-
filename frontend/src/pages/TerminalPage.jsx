@@ -1,5 +1,5 @@
 import React from "react";
-import { Activity, Brain, RefreshCw, Sparkles, TrendingDown, TrendingUp, Zap } from "lucide-react";
+import { Activity, Bell, Brain, RefreshCw, Sparkles, TrendingDown, TrendingUp, Zap } from "lucide-react";
 import LiveHomePulse from "../components/LiveHomePulse";
 import EarlyWarningBanner from "../components/EarlyWarningBanner";
 import SymbolLogo from "../components/SymbolLogo";
@@ -31,12 +31,15 @@ export default function TerminalPage({
   selectedStrategy,
   setSelectedStrategy,
   screenerData,
+  yahooFundamentals,
   fiscalData,
   tvFallback,
   onSelectSymbol,
   onRefreshOverview,
   onRefreshStock,
   onQuickExecute,
+  onQuickAlert,
+  onOpenUsScreener,
 }) {
   return (
     <>
@@ -51,6 +54,7 @@ export default function TerminalPage({
         activeSymbol={activeSymbol}
         onSelectSymbol={onSelectSymbol}
         onRefresh={onRefreshOverview}
+        onOpenUsScreener={onOpenUsScreener}
       />
 
       <EarlyWarningBanner />
@@ -106,6 +110,17 @@ export default function TerminalPage({
                 {iv.toUpperCase()}
               </button>
             ))}
+            {onQuickAlert && (
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => onQuickAlert(stockData?.symbol || activeSymbol, stockData?.price || 0, stockData?.currency || "INR", stockData?.name || "")}
+                aria-label="Set stock price alert"
+                title="Set stock price alert"
+              >
+                <Bell size={12} className="amber" /> Alert
+              </button>
+            )}
             <button
               type="button"
               className="btn btn-sm"
@@ -508,6 +523,7 @@ export default function TerminalPage({
       <ScreenerToolsPanel
         symbol={stockData?.symbol || activeSymbol}
         screenerData={screenerData}
+        yahooFundamentals={yahooFundamentals}
         tradingviewTa={stockData?.tradingview_ta || tvFallback}
         fiscalScorecard={fiscalData}
         tools={stockData?.tools}

@@ -19,12 +19,15 @@ from ..market_data import (
     fetch_live_news,
     fetch_macro_political_news,
     get_nse_market_status,
+    get_us_market_status,
     search_symbols,
 )
 from ..paper_trader import get_portfolio
 from ..predictor import run_ml_prediction
+from ..screener_engine import fetch_stock_fundamentals, run_full_screener
 from ..screener_tools import compute_trading_tools, fetch_screener
 from ..sectors import BENCHMARK_INDICES, CORE_SECTOR_IDS, SECTORS
+from ..us_universe import ALL_US_SYMBOLS, US_SECTORS
 from ..services import (
     build_gold_live,
     build_market_overview_data,
@@ -109,7 +112,122 @@ async def get_scanner(
 @router.get("/api/scanner/opportunities")
 async def scanner_opportunities(force: bool = False) -> Dict[str, Any]:
     quotes = await resolve_hook("fetch_all_quotes", fetch_all_quotes)(force=force)
+    res = await run_full_screener(region="ALL", quotes_map=quotes, force=force)
+    if res.get("items"):
+        return res
     return await fetch_52w_and_opportunities(quotes)
+
+
+@router.get("/api/us/stocks")
+async def get_us_stocks(
+    sector: Optional[str] = None,
+    q: Optional[str] = None,
+    tag: Optional[str] = None,
+    max_pe: Optional[float] = None,
+    sort_by: str = "score",
+    force: bool = False,
+) -> Dict[str, Any]:
+    quotes = await resolve_hook("fetch_all_quotes", fetch_all_quotes)(force=False)
+    data = await run_full_screener(region="US", quotes_map=quotes, force=force)
+    items = list(data["items"])
+    if sector and sector.upper() != "ALL":
+        items = [x for x in items if x["sector"].lower() == sector.lower()]
+    if tag and tag.upper() != "ALL":
+        items = [x for x in items if tag.upper() in (x.get("tags") or [])]
+    if max_pe is not None:
+        items = [x for x in items if x.get("trailing_pe") is not None and 0 < x["trailing_pe"] <= max_pe]
+    if q:
+        ql = q.strip().lower()
+        items = [x for x in items if ql in x["symbol"].lower() or ql in x["name"].lower() or ql in x["sector"].lower()]
+    sort_key_map = {
+        "score": lambda x: x["score"],
+        "pe_low": lambda x: -(x["trailing_pe"] if x["trailing_pe"] and x["trailing_pe"] > 0 else 9999),
+        "fwd_pe_low": lambda x: -(x["forward_pe"] if x["forward_pe"] and x["forward_pe"] > 0 else 9999),
+        "pct_change": lambda x: x["pct_change"],
+        "low52": lambda x: -x["pct_from_52w_low"],
+        "rvol": lambda x: x["rvol"] or 0.0,
+        "mcap": lambda x: x["market_cap"] or 0.0,
+    }
+    items.sort(key=sort_key_map.get(sort_by, sort_key_map["score"]), reverse=True)
+    return {
+        "region": "US",
+        "us_market": get_us_market_status(),
+        "total_catalog": len(ALL_US_SYMBOLS),
+        "count": len(items),
+        "sectors": US_SECTORS,
+        "summary": data["summary"],
+        "top_picks": data["top_picks"],
+        "items": items,
+    }
+
+
+@router.get("/api/screener/full")
+async def get_full_pe_screener(
+    region: str = Query("ALL"),
+    sector: Optional[str] = None,
+    category: Optional[str] = None,
+    max_pe: Optional[float] = None,
+    min_pe: Optional[float] = None,
+    max_fwd_pe: Optional[float] = None,
+    min_score: Optional[float] = None,
+    max_pct_from_low: Optional[float] = None,
+    min_rvol: Optional[float] = None,
+    q: Optional[str] = None,
+    sort_by: str = Query("score"),
+    limit: int = Query(150, ge=10, le=500),
+    force: bool = False,
+) -> Dict[str, Any]:
+    quotes = await resolve_hook("fetch_all_quotes", fetch_all_quotes)(force=False)
+    data = await run_full_screener(region=region, quotes_map=quotes, force=force)
+    items = list(data["items"])
+    if sector and sector.upper() != "ALL":
+        items = [x for x in items if x["sector"].lower() == sector.lower()]
+    if category and category.upper() != "ALL":
+        cat_up = category.upper()
+        items = [x for x in items if cat_up in (x.get("tags") or [])]
+    if max_pe is not None:
+        items = [x for x in items if x.get("trailing_pe") is not None and 0 < x["trailing_pe"] <= max_pe]
+    if min_pe is not None:
+        items = [x for x in items if x.get("trailing_pe") is not None and x["trailing_pe"] >= min_pe]
+    if max_fwd_pe is not None:
+        items = [x for x in items if x.get("forward_pe") is not None and 0 < x["forward_pe"] <= max_fwd_pe]
+    if min_score is not None:
+        items = [x for x in items if x["score"] >= min_score]
+    if max_pct_from_low is not None:
+        items = [x for x in items if x["pct_from_52w_low"] <= max_pct_from_low]
+    if min_rvol is not None:
+        items = [x for x in items if (x.get("rvol") or 0.0) >= min_rvol]
+    if q:
+        ql = q.strip().lower()
+        items = [x for x in items if ql in x["symbol"].lower() or ql in x["name"].lower() or ql in x["sector"].lower()]
+
+    sort_key_map = {
+        "score": lambda x: x["score"],
+        "pe_low": lambda x: -(x["trailing_pe"] if x["trailing_pe"] and x["trailing_pe"] > 0 else 9999),
+        "fwd_pe_low": lambda x: -(x["forward_pe"] if x["forward_pe"] and x["forward_pe"] > 0 else 9999),
+        "pe_compression": lambda x: x["pe_compression_pct"] if x["pe_compression_pct"] is not None else -999,
+        "momentum": lambda x: x["pct_change"],
+        "low52": lambda x: -x["pct_from_52w_low"],
+        "rvol": lambda x: x["rvol"] or 0.0,
+        "mcap": lambda x: x["market_cap"] or 0.0,
+    }
+    items.sort(key=sort_key_map.get(sort_by, sort_key_map["score"]), reverse=True)
+    return {
+        "region": data["region"],
+        "universe_counts": data["universe_counts"],
+        "summary": data["summary"],
+        "top_picks": data["top_picks"],
+        "sectors": data["sectors"],
+        "filtered_count": len(items),
+        "count": data["count"],
+        "items": items[:limit],
+    }
+
+
+@router.get("/api/fundamentals/{symbol}")
+async def get_symbol_fundamentals(symbol: str, force: bool = False) -> Dict[str, Any]:
+    sym = _validate_symbol(symbol)
+    return await fetch_stock_fundamentals(sym, force=force)
 
 
 @router.get("/api/stock/{symbol}")
@@ -186,11 +304,18 @@ async def get_screener_data(symbol: str, capital: float = Query(default=10000.0,
     from ..indian_feeds import fetch_tickertape_stock_sync
 
     sym = _validate_symbol(symbol)
-    screener_task = fetch_screener(sym)
+    is_indian = sym.upper().endswith((".NS", ".BO"))
+    yf_task = fetch_stock_fundamentals(sym)
     tt_task = asyncio.to_thread(fetch_tickertape_stock_sync, sym)
     tv_task = asyncio.to_thread(fetch_tradingview_technicals_sync, sym, None)
     quotes_task = resolve_hook("fetch_all_quotes", fetch_all_quotes)(force=False)
-    screener, tickertape, tv_ta, quotes = await asyncio.gather(screener_task, tt_task, tv_task, quotes_task)
+    if is_indian:
+        screener, tickertape, tv_ta, yf_fund, quotes = await asyncio.gather(
+            fetch_screener(sym), tt_task, tv_task, yf_task, quotes_task
+        )
+    else:
+        tickertape, tv_ta, yf_fund, quotes = await asyncio.gather(tt_task, tv_task, yf_task, quotes_task)
+        screener = {"available": False, "symbol": sym, "reason": "US/Global equity — showing live Yahoo Finance institutional fundamentals."}
     fiscal_scorecard = build_fiscal_scorecard(sym, tv_data=tv_ta, screener_data=screener)
     q = quotes.get(sym)
     tools = (
@@ -200,6 +325,7 @@ async def get_screener_data(symbol: str, capital: float = Query(default=10000.0,
     )
     return {
         "screener": screener,
+        "yahoo_fundamentals": yf_fund,
         "tickertape": tickertape,
         "tradingview_ta": tv_ta,
         "fiscal_scorecard": fiscal_scorecard,

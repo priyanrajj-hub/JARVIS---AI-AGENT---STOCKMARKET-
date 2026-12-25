@@ -1,7 +1,8 @@
-import React, { Suspense, lazy, useEffect, useRef, useState } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import {
   Activity,
   BarChart3,
+  Bell,
   Briefcase,
   Building2,
   Flame,
@@ -27,6 +28,7 @@ const ConnectorsHub = lazy(() => import("./components/ConnectorsHub"));
 const SharksHub = lazy(() => import("./components/SharksHub"));
 const BacktestPanel = lazy(() => import("./components/BacktestPanel"));
 const NewsGlobalPage = lazy(() => import("./pages/NewsGlobalPage"));
+const AlertsHub = lazy(() => import("./components/AlertsHub"));
 
 const SYMBOL_PARAM_RE = /^[A-Za-z0-9^.=_-]{1,24}$/;
 
@@ -47,6 +49,28 @@ export default function App() {
   const [searchQ, setSearchQ] = useState("");
   const [searchResults, setSearchResults] = useState([]);
   const [showDropdown, setShowDropdown] = useState(false);
+  const [scannerRegion, setScannerRegion] = useState("ALL");
+
+  // Stock Price Alerts (browser localStorage + backend SQLite sync)
+  const [alerts, setAlerts] = useState(() => {
+    try {
+      const saved = localStorage.getItem("jarvis_price_alerts_v1");
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [checkingAlerts, setCheckingAlerts] = useState(false);
+  const [alertToasts, setAlertToasts] = useState([]);
+  const [quickAlertModal, setQuickAlertModal] = useState(null);
+  const [quickAlertTarget, setQuickAlertTarget] = useState("");
+  const [quickAlertCond, setQuickAlertCond] = useState("ABOVE");
+  const [quickAlertNote, setQuickAlertNote] = useState("");
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [notifPermission, setNotifPermission] = useState(() => {
+    if (typeof window === "undefined" || !("Notification" in window)) return "unsupported";
+    return Notification.permission;
+  });
 
   const [overlays, setOverlays] = useState({
     vwap: true,
@@ -77,6 +101,7 @@ export default function App() {
     setConnectorsData,
     sharksData,
     screenerData,
+    yahooFundamentals,
     fiscalData,
     tvFallback,
     loadingStock,
@@ -204,6 +229,153 @@ export default function App() {
       body: JSON.stringify({ capital }),
     });
     setPortfolio(port);
+  };
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("jarvis_price_alerts_v1", JSON.stringify(alerts));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [alerts]);
+
+  const playAlertChime = useCallback(() => {
+    if (!soundEnabled || typeof window === "undefined") return;
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      const ctx = new Ctx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(880, ctx.currentTime);
+      osc.frequency.setValueAtTime(1174, ctx.currentTime + 0.12);
+      gain.gain.setValueAtTime(0.08, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.36);
+    } catch {
+      // ignore autoplay blocks
+    }
+  }, [soundEnabled]);
+
+  const pushAlertToasts = useCallback(
+    (triggered = []) => {
+      if (!triggered.length) return;
+      playAlertChime();
+      setAlertToasts((prev) => [
+        ...triggered.map((t) => ({
+          uid: `${t.id}-${Date.now()}-${Math.random()}`,
+          symbol: t.symbol,
+          condition: t.condition,
+          price: t.triggered_price ?? t.current_price,
+          currency: t.currency,
+          note: t.note,
+        })),
+        ...prev,
+      ].slice(0, 4));
+      if (typeof window !== "undefined" && "Notification" in window && Notification.permission === "granted") {
+        triggered.forEach((t) => {
+          const symC = t.currency === "USD" ? "$" : "₹";
+          try {
+            new Notification(`J.A.R.V.I.S. Alert: ${t.symbol}`, {
+              body: `Hit ${symC}${Number(t.triggered_price ?? t.current_price).toFixed(2)} (${t.condition} ${symC}${Number(t.target_price || 0).toFixed(2)})`,
+              icon: "/images/jarvis-emblem.webp",
+            });
+          } catch {
+            // ignore notification errors
+          }
+        });
+      }
+    },
+    [playAlertChime]
+  );
+
+  const checkAlertsNow = useCallback(async () => {
+    setCheckingAlerts(true);
+    try {
+      const res = await apiJson("/api/alerts/check", { method: "POST" });
+      if (Array.isArray(res.alerts)) setAlerts(res.alerts);
+      if (res.newly_triggered?.length) pushAlertToasts(res.newly_triggered);
+    } catch {
+      // ignore transient errors
+    } finally {
+      setCheckingAlerts(false);
+    }
+  }, [pushAlertToasts]);
+
+  useEffect(() => {
+    let mounted = true;
+    (async () => {
+      try {
+        const savedRaw = localStorage.getItem("jarvis_price_alerts_v1");
+        const saved = savedRaw ? JSON.parse(savedRaw) : [];
+        if (Array.isArray(saved) && saved.length > 0) {
+          const synced = await apiJson("/api/alerts/sync", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ alerts: saved }),
+          });
+          if (mounted && Array.isArray(synced.alerts)) setAlerts(synced.alerts);
+        } else {
+          const list = await apiJson("/api/alerts");
+          if (mounted && Array.isArray(list.alerts)) setAlerts(list.alerts);
+        }
+      } catch {
+        // ignore offline errors
+      }
+    })();
+    const id = window.setInterval(() => {
+      if (document.visibilityState === "visible") checkAlertsNow();
+    }, 30000);
+    return () => {
+      mounted = false;
+      window.clearInterval(id);
+    };
+  }, [checkAlertsNow]);
+
+  const handleRequestNotifPermission = async () => {
+    if (typeof window === "undefined" || !("Notification" in window)) return;
+    try {
+      setNotifPermission(await Notification.requestPermission());
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleCreateAlert = async (payload) => {
+    const res = await apiJson("/api/alerts", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (Array.isArray(res.alerts)) setAlerts(res.alerts);
+    return res.alert;
+  };
+
+  const handleUpdateAlertStatus = async (id, status) => {
+    const res = await apiJson(`/api/alerts/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status }),
+    });
+    if (res.alert) {
+      setAlerts((prev) => prev.map((a) => (a.id === id ? { ...a, ...res.alert } : a)));
+    }
+  };
+
+  const handleDeleteAlert = async (id) => {
+    await apiJson(`/api/alerts/${id}`, { method: "DELETE" });
+    setAlerts((prev) => prev.filter((a) => a.id !== id));
+  };
+
+  const openQuickAlert = (symbol, price, currency = "INR", name = "") => {
+    setQuickAlertModal({ symbol, price: Number(price || 0), currency, name });
+    setQuickAlertCond("ABOVE");
+    setQuickAlertTarget(price > 0 ? (Number(price) * 1.02).toFixed(2) : "");
+    setQuickAlertNote("");
   };
 
   const handleAskJarvis = async (message) =>
@@ -344,7 +516,8 @@ export default function App() {
             ["heatmaps", Flame, "Heatmaps & Matrix"],
             ["sharks", Building2, "Quant Engines & Flows"],
             ["backtest", Activity, "Backtest & Validation"],
-            ["scanner", Radar, "Intraday Scanner"],
+            ["scanner", Radar, "Screener & US Stocks"],
+            ["alerts", Bell, `Alerts (${alerts.filter((a) => a.status === "ACTIVE").length})`],
             ["paper", Briefcase, `Paper Desk (${portfolio?.open_positions?.length || 0})`],
             ["news", Newspaper, "News & Global"],
             ["connectors", Plug, "Plugins & CI"],
@@ -490,12 +663,18 @@ export default function App() {
                 selectedStrategy={selectedStrategy}
                 setSelectedStrategy={setSelectedStrategy}
                 screenerData={screenerData}
+                yahooFundamentals={yahooFundamentals}
                 fiscalData={fiscalData}
                 tvFallback={tvFallback}
                 onSelectSymbol={handleSelectSymbol}
                 onRefreshOverview={() => loadOverviewAndSectors(true)}
                 onRefreshStock={() => loadStock(activeSymbol, interval, true)}
                 onQuickExecute={quickExecuteBlueprint}
+                onQuickAlert={openQuickAlert}
+                onOpenUsScreener={() => {
+                  setScannerRegion("US");
+                  setActiveTab("scanner");
+                }}
               />
             )}
 
@@ -576,11 +755,12 @@ export default function App() {
             )}
 
             {activeTab === "scanner" && (
-              <Suspense fallback={<div className="skeleton-box card" style={{ padding: 20 }}>Loading Intraday Scanner…</div>}>
+              <Suspense fallback={<div className="skeleton-box card" style={{ padding: 20 }}>Loading P/E &amp; US Screener…</div>}>
                 <ScannerView
                   items={scannerItems}
                   filter={scannerFilter}
                   loading={loadingScanner}
+                  initialRegion={scannerRegion}
                   onFilterChange={(f) => {
                     setScannerFilter(f);
                     loadScanner(f, false);
@@ -589,6 +769,28 @@ export default function App() {
                   onRefresh={() => loadScanner(scannerFilter, true)}
                   onSelectStock={handleSelectSymbol}
                   onPlaceOrder={handlePlaceOrder}
+                  onQuickAlert={openQuickAlert}
+                />
+              </Suspense>
+            )}
+
+            {activeTab === "alerts" && (
+              <Suspense fallback={<div className="skeleton-box card" style={{ padding: 20 }}>Loading Price Alerts…</div>}>
+                <AlertsHub
+                  alerts={alerts}
+                  activeSymbol={stockData?.symbol || activeSymbol}
+                  activePrice={stockData?.price || 0}
+                  activeCurrency={stockData?.currency || "INR"}
+                  notifPermission={notifPermission}
+                  soundEnabled={soundEnabled}
+                  checking={checkingAlerts}
+                  onToggleSound={() => setSoundEnabled((v) => !v)}
+                  onRequestNotifPermission={handleRequestNotifPermission}
+                  onCreateAlert={handleCreateAlert}
+                  onUpdateStatus={handleUpdateAlertStatus}
+                  onDeleteAlert={handleDeleteAlert}
+                  onCheckNow={checkAlertsNow}
+                  onSelectStock={handleSelectSymbol}
                 />
               </Suspense>
             )}
@@ -646,6 +848,114 @@ export default function App() {
           <span>J.A.R.V.I.S. AI</span>
         </button>
       </div>
+
+      {alertToasts.length > 0 && (
+        <div className="toast-stack" role="status" aria-live="polite">
+          {alertToasts.map((t) => {
+            const symC = t.currency === "USD" ? "$" : "₹";
+            return (
+              <div key={t.uid} className="alert-toast">
+                <div>
+                  <div style={{ fontWeight: 800, fontSize: 12, color: "var(--amber)" }}>
+                    ALERT HIT · {t.symbol}
+                  </div>
+                  <div className="mono" style={{ fontSize: 11 }}>
+                    {symC}{Number(t.price || 0).toFixed(2)} ({t.condition}){t.note ? ` — ${t.note}` : ""}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  aria-label="Dismiss alert toast"
+                  onClick={() => setAlertToasts((prev) => prev.filter((x) => x.uid !== t.uid))}
+                >
+                  ×
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {quickAlertModal && (
+        <div className="modal-backdrop" onClick={() => setQuickAlertModal(null)}>
+          <form
+            className="card modal-card"
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={async (e) => {
+              e.preventDefault();
+              try {
+                await handleCreateAlert({
+                  symbol: quickAlertModal.symbol,
+                  name: quickAlertModal.name,
+                  currency: quickAlertModal.currency,
+                  condition: quickAlertCond,
+                  target_price: Number(quickAlertTarget),
+                  baseline_price: quickAlertModal.price || undefined,
+                  note: quickAlertNote,
+                  notify_browser: true,
+                });
+                setQuickAlertModal(null);
+                setActiveTab("alerts");
+              } catch (err) {
+                alert(err.message);
+              }
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
+              <div style={{ fontWeight: 800, fontSize: 14, display: "flex", alignItems: "center", gap: 6 }}>
+                <Bell size={15} className="amber" /> Set Alert — {quickAlertModal.symbol}
+              </div>
+              <button type="button" className="btn btn-sm" onClick={() => setQuickAlertModal(null)}>Close</button>
+            </div>
+            <div style={{ fontSize: 11, color: "var(--text-muted)", marginBottom: 10 }}>
+              Current LTP: <strong className="mono">{quickAlertModal.currency === "USD" ? "$" : "₹"}{quickAlertModal.price}</strong>
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 8 }}>
+              <div>
+                <label htmlFor="qa-cond" className="metric-label">Condition</label>
+                <select id="qa-cond" className="input-field" style={{ width: "100%" }} value={quickAlertCond} onChange={(e) => setQuickAlertCond(e.target.value)}>
+                  <option value="ABOVE">Price Above (≥)</option>
+                  <option value="BELOW">Price Below (≤)</option>
+                  <option value="CROSS">Crosses Target</option>
+                </select>
+              </div>
+              <div>
+                <label htmlFor="qa-tgt" className="metric-label">Target Price</label>
+                <input id="qa-tgt" type="number" step="0.01" min="0.01" className="input-field mono" style={{ width: "100%" }} value={quickAlertTarget} onChange={(e) => setQuickAlertTarget(e.target.value)} required />
+              </div>
+            </div>
+            <div style={{ display: "flex", gap: 5, marginBottom: 10 }}>
+              {[-5, -2, 2, 5].map((pct) => (
+                <button
+                  key={pct}
+                  type="button"
+                  className="chip"
+                  style={{ fontSize: 10 }}
+                  onClick={() => {
+                    setQuickAlertCond(pct >= 0 ? "ABOVE" : "BELOW");
+                    if (quickAlertModal.price > 0) {
+                      setQuickAlertTarget((quickAlertModal.price * (1 + pct / 100)).toFixed(2));
+                    }
+                  }}
+                >
+                  {pct > 0 ? `+${pct}%` : `${pct}%`}
+                </button>
+              ))}
+            </div>
+            <input
+              className="input-field"
+              style={{ width: "100%", marginBottom: 10 }}
+              placeholder="Optional note (e.g. Breakout entry, Stop warning)"
+              value={quickAlertNote}
+              onChange={(e) => setQuickAlertNote(e.target.value)}
+            />
+            <button type="submit" className="btn btn-primary" style={{ width: "100%" }}>
+              Save Price Alert
+            </button>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

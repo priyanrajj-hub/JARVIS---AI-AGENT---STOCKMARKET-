@@ -16,6 +16,7 @@ export default function LiveHomePulse({
   activeSymbol,
   onSelectSymbol,
   onRefresh,
+  onOpenUsScreener,
 }) {
   const nifty = benchmarks.find((b) => b.symbol === "^NSEI");
   const sensex = benchmarks.find((b) => b.symbol === "^BSESN");
@@ -327,6 +328,16 @@ export default function LiveHomePulse({
                 {sym}
               </button>
             ))}
+            {onOpenUsScreener && (
+              <button
+                type="button"
+                className="btn btn-sm"
+                style={{ fontSize: 10, padding: "2px 8px", marginLeft: 4 }}
+                onClick={onOpenUsScreener}
+              >
+                All 250+ US →
+              </button>
+            )}
           </div>
         </div>
       )}

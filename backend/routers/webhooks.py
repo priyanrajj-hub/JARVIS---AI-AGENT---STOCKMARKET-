@@ -14,8 +14,9 @@ from ..market_data import fetch_all_quotes
 from ..paper_trader import place_order
 from ..sectors import GLOBAL_WATCHLIST, SYMBOL_LOOKUP, US_SCREENER_SYMBOLS
 from ..services import resolve_hook
+from ..us_universe import US_SYMBOL_LOOKUP
 
-_GLOBAL_SYMBOLS = set(US_SCREENER_SYMBOLS) | {g["symbol"] for g in GLOBAL_WATCHLIST} | {"BTC-USD", "ETH-USD", "SOL-USD", "GC=F", "SI=F", "CL=F", "BZ=F"}
+_GLOBAL_SYMBOLS = set(US_SCREENER_SYMBOLS) | set(US_SYMBOL_LOOKUP.keys()) | {g["symbol"] for g in GLOBAL_WATCHLIST} | {"BTC-USD", "ETH-USD", "SOL-USD", "GC=F", "SI=F", "CL=F", "BZ=F"}
 
 router = APIRouter()
 

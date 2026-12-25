@@ -2,10 +2,11 @@ import React, { useState } from "react";
 import { Activity, Calculator, ExternalLink, FileSpreadsheet, Layers, ShieldCheck } from "lucide-react";
 import { safeExternalUrl } from "../hooks/useApi";
 
-export default function ScreenerToolsPanel({ symbol, screenerData, tradingviewTa, fiscalScorecard, tools }) {
+export default function ScreenerToolsPanel({ symbol, screenerData, yahooFundamentals, tradingviewTa, fiscalScorecard, tools }) {
   const [subTab, setSubTab] = useState("screener");
 
   const sc = screenerData;
+  const yf = yahooFundamentals;
   const rat = sc?.ratios || {};
   const sh = sc?.shareholding || {};
   const fib = tools?.fibonacci || [];
@@ -13,6 +14,35 @@ export default function ScreenerToolsPanel({ symbol, screenerData, tradingviewTa
   const tiers = tools?.capital_tiers || [];
   const tv = tradingviewTa;
   const fc = fiscalScorecard;
+
+  const fmtMcap = (v, curr = "USD") => {
+    if (!v) return null;
+    if (curr === "INR") return `₹${(v / 1e7).toLocaleString("en-IN", { maximumFractionDigits: 0 })} Cr`;
+    if (v >= 1e12) return `$${(v / 1e12).toFixed(2)}T`;
+    if (v >= 1e9) return `$${(v / 1e9).toFixed(2)}B`;
+    return `$${(v / 1e6).toFixed(0)}M`;
+  };
+  const currSym = yf?.currency === "INR" ? "₹" : "$";
+  const yfItems = yf?.available
+    ? [
+        ["Market Cap", fmtMcap(yf.market_cap, yf.currency)],
+        ["Trailing P/E", yf.trailing_pe != null ? `${yf.trailing_pe}` : null],
+        ["Forward P/E", yf.forward_pe != null ? `${yf.forward_pe}` : null],
+        ["P/B Ratio", yf.price_to_book != null ? `${yf.price_to_book}` : null],
+        ["PEG Ratio", yf.peg_ratio != null ? `${yf.peg_ratio}` : null],
+        ["ROE", yf.roe_pct != null ? `${yf.roe_pct}%` : null],
+        ["Rev Growth", yf.revenue_growth_pct != null ? `${yf.revenue_growth_pct}%` : null],
+        ["Earnings Growth", yf.earnings_growth_pct != null ? `${yf.earnings_growth_pct}%` : null],
+        ["Profit Margin", yf.profit_margin_pct != null ? `${yf.profit_margin_pct}%` : null],
+        ["Div Yield", yf.dividend_yield_pct != null ? `${yf.dividend_yield_pct}%` : null],
+        ["Beta", yf.beta != null ? `${yf.beta}` : null],
+        ["Debt / Equity", yf.debt_to_equity != null ? `${yf.debt_to_equity}` : null],
+        ["Current Ratio", yf.current_ratio != null ? `${yf.current_ratio}` : null],
+        ["50 / 200 DMA", yf.fifty_day_avg && yf.two_hundred_day_avg ? `${currSym}${yf.fifty_day_avg} / ${currSym}${yf.two_hundred_day_avg}` : null],
+        ["Target Mean", yf.target_mean_price != null ? `${currSym}${yf.target_mean_price}${yf.analyst_upside_pct != null ? ` (${yf.analyst_upside_pct >= 0 ? "+" : ""}${yf.analyst_upside_pct}%)` : ""}` : null],
+        ["Consensus", yf.recommendation_key ? `${String(yf.recommendation_key).toUpperCase()}${yf.analyst_opinions ? ` (${yf.analyst_opinions})` : ""}` : null],
+      ].filter(([, v]) => v != null)
+    : [];
 
   return (
     <div className="card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -23,7 +53,7 @@ export default function ScreenerToolsPanel({ symbol, screenerData, tradingviewTa
         </div>
         <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
           <button className={`chip ${subTab === "screener" ? "active" : ""}`} onClick={() => setSubTab("screener")}>
-            Screener.in
+            Fundamentals &amp; P/E
           </button>
           <button className={`chip ${subTab === "tv_fiscal" ? "active" : ""}`} onClick={() => setSubTab("tv_fiscal")}>
             TV Matrix &amp; Fiscal.ai
@@ -34,6 +64,11 @@ export default function ScreenerToolsPanel({ symbol, screenerData, tradingviewTa
           {safeExternalUrl(sc?.url) && (
             <a href={safeExternalUrl(sc.url)} target="_blank" rel="noopener noreferrer" className="btn btn-sm" style={{ textDecoration: "none" }}>
               <ExternalLink size={11} /> Screener.in
+            </a>
+          )}
+          {safeExternalUrl(yf?.website) && (
+            <a href={safeExternalUrl(yf.website)} target="_blank" rel="noopener noreferrer" className="btn btn-sm" style={{ textDecoration: "none" }}>
+              <ExternalLink size={11} /> Website
             </a>
           )}
         </div>
@@ -103,18 +138,43 @@ export default function ScreenerToolsPanel({ symbol, screenerData, tradingviewTa
           )}
         </div>
       ) : subTab === "screener" ? (
-        sc?.available ? (
+        sc?.available || yfItems.length > 0 ? (
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            <div className="metrics-grid">
-              {["Market Cap", "Stock P/E", "ROCE", "ROE", "Book Value", "High / Low", "Dividend Yield", "Face Value"].map((k) =>
-                rat[k] ? (
-                  <div key={k} className="metric-box">
-                    <div className="metric-label">{k}</div>
-                    <div className="metric-val mono" style={{ fontSize: 12 }}>{rat[k]}</div>
-                  </div>
-                ) : null
-              )}
-            </div>
+            {yfItems.length > 0 && (
+              <div>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6, flexWrap: "wrap", gap: 6 }}>
+                  <span style={{ fontSize: 10, fontWeight: 700, color: "var(--cyan)", textTransform: "uppercase" }}>
+                    Institutional Valuation &amp; Analyst Targets ({yf.sector || "Equity"}{yf.industry ? ` · ${yf.industry}` : ""})
+                  </span>
+                  {yf.analyst_upside_pct != null && (
+                    <span className={`badge ${yf.analyst_upside_pct >= 10 ? "badge-green" : yf.analyst_upside_pct < 0 ? "badge-red" : "badge-amber"}`} style={{ fontSize: 9.5 }}>
+                      Analyst Target Upside: {yf.analyst_upside_pct >= 0 ? "+" : ""}{yf.analyst_upside_pct}%
+                    </span>
+                  )}
+                </div>
+                <div className="metrics-grid">
+                  {yfItems.map(([k, v]) => (
+                    <div key={k} className="metric-box">
+                      <div className="metric-label">{k}</div>
+                      <div className="metric-val mono" style={{ fontSize: 11.5 }}>{v}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {sc?.available && (
+              <div className="metrics-grid">
+                {["Market Cap", "Stock P/E", "ROCE", "ROE", "Book Value", "High / Low", "Dividend Yield", "Face Value"].map((k) =>
+                  rat[k] ? (
+                    <div key={k} className="metric-box">
+                      <div className="metric-label">Screener · {k}</div>
+                      <div className="metric-val mono" style={{ fontSize: 12 }}>{rat[k]}</div>
+                    </div>
+                  ) : null
+                )}
+              </div>
+            )}
 
             {Object.keys(sh).length > 0 && (
               <div style={{ background: "var(--bg-root)", border: "1px solid var(--border)", borderRadius: 8, padding: "8px 10px" }}>
@@ -131,7 +191,7 @@ export default function ScreenerToolsPanel({ symbol, screenerData, tradingviewTa
               </div>
             )}
 
-            {(sc.pros?.length > 0 || sc.cons?.length > 0) && (
+            {(sc?.pros?.length > 0 || sc?.cons?.length > 0) && (
               <div className="two-col-equal">
                 <div style={{ background: "var(--green-soft)", border: "1px solid rgba(16,185,129,0.3)", borderRadius: 8, padding: 8 }}>
                   <div style={{ fontSize: 10, fontWeight: 800, color: "var(--green)", marginBottom: 4 }}>SCREENER PROS</div>
@@ -154,7 +214,7 @@ export default function ScreenerToolsPanel({ symbol, screenerData, tradingviewTa
           </div>
         ) : (
           <div style={{ color: "var(--text-muted)", fontSize: 12, padding: 10 }}>
-            {sc?.reason || "Loading Screener.in live fundamentals..."}
+            {sc?.reason || yf?.reason || "Loading live fundamentals..."}
           </div>
         )
       ) : (

@@ -21,7 +21,7 @@ if os.environ.get("VERCEL"):
 from .auth import extract_client_ip
 from .market_data import fetch_all_quotes, fetch_chart, get_nse_market_status
 from .paper_trader import get_portfolio
-from .routers import ai, connectors, market, paper, system, webhooks
+from .routers import ai, alerts, connectors, market, paper, system, webhooks
 from .routers.market import websocket_live
 from .services import (
     build_gold_live as _build_gold_live,
@@ -42,7 +42,7 @@ __all__ = [
     "_build_silver_live",
 ]
 
-app = FastAPI(title="J.A.R.V.I.S. Live Trading & AI Predictor", version="2.1.0")
+app = FastAPI(title="J.A.R.V.I.S. Live Trading & AI Predictor", version="2.2.0")
 
 _DEFAULT_CORS_ORIGINS = (
     "https://jarvis-ai-stockmarket.vercel.app,"
@@ -63,7 +63,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=_CORS_ORIGINS,
     allow_credentials=True,
-    allow_methods=["GET", "HEAD", "POST", "OPTIONS"],
+    allow_methods=["GET", "HEAD", "POST", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Content-Type", "X-Admin-Token", "X-Session-Token", "X-Request-ID"],
 )
 
@@ -175,6 +175,7 @@ async def observability_and_security_middleware(request: Request, call_next):
 
 app.include_router(system.router)
 app.include_router(market.router)
+app.include_router(alerts.router)
 app.include_router(paper.router)
 app.include_router(connectors.router)
 app.include_router(webhooks.router)

@@ -28,6 +28,7 @@ from .sectors import (
     SYMBOL_LOOKUP,
     US_SCREENER_SYMBOLS,
 )
+from .us_universe import US_SYMBOL_LOOKUP
 
 IST = timezone(timedelta(hours=5, minutes=30))
 T = TypeVar("T")
@@ -374,6 +375,31 @@ async def fetch_all_quotes(force: bool = False) -> Dict[str, Dict[str, Any]]:
     return await loop.run_in_executor(None, fetch_all_quotes_sync, force)
 
 
+def fetch_quotes_for_symbols_sync(symbols: List[str]) -> Dict[str, Dict[str, Any]]:
+    """Fetch spark quotes for any arbitrary subset of NSE/US/global symbols (e.g. price alerts)."""
+    uniq = list(dict.fromkeys([s.upper().strip() for s in symbols if s and s.strip()]))
+    if not uniq:
+        return {}
+    batches = [uniq[i:i + 20] for i in range(0, len(uniq), 20)]
+    futures = [_EXECUTOR.submit(_fetch_spark_batch, b, "5d", "15m") for b in batches]
+    out: Dict[str, Dict[str, Any]] = {}
+    for fut in futures:
+        try:
+            payload = fut.result(timeout=12)
+            for sym, raw in payload.items():
+                parsed = _parse_spark_quote(sym, raw)
+                if parsed:
+                    out[sym] = parsed
+        except Exception:
+            continue
+    return out
+
+
+async def fetch_quotes_for_symbols(symbols: List[str]) -> Dict[str, Dict[str, Any]]:
+    loop = asyncio.get_running_loop()
+    return await loop.run_in_executor(None, fetch_quotes_for_symbols_sync, symbols)
+
+
 def fetch_chart_sync(symbol: str, interval: str = "5m", range_override: Optional[str] = None, force: bool = False) -> Dict[str, Any]:
     """
     Fetch detailed OHLCV candle series + exchange metadata for a single symbol.
@@ -545,15 +571,17 @@ async def fetch_chart(symbol: str, interval: str = "5m", range_override: Optiona
 
 
 def search_symbols_sync(query: str) -> List[Dict[str, Any]]:
-    """Search NSE and global symbols live via Yahoo Finance search API + local universe."""
+    """Search NSE, full 250+ US catalog, and ALL live NYSE/NASDAQ/Global symbols via Yahoo Finance."""
     q = query.strip()
     if not q:
         return []
 
-    local_hits = []
+    local_hits: List[Dict[str, Any]] = []
+    seen = set()
     q_low = q.lower()
     for sym, meta in SYMBOL_LOOKUP.items():
         if q_low in sym.lower() or q_low in meta["name"].lower():
+            seen.add(sym)
             local_hits.append({
                 "symbol": sym,
                 "name": meta["name"],
@@ -562,11 +590,23 @@ def search_symbols_sync(query: str) -> List[Dict[str, Any]]:
                 "sector": meta["sector_name"],
             })
 
-    remote_hits = []
+    for sym, us_meta in US_SYMBOL_LOOKUP.items():
+        if sym in seen:
+            continue
+        if q_low in sym.lower() or q_low in us_meta["name"].lower() or q_low in us_meta["sector"].lower():
+            seen.add(sym)
+            local_hits.append({
+                "symbol": sym,
+                "name": us_meta["name"],
+                "exchange": us_meta["exchange"],
+                "type": "ETF" if us_meta["sector"] == "US ETF" else "EQUITY",
+                "sector": us_meta["sector"],
+            })
+
+    remote_hits: List[Dict[str, Any]] = []
     try:
-        url = f"https://query1.finance.yahoo.com/v1/finance/search?q={quote(q)}&quotesCount=12&newsCount=0"
+        url = f"https://query1.finance.yahoo.com/v1/finance/search?q={quote(q)}&quotesCount=16&newsCount=0"
         data = _http_get_json(url, timeout=8)
-        seen = {h["symbol"] for h in local_hits}
         for item in data.get("quotes", []):
             sym = item.get("symbol")
             if not sym or sym in seen:
@@ -585,9 +625,10 @@ def search_symbols_sync(query: str) -> List[Dict[str, Any]]:
     except Exception:
         pass
 
-    # Prioritize NSE (.NS) symbols first, then others
-    combined = local_hits + sorted(remote_hits, key=lambda x: (0 if x["symbol"].endswith(".NS") else 1))
-    return combined[:15]
+    q_up = q.upper()
+    combined = local_hits + sorted(remote_hits, key=lambda x: (0 if x["symbol"].endswith(".NS") else (1 if "." not in x["symbol"] else 2)))
+    combined.sort(key=lambda x: (0 if x["symbol"].upper() in (q_up, f"{q_up}.NS") else (1 if x["symbol"].upper().startswith(q_up) else 2)))
+    return combined[:20]
 
 
 async def search_symbols(query: str) -> List[Dict[str, Any]]:

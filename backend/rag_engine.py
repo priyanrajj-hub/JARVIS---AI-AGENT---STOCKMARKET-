@@ -708,10 +708,11 @@ def extract_verified_symbol(message: str, active_symbol: str) -> Tuple[Optional[
     for tok in tokens:
         if tok in stop_words:
             continue
+        from .us_universe import US_SYMBOL_LOOKUP
         cand = tok if tok.endswith(".NS") or tok.startswith("^") else f"{tok}.NS"
         if cand in SYMBOL_LOOKUP:
             return cand, None
-        if tok in SYMBOL_LOOKUP or tok in ("NVDA", "AAPL", "TSLA", "BTC-USD", "GC=F"):
+        if tok in US_SYMBOL_LOOKUP or tok in SYMBOL_LOOKUP or tok in ("NVDA", "AAPL", "TSLA", "BTC-USD", "GC=F"):
             return tok, None
         for sym, meta in SYMBOL_LOOKUP.items():
             if tok == sym.replace(".NS", "") or (len(tok) >= 4 and tok in meta["name"].upper()):

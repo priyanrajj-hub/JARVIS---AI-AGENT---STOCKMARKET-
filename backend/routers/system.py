@@ -14,6 +14,7 @@ from ..langchain_pipeline import get_langchain_status
 from ..market_data import get_feed_health, get_nse_market_status
 from ..sectors import SYMBOL_LOOKUP
 from ..telemetry import METRICS, RATE_LIMIT_PER_MIN
+from ..us_universe import ALL_US_SYMBOLS
 
 router = APIRouter()
 
@@ -81,14 +82,14 @@ async def proxy_company_logo(
     ]
     for url in urls:
         try:
-            resp = await asyncio.to_thread(cffi_requests.get, url, timeout=4)
-            if resp.status_code == 200 and resp.content and 80 < len(resp.content) <= 524288:
+            resp = await asyncio.to_thread(cffi_requests.get, url, timeout=1.8)
+            if resp.status_code == 200 and resp.content and 120 < len(resp.content) <= 524288:
                 ctype = resp.headers.get("content-type", "").split(";")[0].strip().lower()
                 if ctype not in _ALLOWED_LOGO_TYPES:
                     continue
                 if ctype == "image/jpg":
                     ctype = "image/jpeg"
-                if len(_LOGO_CACHE) < 300:
+                if len(_LOGO_CACHE) < 600:
                     _LOGO_CACHE[dom] = (resp.content, ctype)
                 return Response(
                     content=resp.content,
@@ -99,7 +100,7 @@ async def proxy_company_logo(
             continue
 
     svg_bytes = _fallback_logo_svg(label)
-    if len(_LOGO_CACHE) < 300:
+    if len(_LOGO_CACHE) < 600:
         _LOGO_CACHE[dom] = (svg_bytes, "image/svg+xml")
     return Response(
         content=svg_bytes,
@@ -112,7 +113,7 @@ async def proxy_company_logo(
 async def health_check() -> Dict[str, Any]:
     return {
         "status": "ok",
-        "version": "2.1.0",
+        "version": "2.2.0",
         "runtime": "vercel" if os.environ.get("VERCEL") else "local",
         "langchain": get_langchain_status(),
         "feed_health": get_feed_health(),
@@ -134,7 +135,11 @@ async def readiness_check(response: Response) -> Dict[str, Any]:
             "persistent_storage": db_health.get("persistent", False),
             "langchain_lcel": "ok" if lc["ready"] else "error",
             "guardrails": "active",
-            "universe_symbols": len(SYMBOL_LOOKUP),
+            "pe_screener": "active",
+            "alerts_engine": "active",
+            "nse_symbols": len(SYMBOL_LOOKUP),
+            "us_symbols": len(ALL_US_SYMBOLS),
+            "universe_symbols": len(SYMBOL_LOOKUP) + len(ALL_US_SYMBOLS),
         },
         "db": db_health,
         "market": get_nse_market_status(),

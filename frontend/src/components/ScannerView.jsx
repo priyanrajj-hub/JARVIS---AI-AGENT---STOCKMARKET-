@@ -1,16 +1,35 @@
-import React, { useEffect, useState } from "react";
-import { Globe, Radar, RefreshCw, SlidersHorizontal, TrendingUp } from "lucide-react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { Award, Bell, Flame, Globe, Radar, RefreshCw, Search, SlidersHorizontal, TrendingDown, TrendingUp, Zap } from "lucide-react";
+import { apiJson } from "../hooks/useApi";
 import Sparkline from "./Sparkline";
 import SymbolLogo from "./SymbolLogo";
-import { apiJson } from "../hooks/useApi";
 
-const OPP_FILTERS = [
-  { id: "ALL", label: "All Opportunities" },
-  { id: "BEST_BUY", label: "Best Buys (India & US)" },
-  { id: "US", label: "US Screener (30 Leaders)" },
-  { id: "52W_LOW_VALUE", label: "52-Week Low Value Radar" },
-  { id: "MOMENTUM", label: "Live Intraday Momentum" },
-  { id: "COMMODITY", label: "Commodities & Indices" },
+const REGIONS = [
+  { id: "ALL", label: "All Markets" },
+  { id: "US", label: "US Stocks & ETFs" },
+  { id: "INDIA", label: "India NSE" },
+  { id: "COMMODITY", label: "Commodities" },
+];
+
+const CATEGORIES = [
+  { id: "ALL", label: "All Signals" },
+  { id: "BEST_BUY", label: "Best Buy" },
+  { id: "BREAKOUT", label: "Breakout" },
+  { id: "MOMENTUM", label: "Momentum" },
+  { id: "52W_LOW_VALUE", label: "52W Low Value" },
+  { id: "PE_VALUE", label: "P/E Value" },
+  { id: "CONSIDER", label: "Consider" },
+];
+
+const SORT_OPTIONS = [
+  { id: "score", label: "Highest Potential Score" },
+  { id: "fwd_pe_low", label: "Lowest Forward P/E" },
+  { id: "pe_low", label: "Lowest Trailing P/E" },
+  { id: "pe_compression", label: "Best P/E Compression %" },
+  { id: "momentum", label: "Top Momentum %" },
+  { id: "low52", label: "Nearest 52W Low" },
+  { id: "rvol", label: "Highest Relative Vol" },
+  { id: "mcap", label: "Largest Market Cap" },
 ];
 
 const FILTERS = [
@@ -23,37 +42,125 @@ const FILTERS = [
   { id: "nifty50", label: "Nifty 50 Liquid" },
 ];
 
-export default function ScannerView({ items = [], filter, onFilterChange, onCustomScan, onSelectStock, onPlaceOrder, onRefresh, loading }) {
+function fmtMcap(v, curr = "USD") {
+  if (!v) return "—";
+  if (curr === "INR") return `₹${(v / 1e7).toLocaleString("en-IN", { maximumFractionDigits: 0 })}Cr`;
+  if (v >= 1e12) return `$${(v / 1e12).toFixed(2)}T`;
+  if (v >= 1e9) return `$${(v / 1e9).toFixed(1)}B`;
+  return `$${(v / 1e6).toFixed(0)}M`;
+}
+
+function tierBadgeClass(tier) {
+  if (tier === "UNDERVALUED") return "badge-green";
+  if (tier === "ATTRACTIVE") return "badge-cyan";
+  if (tier === "FAIR") return "badge-muted";
+  if (tier === "GROWTH PREMIUM") return "badge-amber";
+  if (tier === "EXPENSIVE") return "badge-red";
+  return "badge-muted";
+}
+
+function recBadgeClass(rec = "") {
+  if (rec.includes("STRONG") || rec === "BEST BUY") return "badge-green";
+  if (rec.includes("BREAKOUT")) return "badge-cyan";
+  if (rec.includes("MOMENTUM")) return "badge-purple";
+  if (rec.includes("52W") || rec === "CONSIDER") return "badge-amber";
+  if (rec.includes("AVOID")) return "badge-red";
+  return "badge-muted";
+}
+
+export default function ScannerView({
+  items = [],
+  filter,
+  onFilterChange,
+  onCustomScan,
+  onSelectStock,
+  onPlaceOrder,
+  onQuickAlert,
+  onRefresh,
+  loading,
+  initialRegion = "ALL",
+}) {
   const [viewMode, setViewMode] = useState("opportunities"); // "opportunities" | "intraday"
-  const [oppFilter, setOppFilter] = useState("ALL");
-  const [oppItems, setOppItems] = useState([]);
+  const [region, setRegion] = useState(initialRegion);
+  const [category, setCategory] = useState("ALL");
+  const [sector, setSector] = useState("ALL");
+  const [sortBy, setSortBy] = useState("score");
+  const [maxPe, setMaxPe] = useState("");
+  const [maxFwdPe, setMaxFwdPe] = useState("");
+  const [minRvol, setMinRvol] = useState("");
+  const [searchQ, setSearchQ] = useState("");
+  const [visibleLimit, setVisibleLimit] = useState(80);
+
+  const [screenerRes, setScreenerRes] = useState(null);
   const [loadingOpp, setLoadingOpp] = useState(false);
 
+  // Intraday NSE filter state
   const [minChg, setMinChg] = useState("");
   const [minRange, setMinRange] = useState("");
   const [bias, setBias] = useState("");
 
-  const loadOpportunities = async (force = false) => {
+  useEffect(() => {
+    setRegion(initialRegion);
+  }, [initialRegion]);
+
+  const loadFullScreener = useCallback(async (reg = region, force = false) => {
     setLoadingOpp(true);
     try {
-      const d = await apiJson(`/api/scanner/opportunities?force=${force}`);
-      if (d.items) setOppItems(d.items);
+      const params = new URLSearchParams({
+        region: reg,
+        limit: "500",
+        force: String(force),
+      });
+      const d = await apiJson(`/api/screener/full?${params.toString()}`);
+      if (d?.items) setScreenerRes(d);
     } catch {
-      // ignore
+      // ignore transient error
     } finally {
       setLoadingOpp(false);
     }
-  };
+  }, [region]);
 
   useEffect(() => {
-    loadOpportunities(false);
-  }, []);
+    loadFullScreener(region, false);
+  }, [region, loadFullScreener]);
 
-  const filteredOpps = oppItems.filter((it) => {
-    if (oppFilter === "ALL") return true;
-    if (oppFilter === "US" || oppFilter === "COMMODITY") return it.region === oppFilter;
-    return (it.tags || []).includes(oppFilter);
-  });
+  const allOppItems = screenerRes?.items || [];
+  const summary = screenerRes?.summary || {};
+  const topPicks = screenerRes?.top_picks || {};
+  const sectors = screenerRes?.sectors || [];
+
+  const filteredOpps = useMemo(() => {
+    const ql = searchQ.trim().toLowerCase();
+    const maxPeNum = maxPe === "" ? null : Number(maxPe);
+    const maxFwdNum = maxFwdPe === "" ? null : Number(maxFwdPe);
+    const minRvolNum = minRvol === "" ? null : Number(minRvol);
+
+    const out = allOppItems.filter((it) => {
+      if (category !== "ALL" && !(it.tags || []).includes(category)) return false;
+      if (sector !== "ALL" && it.sector !== sector) return false;
+      if (maxPeNum != null && (it.trailing_pe == null || it.trailing_pe <= 0 || it.trailing_pe > maxPeNum)) return false;
+      if (maxFwdNum != null && (it.forward_pe == null || it.forward_pe <= 0 || it.forward_pe > maxFwdNum)) return false;
+      if (minRvolNum != null && (it.rvol == null || it.rvol < minRvolNum)) return false;
+      if (ql && !it.symbol.toLowerCase().includes(ql) && !it.name.toLowerCase().includes(ql) && !it.sector.toLowerCase().includes(ql)) {
+        return false;
+      }
+      return true;
+    });
+
+    const sortKey = {
+      score: (x) => x.score,
+      pe_low: (x) => -(x.trailing_pe && x.trailing_pe > 0 ? x.trailing_pe : 9999),
+      fwd_pe_low: (x) => -(x.forward_pe && x.forward_pe > 0 ? x.forward_pe : 9999),
+      pe_compression: (x) => (x.pe_compression_pct != null ? x.pe_compression_pct : -999),
+      momentum: (x) => x.pct_change,
+      low52: (x) => -x.pct_from_52w_low,
+      rvol: (x) => x.rvol || 0,
+      mcap: (x) => x.market_cap || 0,
+    }[sortBy] || ((x) => x.score);
+
+    out.sort((a, b) => sortKey(b) - sortKey(a));
+    return out;
+  }, [allOppItems, category, sector, maxPe, maxFwdPe, minRvol, searchQ, sortBy]);
 
   const applyCustom = (e) => {
     e.preventDefault();
@@ -64,6 +171,13 @@ export default function ScannerView({ items = [], filter, onFilterChange, onCust
     });
   };
 
+  const spotlights = [
+    { id: "BEST_BUY", title: "Best Buy Picks", icon: Award, color: "var(--green)", count: summary.best_buy_count || 0, list: (topPicks.best_buy || []).slice(0, 3) },
+    { id: "BREAKOUT", title: "Breakout Setups", icon: Zap, color: "var(--cyan)", count: summary.breakout_count || 0, list: (topPicks.breakout || []).slice(0, 3) },
+    { id: "MOMENTUM", title: "Momentum Leaders", icon: Flame, color: "#a78bfa", count: summary.momentum_count || 0, list: (topPicks.momentum || []).slice(0, 3) },
+    { id: "52W_LOW_VALUE", title: "52W Low Value", icon: TrendingDown, color: "var(--amber)", count: summary.low52_count || 0, list: (topPicks.low52 || []).slice(0, 3) },
+  ];
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       {/* Mode Switcher */}
@@ -73,7 +187,7 @@ export default function ScannerView({ items = [], filter, onFilterChange, onCust
             className={`btn btn-sm ${viewMode === "opportunities" ? "btn-primary" : ""}`}
             onClick={() => setViewMode("opportunities")}
           >
-            <Globe size={13} /> India &amp; US Screener · Best Buys · 52W Lows ({oppItems.length})
+            <Globe size={13} /> P/E Potential &amp; Recommendations ({allOppItems.length})
           </button>
           <button
             className={`btn btn-sm ${viewMode === "intraday" ? "btn-primary" : ""}`}
@@ -84,160 +198,560 @@ export default function ScannerView({ items = [], filter, onFilterChange, onCust
         </div>
         <button
           className="btn btn-sm"
-          onClick={() => (viewMode === "opportunities" ? loadOpportunities(true) : onRefresh?.())}
+          onClick={() => (viewMode === "opportunities" ? loadFullScreener(region, true) : onRefresh?.())}
           disabled={loading || loadingOpp}
         >
-          <RefreshCw size={13} /> {loadingOpp ? "Scanning 52W..." : "Rescan Live"}
+          <RefreshCw size={13} /> {loadingOpp ? "Scanning..." : "Rescan Live"}
         </button>
       </div>
 
       {viewMode === "opportunities" ? (
-        <div className="card">
-          <div className="card-header" style={{ flexWrap: "wrap", gap: 8 }}>
-            <div>
-              <div className="card-title">
-                <TrendingUp size={15} className="cyan" />
-                Global India + US Best Buys, 52-Week Low Value Radar &amp; Live Momentum
-              </div>
-              <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 2 }}>
-                Live 1-year 52W High/Low scan across Nifty 50, Top 30 US Mega-Caps, and Commodities (Gold, Silver, Crude).
-              </div>
-            </div>
+        <>
+          {/* 4 Recommendation Spotlight Cards */}
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 10 }}>
+            {spotlights.map((sp) => {
+              const Icon = sp.icon;
+              const isSelected = category === sp.id;
+              return (
+                <div
+                  key={sp.id}
+                  className="card"
+                  style={{
+                    padding: "10px 12px",
+                    cursor: "pointer",
+                    borderColor: isSelected ? sp.color : "var(--border)",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 6,
+                  }}
+                  onClick={() => setCategory(isSelected ? "ALL" : sp.id)}
+                >
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 800, fontSize: 12, color: sp.color }}>
+                      <Icon size={14} /> {sp.title}
+                    </span>
+                    <span className="badge badge-muted mono" style={{ fontSize: 10 }}>{sp.count}</span>
+                  </div>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                    {sp.list.length === 0 ? (
+                      <span style={{ fontSize: 11, color: "var(--text-muted)" }}>{loadingOpp ? "Loading..." : "Scanning live data"}</span>
+                    ) : (
+                      sp.list.map((it) => {
+                        const c = it.currency === "USD" ? "$" : "₹";
+                        return (
+                          <div
+                            key={it.symbol}
+                            style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 11, gap: 6 }}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onSelectStock?.(it.symbol);
+                            }}
+                          >
+                            <span style={{ display: "inline-flex", alignItems: "center", gap: 5, fontWeight: 700, minWidth: 0 }}>
+                              <SymbolLogo symbol={it.symbol} name={it.name} size={16} radius={4} />
+                              <span style={{ color: "var(--text-primary)" }}>{it.symbol.replace(".NS", "")}</span>
+                              {it.forward_pe != null && (
+                                <span style={{ fontSize: 9.5, color: "var(--text-muted)" }}>F/PE {it.forward_pe}</span>
+                              )}
+                            </span>
+                            <span className={`mono ${it.pct_change >= 0 ? "pos" : "neg"}`} style={{ fontWeight: 700, fontSize: 10.5 }}>
+                              {c}{it.price} ({it.pct_change >= 0 ? "+" : ""}{it.pct_change}%)
+                            </span>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+              );
+            })}
           </div>
 
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 12 }}>
-            {OPP_FILTERS.map((f) => (
+          <div className="card">
+            <div className="card-header" style={{ flexWrap: "wrap", gap: 8 }}>
+              <div>
+                <div className="card-title">
+                  <TrendingUp size={15} className="cyan" />
+                  Global P/E, Valuation Potential, Breakout, Momentum &amp; 52W Low Screener
+                </div>
+                <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 2 }}>
+                  Live Yahoo Finance institutional data across {summary.us_count ?? 254} US stocks/ETFs + {summary.india_count ?? 131} India NSE equities ({screenerRes?.universe_counts?.total_catalog ?? 396} catalog).
+                </div>
+              </div>
+              <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
+                {REGIONS.map((r) => (
+                  <button
+                    key={r.id}
+                    className={`chip ${region === r.id ? "active" : ""}`}
+                    onClick={() => {
+                      setRegion(r.id);
+                      setSector("ALL");
+                      setVisibleLimit(80);
+                    }}
+                  >
+                    {r.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Recommendation Category Chips */}
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 10 }}>
+              {CATEGORIES.map((c) => {
+                const cnt =
+                  c.id === "ALL"
+                    ? allOppItems.length
+                    : c.id === "BEST_BUY"
+                    ? summary.best_buy_count
+                    : c.id === "BREAKOUT"
+                    ? summary.breakout_count
+                    : c.id === "MOMENTUM"
+                    ? summary.momentum_count
+                    : c.id === "52W_LOW_VALUE"
+                    ? summary.low52_count
+                    : c.id === "PE_VALUE"
+                    ? summary.pe_value_count
+                    : summary.consider_count;
+                return (
+                  <button
+                    key={c.id}
+                    className={`chip ${category === c.id ? "active" : ""}`}
+                    onClick={() => setCategory(c.id)}
+                  >
+                    {c.label} {cnt != null ? `(${cnt})` : ""}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Multi-Factor P/E & Potential Filter Bar */}
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))",
+                gap: 8,
+                background: "var(--bg-root)",
+                border: "1px solid var(--border)",
+                borderRadius: 8,
+                padding: "9px 10px",
+                marginBottom: 12,
+                alignItems: "end",
+              }}
+            >
+              <div>
+                <label htmlFor="scr-q" className="metric-label">Filter Ticker / Name</label>
+                <div style={{ position: "relative" }}>
+                  <Search size={12} style={{ position: "absolute", left: 7, top: 8, color: "var(--text-muted)" }} />
+                  <input
+                    id="scr-q"
+                    className="input-field"
+                    style={{ paddingLeft: 24, width: "100%" }}
+                    placeholder="NVDA, TCS, AI..."
+                    value={searchQ}
+                    onChange={(e) => setSearchQ(e.target.value)}
+                  />
+                </div>
+              </div>
+              <div>
+                <label htmlFor="scr-sec" className="metric-label">Sector</label>
+                <select id="scr-sec" className="input-field" style={{ width: "100%" }} value={sector} onChange={(e) => setSector(e.target.value)}>
+                  <option value="ALL">All Sectors</option>
+                  {sectors.map((s) => (
+                    <option key={s} value={s}>{s}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="scr-pe" className="metric-label">Max P/E (TTM)</label>
+                <input
+                  id="scr-pe"
+                  type="number"
+                  step="1"
+                  min="1"
+                  className="input-field mono"
+                  style={{ width: "100%" }}
+                  placeholder="e.g. 25"
+                  value={maxPe}
+                  onChange={(e) => setMaxPe(e.target.value)}
+                />
+              </div>
+              <div>
+                <label htmlFor="scr-fpe" className="metric-label">Max Fwd P/E</label>
+                <input
+                  id="scr-fpe"
+                  type="number"
+                  step="1"
+                  min="1"
+                  className="input-field mono"
+                  style={{ width: "100%" }}
+                  placeholder="e.g. 20"
+                  value={maxFwdPe}
+                  onChange={(e) => setMaxFwdPe(e.target.value)}
+                />
+              </div>
+              <div>
+                <label htmlFor="scr-rvol" className="metric-label">Min RVOL (x)</label>
+                <input
+                  id="scr-rvol"
+                  type="number"
+                  step="0.1"
+                  min="0"
+                  className="input-field mono"
+                  style={{ width: "100%" }}
+                  placeholder="e.g. 1.2"
+                  value={minRvol}
+                  onChange={(e) => setMinRvol(e.target.value)}
+                />
+              </div>
+              <div>
+                <label htmlFor="scr-sort" className="metric-label">Sort By</label>
+                <select id="scr-sort" className="input-field" style={{ width: "100%" }} value={sortBy} onChange={(e) => setSortBy(e.target.value)}>
+                  {SORT_OPTIONS.map((o) => (
+                    <option key={o.id} value={o.id}>{o.label}</option>
+                  ))}
+                </select>
+              </div>
               <button
-                key={f.id}
-                className={`chip ${oppFilter === f.id ? "active" : ""}`}
-                onClick={() => setOppFilter(f.id)}
+                type="button"
+                className="btn btn-sm"
+                style={{ height: 31 }}
+                onClick={() => {
+                  setCategory("ALL");
+                  setSector("ALL");
+                  setMaxPe("");
+                  setMaxFwdPe("");
+                  setMinRvol("");
+                  setSearchQ("");
+                  setSortBy("score");
+                }}
               >
+                Reset
+              </button>
+            </div>
+
+            <div style={{ fontSize: 11, color: "var(--text-muted)", marginBottom: 8 }}>
+              Showing <strong className="mono">{Math.min(visibleLimit, filteredOpps.length)}</strong> of <strong className="mono">{filteredOpps.length}</strong> matched stocks
+            </div>
+
+            <div style={{ overflowX: "auto" }}>
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Asset / Sector</th>
+                    <th>Price / Chg%</th>
+                    <th>P/E · Fwd P/E</th>
+                    <th>MCap · P/B</th>
+                    <th>DMA Trend / RVOL</th>
+                    <th>52W Range</th>
+                    <th>Analyst</th>
+                    <th>Verdict &amp; Reasons</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredOpps.slice(0, visibleLimit).map((it) => {
+                    const isPos = it.pct_change >= 0;
+                    const currSym = it.currency === "USD" ? "$" : "₹";
+                    const pos52 = Math.max(2, Math.min(98, Math.round(it.pos_52w_pct ?? 50)));
+                    const isLowOpp = (it.tags || []).includes("52W_LOW_VALUE");
+                    return (
+                      <tr key={it.symbol}>
+                        <td>
+                          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                            <SymbolLogo symbol={it.symbol} name={it.name} size={24} radius={6} />
+                            <div>
+                              <div style={{ display: "flex", alignItems: "center", gap: 5, flexWrap: "wrap" }}>
+                                <button
+                                  type="button"
+                                  style={{ background: "none", border: "none", padding: 0, cursor: "pointer", color: "var(--cyan)", fontWeight: 800 }}
+                                  onClick={() => onSelectStock?.(it.symbol)}
+                                >
+                                  {it.symbol}
+                                </button>
+                                <span
+                                  className={`badge ${it.region === "US" ? "badge-cyan" : it.region === "COMMODITY" ? "badge-amber" : "badge-muted"}`}
+                                  style={{ fontSize: 8 }}
+                                >
+                                  {it.region}
+                                </span>
+                              </div>
+                              <div style={{ fontSize: 10, color: "var(--text-muted)" }}>{it.name} · {it.sector}</div>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="mono" style={{ whiteSpace: "nowrap" }}>
+                          <div style={{ fontWeight: 700 }}>{currSym}{it.price.toLocaleString("en-US", { minimumFractionDigits: 2 })}</div>
+                          <div className={isPos ? "pos" : "neg"} style={{ fontSize: 10.5, fontWeight: 700 }}>
+                            {isPos ? "+" : ""}{it.pct_change.toFixed(2)}%
+                          </div>
+                        </td>
+                        <td className="mono" style={{ fontSize: 11, whiteSpace: "nowrap" }}>
+                          <div>
+                            {it.trailing_pe != null ? it.trailing_pe.toFixed(1) : "—"}
+                            <span style={{ color: "var(--text-muted)" }}> / </span>
+                            <strong style={{ color: "var(--cyan)" }}>{it.forward_pe != null ? it.forward_pe.toFixed(1) : "—"}</strong>
+                          </div>
+                          <div style={{ display: "flex", gap: 4, alignItems: "center", marginTop: 2 }}>
+                            <span className={`badge ${tierBadgeClass(it.valuation_tier)}`} style={{ fontSize: 8 }}>
+                              {it.valuation_tier}
+                            </span>
+                            {it.pe_compression_pct != null && it.pe_compression_pct > 5 && (
+                              <span className="pos" style={{ fontSize: 9.5 }}>-{it.pe_compression_pct}%</span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="mono" style={{ fontSize: 10.5, whiteSpace: "nowrap" }}>
+                          <div>{fmtMcap(it.market_cap, it.currency)}</div>
+                          <div style={{ color: "var(--text-muted)" }}>
+                            P/B {it.price_to_book != null ? it.price_to_book.toFixed(1) : "—"}
+                            {it.dividend_yield_pct ? ` · Div ${it.dividend_yield_pct}%` : ""}
+                          </div>
+                        </td>
+                        <td className="mono" style={{ fontSize: 10, whiteSpace: "nowrap" }}>
+                          <div style={{ display: "flex", gap: 3, flexWrap: "wrap" }}>
+                            {it.above_50dma != null && (
+                              <span className={`badge ${it.above_50dma ? "badge-green" : "badge-red"}`} style={{ fontSize: 8 }}>
+                                50D {it.above_50dma ? "↑" : "↓"}
+                              </span>
+                            )}
+                            {it.above_200dma != null && (
+                              <span className={`badge ${it.above_200dma ? "badge-green" : "badge-red"}`} style={{ fontSize: 8 }}>
+                                200D {it.above_200dma ? "↑" : "↓"}
+                              </span>
+                            )}
+                            {it.golden_cross && <span className="badge badge-amber" style={{ fontSize: 8 }}>GX</span>}
+                          </div>
+                          <div style={{ color: it.rvol >= 1.3 ? "var(--cyan)" : "var(--text-muted)", marginTop: 2 }}>
+                            RVOL {it.rvol != null ? `${it.rvol.toFixed(2)}x` : "—"}
+                          </div>
+                        </td>
+                        <td style={{ minWidth: 125 }}>
+                          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 9, color: "var(--text-muted)" }}>
+                            <span>{currSym}{it.low_52w.toLocaleString("en-US")}</span>
+                            <span>{currSym}{it.high_52w.toLocaleString("en-US")}</span>
+                          </div>
+                          <div style={{ height: 5, background: "rgba(148,163,184,0.2)", borderRadius: 99, position: "relative", marginTop: 3 }}>
+                            <div
+                              style={{
+                                position: "absolute",
+                                left: `${pos52}%`,
+                                top: -2,
+                                width: 8,
+                                height: 9,
+                                borderRadius: 3,
+                                background: isLowOpp ? "#f59e0b" : "#22d3ee",
+                                transform: "translateX(-50%)",
+                              }}
+                            />
+                          </div>
+                          <div style={{ fontSize: 9, color: isLowOpp ? "var(--amber)" : "var(--text-muted)", marginTop: 2 }}>
+                            +{it.pct_from_52w_low}% low · {it.pct_from_52w_high}% high
+                          </div>
+                        </td>
+                        <td style={{ fontSize: 10, color: "var(--text-secondary)", whiteSpace: "nowrap" }}>
+                          {it.analyst_rating || "—"}
+                        </td>
+                        <td style={{ minWidth: 155 }}>
+                          <span className={`badge ${recBadgeClass(it.recommendation)}`} style={{ fontSize: 9 }}>
+                            {it.recommendation} ({it.score})
+                          </span>
+                          {(it.reasons || []).length > 0 && (
+                            <div style={{ fontSize: 9.5, color: "var(--text-muted)", marginTop: 2 }}>
+                              {it.reasons.slice(0, 2).join(" · ")}
+                            </div>
+                          )}
+                        </td>
+                        <td>
+                          <div style={{ display: "flex", gap: 4 }}>
+                            <button className="btn btn-sm" onClick={() => onSelectStock?.(it.symbol)}>Chart</button>
+                            {onQuickAlert && (
+                              <button
+                                className="btn btn-sm"
+                                title={`Set price alert for ${it.symbol}`}
+                                aria-label={`Set price alert for ${it.symbol}`}
+                                onClick={() => onQuickAlert(it.symbol, it.price, it.currency, it.name)}
+                              >
+                                <Bell size={11} className="amber" />
+                              </button>
+                            )}
+                            {onPlaceOrder && (
+                              <button
+                                className="btn btn-primary btn-sm"
+                                onClick={() =>
+                                  onPlaceOrder({
+                                    symbol: it.symbol,
+                                    side: "LONG",
+                                    qty: 1,
+                                    product: "MIS",
+                                    notes: `Screener: ${it.recommendation}`,
+                                  })
+                                }
+                              >
+                                Buy
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {filteredOpps.length > visibleLimit && (
+              <div style={{ display: "flex", justifyContent: "center", marginTop: 12 }}>
+                <button className="btn btn-sm" onClick={() => setVisibleLimit((n) => n + 100)}>
+                  Load More Stocks ({filteredOpps.length - visibleLimit} remaining)
+                </button>
+              </div>
+            )}
+          </div>
+        </>
+      ) : (
+        <div className="card">
+          <div className="card-header" style={{ flexWrap: "wrap" }}>
+            <div>
+              <div className="card-title">
+                <Radar size={15} className="cyan" />
+                Live Intraday Screener &amp; Custom Scanner (131 NSE Stocks)
+              </div>
+              <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 2 }}>
+                Filter live stocks by Video Heavyweights, Open=Low/High, Volatility %, or build custom scan rules.
+              </div>
+            </div>
+            <button className="btn btn-sm" onClick={onRefresh} disabled={loading}>
+              <RefreshCw size={13} /> Rescan Live
+            </button>
+          </div>
+
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 10 }}>
+            {FILTERS.map((f) => (
+              <button key={f.id} className={`chip ${filter === f.id ? "active" : ""}`} onClick={() => onFilterChange(f.id)}>
                 {f.label}
               </button>
             ))}
           </div>
 
+          <form
+            onSubmit={applyCustom}
+            style={{
+              display: "flex",
+              gap: 8,
+              flexWrap: "wrap",
+              alignItems: "flex-end",
+              background: "var(--bg-root)",
+              border: "1px solid var(--border)",
+              borderRadius: 8,
+              padding: "8px 10px",
+              marginBottom: 12,
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 11, fontWeight: 700, color: "var(--cyan)", alignSelf: "center" }}>
+              <SlidersHorizontal size={13} /> Custom Screener:
+            </div>
+            <div>
+              <label htmlFor="intra-chg" className="metric-label">Min |Move| %</label>
+              <input id="intra-chg" type="number" step="0.2" placeholder="e.g. 1.0" className="input-field mono" style={{ width: 95 }} value={minChg} onChange={(e) => setMinChg(e.target.value)} />
+            </div>
+            <div>
+              <label htmlFor="intra-rng" className="metric-label">Min Range %</label>
+              <input id="intra-rng" type="number" step="0.2" placeholder="e.g. 2.0" className="input-field mono" style={{ width: 95 }} value={minRange} onChange={(e) => setMinRange(e.target.value)} />
+            </div>
+            <div>
+              <label htmlFor="intra-bias" className="metric-label">Direction Bias</label>
+              <select id="intra-bias" className="input-field" style={{ width: 120 }} value={bias} onChange={(e) => setBias(e.target.value)}>
+                <option value="">All</option>
+                <option value="BULLISH">Bullish Only</option>
+                <option value="BEARISH">Bearish Only</option>
+              </select>
+            </div>
+            <button type="submit" className="btn btn-primary btn-sm">Run Custom Screener</button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => {
+                setMinChg("");
+                setMinRange("");
+                setBias("");
+                onCustomScan?.({ min_chg: null, min_range: null, bias: null });
+              }}
+            >
+              Clear
+            </button>
+          </form>
+
           <div style={{ overflowX: "auto" }}>
             <table className="data-table">
               <thead>
                 <tr>
-                  <th>Asset / Region</th>
-                  <th>LTP</th>
+                  <th>Symbol</th>
+                  <th>Sector (Rank)</th>
+                  <th>LTP (₹)</th>
                   <th>Chg %</th>
-                  <th>52W Range (Low → High)</th>
-                  <th>vs 52W Low</th>
-                  <th>Score &amp; Verdict</th>
+                  <th>Day Range %</th>
+                  <th>Signals</th>
                   <th>Trend</th>
-                  <th>Action</th>
+                  <th>Score</th>
+                  <th>Terminal</th>
                 </tr>
               </thead>
               <tbody>
-                {filteredOpps.slice(0, 60).map((it) => {
-                  const isPos = it.pct_change >= 0;
-                  const currSym = it.currency === "USD" ? "$" : "₹";
-                  const span52 = Math.max(0.01, it.high_52w - it.low_52w);
-                  const pos52 = Math.max(2, Math.min(98, Math.round(((it.price - it.low_52w) / span52) * 100)));
-                  const isLowOpp = (it.tags || []).includes("52W_LOW_VALUE");
+                {items.map((row) => {
+                  const isPos = row.pct_change >= 0;
                   return (
-                    <tr key={it.symbol}>
+                    <tr key={row.symbol}>
                       <td>
                         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                          <SymbolLogo symbol={it.symbol} name={it.name} size={24} radius={6} />
+                          <SymbolLogo symbol={row.symbol} name={row.name} size={24} />
                           <div>
-                            <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
-                              <button
-                                type="button"
-                                onClick={() => onSelectStock?.(it.symbol)}
-                                style={{
-                                  background: "transparent",
-                                  border: "none",
-                                  padding: 0,
-                                  fontWeight: 700,
-                                  cursor: "pointer",
-                                  color: "var(--cyan)",
-                                  fontSize: "inherit",
-                                }}
-                              >
-                                {it.symbol}
-                              </button>
-                              <span
-                                className={`badge ${it.region === "US" ? "badge-cyan" : it.region === "COMMODITY" ? "badge-amber" : "badge-muted"}`}
-                                style={{ fontSize: 8.5 }}
-                              >
-                                {it.region}
-                              </span>
+                            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                              <span style={{ fontWeight: 700 }}>{row.symbol.replace(".NS", "")}</span>
+                              {row.nifty50 && <span className="badge badge-cyan" style={{ fontSize: 9 }}>N50</span>}
                             </div>
-                            <div style={{ fontSize: 10.5, color: "var(--text-muted)" }}>{it.name}</div>
+                            <div style={{ fontSize: 11, color: "var(--text-muted)" }}>{row.name}</div>
                           </div>
                         </div>
                       </td>
-                      <td className="mono" style={{ fontWeight: 700 }}>{currSym}{it.price.toLocaleString("en-IN")}</td>
+                      <td>
+                        <div style={{ fontSize: 12 }}>{row.sector_name}</div>
+                        <div style={{ fontSize: 10, color: row.sector_pct_change >= 0 ? "var(--green)" : "var(--red)" }}>
+                          Rank #{row.sector_rank} ({row.sector_pct_change >= 0 ? "+" : ""}{row.sector_pct_change}%)
+                        </div>
+                      </td>
+                      <td className="mono" style={{ fontWeight: 700 }}>
+                        ₹{row.price.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                      </td>
                       <td className={`mono ${isPos ? "pos" : "neg"}`} style={{ fontWeight: 700 }}>
-                        {isPos ? "▲ +" : "▼ "}{it.pct_change.toFixed(2)}%
+                        {isPos ? "+" : ""}{row.pct_change.toFixed(2)}%
                       </td>
-                      <td style={{ minWidth: 145 }}>
-                        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 9.5, color: "var(--text-muted)" }}>
-                          <span>{currSym}{it.low_52w.toLocaleString("en-IN")}</span>
-                          <span>{currSym}{it.high_52w.toLocaleString("en-IN")}</span>
-                        </div>
-                        <div style={{ height: 5, background: "rgba(148,163,184,0.18)", borderRadius: 99, position: "relative", marginTop: 3 }}>
-                          <div
-                            style={{
-                              position: "absolute",
-                              left: `${pos52}%`,
-                              top: -2,
-                              width: 8,
-                              height: 9,
-                              borderRadius: 3,
-                              background: isLowOpp ? "#f59e0b" : "#22d3ee",
-                              transform: "translateX(-50%)",
-                            }}
-                          />
-                        </div>
-                      </td>
-                      <td className={`mono ${isLowOpp ? "amber" : ""}`} style={{ fontSize: 11, fontWeight: 700 }}>
-                        +{it.pct_from_52w_low}%
+                      <td className="mono">{row.intraday_range_pct.toFixed(2)}%</td>
+                      <td>
+                        <span className={`badge ${isPos ? "badge-green" : "badge-red"}`} style={{ fontSize: 10 }}>
+                          {row.tag}
+                        </span>
                       </td>
                       <td>
-                        <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-                          <span
-                            className={`badge ${
-                              it.recommendation.includes("STRONG")
-                                ? "badge-green"
-                                : it.recommendation.includes("52W")
-                                ? "badge-amber"
-                                : "badge-cyan"
-                            }`}
-                            style={{ fontSize: 9, width: "fit-content" }}
-                          >
-                            {it.recommendation} ({it.score})
-                          </span>
-                        </div>
+                        <Sparkline data={row.sparkline} positive={isPos} />
                       </td>
-                      <td>
-                        <Sparkline data={it.sparkline} positive={isPos} />
+                      <td className="mono" style={{ fontWeight: 800, color: row.score >= 75 ? "var(--cyan)" : "var(--text-primary)" }}>
+                        {row.score}
                       </td>
                       <td>
                         <div style={{ display: "flex", gap: 4 }}>
-                          <button className="btn btn-sm" onClick={() => onSelectStock?.(it.symbol)}>
-                            Chart
-                          </button>
-                          {onPlaceOrder && (
+                          {onQuickAlert && (
                             <button
-                              className="btn btn-primary btn-sm"
-                              onClick={() =>
-                                onPlaceOrder({
-                                  symbol: it.symbol,
-                                  side: "LONG",
-                                  qty: 1,
-                                  product: "MIS",
-                                  notes: `Screener: ${it.recommendation}`,
-                                })
-                              }
+                              className="btn btn-sm"
+                              title={`Set alert for ${row.symbol}`}
+                              aria-label={`Set alert for ${row.symbol}`}
+                              onClick={() => onQuickAlert(row.symbol, row.price, "INR", row.name)}
                             >
-                              Buy
+                              <Bell size={11} className="amber" />
                             </button>
                           )}
+                          <button className="btn btn-primary btn-sm" onClick={() => onSelectStock(row.symbol)}>
+                            Trade / AI
+                          </button>
                         </div>
                       </td>
                     </tr>
@@ -247,170 +761,6 @@ export default function ScannerView({ items = [], filter, onFilterChange, onCust
             </table>
           </div>
         </div>
-      ) : (
-    <div className="card">
-      <div className="card-header" style={{ flexWrap: "wrap" }}>
-        <div>
-          <div className="card-title">
-            <Radar size={15} className="cyan" />
-            Live Intraday Screener & Custom Scanner (130+ NSE Stocks)
-          </div>
-          <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 2 }}>
-            Filter live stocks by Video Heavyweights, Open=Low/High, Volatility %, or build custom scan rules.
-          </div>
-        </div>
-        <button className="btn btn-sm" onClick={onRefresh} disabled={loading}>
-          <RefreshCw size={13} /> Rescan Live
-        </button>
-      </div>
-
-      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 10 }}>
-        {FILTERS.map((f) => (
-          <button
-            key={f.id}
-            className={`chip ${filter === f.id ? "active" : ""}`}
-            onClick={() => onFilterChange(f.id)}
-          >
-            {f.label}
-          </button>
-        ))}
-      </div>
-
-      {/* Custom Screener Query Builder */}
-      <form
-        onSubmit={applyCustom}
-        style={{
-          display: "flex",
-          gap: 8,
-          flexWrap: "wrap",
-          alignItems: "flex-end",
-          background: "var(--bg-root)",
-          border: "1px solid var(--border)",
-          borderRadius: 8,
-          padding: "8px 10px",
-          marginBottom: 12,
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 11, fontWeight: 700, color: "var(--cyan)", alignSelf: "center" }}>
-          <SlidersHorizontal size={13} /> Custom Screener:
-        </div>
-        <div>
-          <div className="metric-label">Min |Move| %</div>
-          <input
-            type="number"
-            step="0.2"
-            placeholder="e.g. 1.0"
-            aria-label="Minimum absolute price move percent"
-            className="input-field mono"
-            style={{ width: 95 }}
-            value={minChg}
-            onChange={(e) => setMinChg(e.target.value)}
-          />
-        </div>
-        <div>
-          <div className="metric-label">Min Range %</div>
-          <input
-            type="number"
-            step="0.2"
-            placeholder="e.g. 2.0"
-            aria-label="Minimum intraday range percent"
-            className="input-field mono"
-            style={{ width: 95 }}
-            value={minRange}
-            onChange={(e) => setMinRange(e.target.value)}
-          />
-        </div>
-        <div>
-          <div className="metric-label">Direction Bias</div>
-          <select aria-label="Direction Bias" className="input-field" style={{ width: 120 }} value={bias} onChange={(e) => setBias(e.target.value)}>
-            <option value="">All</option>
-            <option value="BULLISH">Bullish Only</option>
-            <option value="BEARISH">Bearish Only</option>
-          </select>
-        </div>
-        <button type="submit" className="btn btn-primary btn-sm">Run Custom Screener</button>
-        <button
-          type="button"
-          className="btn btn-sm"
-          onClick={() => {
-            setMinChg("");
-            setMinRange("");
-            setBias("");
-            onCustomScan?.({ min_chg: null, min_range: null, bias: null });
-          }}
-        >
-          Clear
-        </button>
-      </form>
-
-      <div style={{ overflowX: "auto" }}>
-        <table className="data-table">
-          <thead>
-            <tr>
-              <th>Symbol</th>
-              <th>Sector (Rank)</th>
-              <th>LTP (₹)</th>
-              <th>Chg %</th>
-              <th>Day Range %</th>
-              <th>Signals</th>
-              <th>Trend</th>
-              <th>Score</th>
-              <th>Terminal</th>
-            </tr>
-          </thead>
-          <tbody>
-            {items.map((row) => {
-              const isPos = row.pct_change >= 0;
-              return (
-                <tr key={row.symbol}>
-                  <td>
-                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                      <SymbolLogo symbol={row.symbol} name={row.name} size={24} />
-                      <div>
-                        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                          <span style={{ fontWeight: 700 }}>{row.symbol.replace(".NS", "")}</span>
-                          {row.nifty50 && <span className="badge badge-cyan" style={{ fontSize: 9 }}>N50</span>}
-                        </div>
-                        <div style={{ fontSize: 11, color: "var(--text-muted)" }}>{row.name}</div>
-                      </div>
-                    </div>
-                  </td>
-                  <td>
-                    <div style={{ fontSize: 12 }}>{row.sector_name}</div>
-                    <div style={{ fontSize: 10, color: row.sector_pct_change >= 0 ? "var(--green)" : "var(--red)" }}>
-                      Rank #{row.sector_rank} ({row.sector_pct_change >= 0 ? "+" : ""}{row.sector_pct_change}%)
-                    </div>
-                  </td>
-                  <td className="mono" style={{ fontWeight: 700 }}>
-                    ₹{row.price.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
-                  </td>
-                  <td className={`mono ${isPos ? "pos" : "neg"}`} style={{ fontWeight: 700 }}>
-                    {isPos ? "+" : ""}{row.pct_change.toFixed(2)}%
-                  </td>
-                  <td className="mono">{row.intraday_range_pct.toFixed(2)}%</td>
-                  <td>
-                    <span className={`badge ${isPos ? "badge-green" : "badge-red"}`} style={{ fontSize: 10 }}>
-                      {row.tag}
-                    </span>
-                  </td>
-                  <td>
-                    <Sparkline data={row.sparkline} positive={isPos} />
-                  </td>
-                  <td className="mono" style={{ fontWeight: 800, color: row.score >= 75 ? "var(--cyan)" : "var(--text-primary)" }}>
-                    {row.score}
-                  </td>
-                  <td>
-                    <button className="btn btn-primary btn-sm" onClick={() => onSelectStock(row.symbol)}>
-                      Trade / AI
-                    </button>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-    </div>
       )}
     </div>
   );
