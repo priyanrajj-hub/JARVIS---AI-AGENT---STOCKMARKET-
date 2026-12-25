@@ -472,7 +472,7 @@ export default function App() {
           )}
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+        <div className="top-bar-status">
           <span className={`market-badge ${market?.is_open ? "live" : "closed"}`}>
             <span className="pulse-dot" />
             {market?.label || "CONNECTING LIVE FEED..."}
@@ -593,7 +593,7 @@ export default function App() {
 
       <div className="workspace-grid">
         <main className="main-pane">
-          {overview?.video_logic && (
+          {overview?.video_logic ? (
             <div className="card" style={{ padding: "8px 12px" }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
@@ -640,6 +640,8 @@ export default function App() {
                 })}
               </div>
             </div>
+          ) : (
+            <div className="card skeleton-box" style={{ minHeight: 74, padding: "8px 12px", opacity: 0.45 }} aria-hidden="true" />
           )}
 
           <ErrorBoundary fallbackTitle="Workspace panel error">

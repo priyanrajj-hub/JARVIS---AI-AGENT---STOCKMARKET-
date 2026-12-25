@@ -111,17 +111,38 @@ body,
 
 /* Top Ticker & Nav */
 .top-bar {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
-  justify-content: space-between;
-  gap: 8px 10px;
-  padding: 6px 14px;
-  min-height: 72px;
+  gap: 6px 14px;
+  padding: 7px 14px;
+  min-height: 78px;
   background: rgba(9, 14, 24, 0.96);
   backdrop-filter: blur(10px);
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
-  flex-wrap: wrap;
+}
+
+.top-bar-status {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 28px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  white-space: nowrap;
+}
+.top-bar-status::-webkit-scrollbar {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  .top-bar {
+    grid-template-columns: minmax(0, 1fr);
+    min-height: auto;
+  }
 }
 
 .brand {

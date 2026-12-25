@@ -29,7 +29,7 @@ export default function LiveHomePulse({
   ].filter(Boolean);
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 10, minHeight: 168 }}>
       {/* Row 1: India Benchmarks + Gold Per Gram + Silver Per Gram */}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(205px, 1fr))", gap: 10 }}>
         {indexCards.map((idx) => {

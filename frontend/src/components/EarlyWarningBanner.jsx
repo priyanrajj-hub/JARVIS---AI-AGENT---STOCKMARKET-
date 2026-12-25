@@ -28,7 +28,7 @@ export default function EarlyWarningBanner() {
         className="card skeleton-box"
         role="status"
         aria-label="Loading Early-Warning Radar"
-        style={{ minHeight: 74, padding: "10px 14px", opacity: loading ? 0.8 : 0.45 }}
+        style={{ minHeight: 112, padding: "10px 14px", opacity: loading ? 0.8 : 0.45 }}
       />
     );
   }
