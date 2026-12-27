@@ -101,6 +101,7 @@ export default function App() {
     setConnectorsData,
     sharksData,
     screenerData,
+    tickertapeData,
     yahooFundamentals,
     fiscalData,
     tvFallback,
@@ -665,6 +666,7 @@ export default function App() {
                 selectedStrategy={selectedStrategy}
                 setSelectedStrategy={setSelectedStrategy}
                 screenerData={screenerData}
+                tickertapeData={tickertapeData}
                 yahooFundamentals={yahooFundamentals}
                 fiscalData={fiscalData}
                 tvFallback={tvFallback}
@@ -673,6 +675,7 @@ export default function App() {
                 onRefreshStock={() => loadStock(activeSymbol, interval, true)}
                 onQuickExecute={quickExecuteBlueprint}
                 onQuickAlert={openQuickAlert}
+                onCreateAlert={handleCreateAlert}
                 onOpenUsScreener={() => {
                   setScannerRegion("US");
                   setActiveTab("scanner");

@@ -115,3 +115,56 @@ def test_price_alerts_crud_sync_and_api(tmp_path, monkeypatch):
     assert client.patch(f"/api/alerts/{aid}", json={"status": "ACTIVE"}).status_code == 200
     assert client.delete(f"/api/alerts/{aid}").status_code == 200
     assert client.get("/api/ready").json()["checks"]["us_symbols"] >= 250
+
+
+def test_complete_market_analyzer_and_tickertape_helpers():
+    from backend.indian_feeds import _extract_holding_snapshot, classify_mmi_zone
+    from backend.market_analyzer import build_complete_market_analysis
+
+    assert classify_mmi_zone(25.0) == "Extreme Fear"
+    assert classify_mmi_zone(56.2) == "Greed"
+
+    snap = _extract_holding_snapshot({
+        "date": "2026-09-30T00:00:00.000Z",
+        "data": {"pmPctT": 50.44, "pmPctP": 0.0, "fiPctT": 16.67, "diPctT": 21.71, "mfPctT": 10.31, "rhPctT": 7.24},
+    })
+    assert snap["date"] == "2026-09-30"
+    assert snap["promoter_pct"] == 50.44
+    assert snap["fii_pct"] == 16.67
+
+    report = build_complete_market_analysis(
+        symbol="RELIANCE.NS",
+        stock_data={
+            "name": "Reliance Industries",
+            "currency": "INR",
+            "price": 1228.8,
+            "snapshot": {
+                "price": 1228.8,
+                "above_vwap": True,
+                "supertrend_bias": "BULLISH",
+                "rsi14": 58.0,
+                "sr_zones": {"support": [{"low": 1200.0}], "resistance": [{"high": 1255.0}]},
+            },
+            "prediction": {
+                "expected_move_pct": 0.85,
+                "bias": "BULLISH",
+                "predicted_close": 1239.2,
+                "movement_summary": {"model_agreement_pct": 80.0},
+                "validation": {"beats_baseline": True},
+                "smoke_alert": {"crash_smoke_pct": 12.0, "surge_smoke_pct": 55.0},
+            },
+            "blueprint": {"direction": "LONG", "action": "BUY", "stop_loss": 1212.0, "target_1": 1252.0},
+            "tradingview_ta": {"summary_score": 0.4, "summary_rating": "BUY"},
+        },
+        tickertape={
+            "ratios": {"pe_vs_industry_pct": -18.0, "industry_pe": 25.0, "ttm_pe": 20.5},
+            "holdings_qoq": {"fii_delta": 0.4, "dii_delta": 0.3, "promoter_delta": 0.1, "pledged_pct": 0.0},
+        },
+        mmi={"value": 32.0},
+        yahoo_fund={"analyst_upside_pct": 22.0, "trailing_pe": 20.5, "forward_pe": 16.5},
+        fiscal={"fiscal_score": 78.0},
+    )
+    assert len(report["pillars"]) == 5
+    assert report["composite_score"] >= 70.0
+    assert report["tone"] == "BULLISH"
+    assert len(report["suggested_alerts"]) >= 4

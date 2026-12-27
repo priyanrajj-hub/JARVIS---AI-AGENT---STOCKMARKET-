@@ -59,6 +59,21 @@ export default function EarlyWarningBanner() {
           <span className={`badge ${isRisk ? "badge-red" : isBull ? "badge-green" : "badge-amber"}`} style={{ fontSize: 9.5 }}>
             {ew.regime.replaceAll("_", " ")} · {ew.score}/100
           </span>
+          {ew.tickertape_mmi?.available && (
+            <span
+              className={`badge ${
+                ew.tickertape_mmi.value < 40
+                  ? "badge-green"
+                  : ew.tickertape_mmi.value > 68
+                  ? "badge-red"
+                  : "badge-cyan"
+              }`}
+              style={{ fontSize: 9.5 }}
+              title={`Tickertape India MMI — Day: ${ew.tickertape_mmi.last_day} | Week: ${ew.tickertape_mmi.last_week} | Month: ${ew.tickertape_mmi.last_month}`}
+            >
+              Tickertape MMI: {ew.tickertape_mmi.value} ({ew.tickertape_mmi.zone} · {ew.tickertape_mmi.trend})
+            </span>
+          )}
           {ew.smoke_level && (
             <span className={`badge ${ew.smoke_level === "FIRE_IMMINENT" ? "badge-red" : ew.smoke_level === "SMOKE_DETECTED" ? "badge-amber" : "badge-muted"}`} style={{ fontSize: 9.5 }}>
               SMOKE: {ew.smoke_level.replaceAll("_", " ")} · Fall {ew.crash_probability_pct ?? 0}% / Rise {ew.surge_probability_pct ?? 0}%

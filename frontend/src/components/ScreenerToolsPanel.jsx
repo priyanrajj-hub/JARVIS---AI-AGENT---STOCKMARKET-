@@ -2,10 +2,11 @@ import React, { useState } from "react";
 import { Activity, Calculator, ExternalLink, FileSpreadsheet, Layers, ShieldCheck } from "lucide-react";
 import { safeExternalUrl } from "../hooks/useApi";
 
-export default function ScreenerToolsPanel({ symbol, screenerData, yahooFundamentals, tradingviewTa, fiscalScorecard, tools }) {
+export default function ScreenerToolsPanel({ symbol, screenerData, tickertapeData, yahooFundamentals, tradingviewTa, fiscalScorecard, tools, onSelectSymbol }) {
   const [subTab, setSubTab] = useState("screener");
 
   const sc = screenerData;
+  const tt = tickertapeData;
   const yf = yahooFundamentals;
   const rat = sc?.ratios || {};
   const sh = sc?.shareholding || {};
@@ -55,6 +56,9 @@ export default function ScreenerToolsPanel({ symbol, screenerData, yahooFundamen
           <button className={`chip ${subTab === "screener" ? "active" : ""}`} onClick={() => setSubTab("screener")}>
             Fundamentals &amp; P/E
           </button>
+          <button className={`chip ${subTab === "tickertape" ? "active" : ""}`} onClick={() => setSubTab("tickertape")}>
+            Tickertape
+          </button>
           <button className={`chip ${subTab === "tv_fiscal" ? "active" : ""}`} onClick={() => setSubTab("tv_fiscal")}>
             TV Matrix &amp; Fiscal.ai
           </button>
@@ -66,6 +70,11 @@ export default function ScreenerToolsPanel({ symbol, screenerData, yahooFundamen
               <ExternalLink size={11} /> Screener.in
             </a>
           )}
+          {safeExternalUrl(tt?.url) && (
+            <a href={safeExternalUrl(tt.url)} target="_blank" rel="noopener noreferrer" className="btn btn-sm" style={{ textDecoration: "none" }}>
+              <ExternalLink size={11} /> Tickertape
+            </a>
+          )}
           {safeExternalUrl(yf?.website) && (
             <a href={safeExternalUrl(yf.website)} target="_blank" rel="noopener noreferrer" className="btn btn-sm" style={{ textDecoration: "none" }}>
               <ExternalLink size={11} /> Website
@@ -74,7 +83,102 @@ export default function ScreenerToolsPanel({ symbol, screenerData, yahooFundamen
         </div>
       </div>
 
-      {subTab === "tv_fiscal" ? (
+      {subTab === "tickertape" ? (
+        tt?.available ? (
+          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <div className="metrics-grid">
+              {[
+                ["TTM P/E vs Ind.", tt.ratios?.ttm_pe != null ? `${tt.ratios.ttm_pe}${tt.ratios.industry_pe != null ? ` (Ind ${tt.ratios.industry_pe})` : ""}` : null],
+                ["P/E Discount/Prem", tt.ratios?.pe_vs_industry_pct != null ? `${tt.ratios.pe_vs_industry_pct > 0 ? "+" : ""}${tt.ratios.pe_vs_industry_pct}%` : null],
+                ["P/B vs Ind.", tt.ratios?.pb != null ? `${tt.ratios.pb}${tt.ratios.industry_pb != null ? ` (Ind ${tt.ratios.industry_pb})` : ""}` : null],
+                ["Div Yield", tt.ratios?.div_yield_pct != null ? `${tt.ratios.div_yield_pct}%${tt.ratios.industry_div_yield_pct != null ? ` (Ind ${tt.ratios.industry_div_yield_pct}%)` : ""}` : null],
+                ["ROE", tt.ratios?.roe_pct != null ? `${tt.ratios.roe_pct}%` : null],
+                ["MCap Rank", tt.ratios?.market_cap_rank != null ? `#${tt.ratios.market_cap_rank} (${tt.market_cap_label || "NSE"})` : null],
+                ["Shareholders", tt.ratios?.shareholders != null ? Number(tt.ratios.shareholders).toLocaleString("en-IN") : null],
+                ["4W / 52W Return", tt.ratios?.ret_4w_pct != null ? `${tt.ratios.ret_4w_pct}% / ${tt.ratios.ret_52w_pct ?? "—"}%` : null],
+                ["Beta / 12M Vol", tt.ratios?.beta != null ? `${tt.ratios.beta} / ${tt.ratios.vol_12m_pct ?? "—"}%` : null],
+              ].filter(([, v]) => v != null).map(([k, v]) => (
+                <div key={k} className="metric-box">
+                  <div className="metric-label">Tickertape · {k}</div>
+                  <div className="metric-val mono" style={{ fontSize: 11.5 }}>{v}</div>
+                </div>
+              ))}
+            </div>
+
+            {tt.holdings_qoq && Object.keys(tt.holdings_qoq).length > 0 && (
+              <div style={{ background: "var(--bg-root)", border: "1px solid var(--border)", borderRadius: 8, padding: "8px 10px" }}>
+                <div style={{ fontSize: 10, fontWeight: 700, color: "var(--cyan)", textTransform: "uppercase", marginBottom: 6 }}>
+                  6-Quarter Institutional Holding Flow ({tt.holdings_qoq.quarter || "Latest"})
+                </div>
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                  {[
+                    ["Promoter", tt.holdings_qoq.promoter_pct, tt.holdings_qoq.promoter_delta],
+                    ["FII", tt.holdings_qoq.fii_pct, tt.holdings_qoq.fii_delta],
+                    ["DII", tt.holdings_qoq.dii_pct, tt.holdings_qoq.dii_delta],
+                    ["Mutual Funds", tt.holdings_qoq.mf_pct, tt.holdings_qoq.mf_delta],
+                    ["Retail", tt.holdings_qoq.retail_pct, tt.holdings_qoq.retail_delta],
+                    ["Pledged", tt.holdings_qoq.pledged_pct, null],
+                  ].filter(([, v]) => v != null).map(([lbl, val, delta]) => (
+                    <span key={lbl} className="badge badge-muted mono" style={{ fontSize: 10.5 }}>
+                      {lbl}: <strong style={{ color: "var(--text-primary)", marginLeft: 3 }}>{val}%</strong>
+                      {delta != null && (
+                        <span className={delta > 0 ? "pos" : delta < 0 ? "neg" : ""} style={{ marginLeft: 4 }}>
+                          ({delta > 0 ? "+" : ""}{delta}%)
+                        </span>
+                      )}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {(tt.peers || []).length > 0 && (
+              <div style={{ overflowX: "auto" }}>
+                <div style={{ fontSize: 10, fontWeight: 700, color: "var(--text-muted)", textTransform: "uppercase", marginBottom: 4 }}>
+                  Tickertape Peer Valuation Comparison
+                </div>
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Peer</th>
+                      <th>TTM P/E</th>
+                      <th>P/B</th>
+                      <th>Div Yield</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {tt.peers.map((p) => (
+                      <tr key={p.ticker} style={p.is_current ? { background: "rgba(6,182,212,0.08)" } : undefined}>
+                        <td>
+                          {onSelectSymbol && p.symbol ? (
+                            <button
+                              type="button"
+                              style={{ background: "none", border: "none", padding: 0, color: p.is_current ? "var(--cyan)" : "var(--text-primary)", fontWeight: 700, cursor: "pointer" }}
+                              onClick={() => onSelectSymbol(p.symbol)}
+                            >
+                              {p.ticker} {p.is_current ? "(Current)" : ""}
+                            </button>
+                          ) : (
+                            <strong>{p.ticker}</strong>
+                          )}
+                          <div style={{ fontSize: 10, color: "var(--text-muted)" }}>{p.name}</div>
+                        </td>
+                        <td className="mono">{p.ttm_pe ?? "—"}</td>
+                        <td className="mono">{p.pb ?? "—"}</td>
+                        <td className="mono">{p.div_yield_pct != null ? `${p.div_yield_pct}%` : "—"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        ) : (
+          <div style={{ color: "var(--text-muted)", fontSize: 12, padding: 10 }}>
+            {tt?.reason || "Tickertape live intelligence applies to Indian NSE/BSE stocks. Use Fundamentals & P/E for US equities."}
+          </div>
+        )
+      ) : subTab === "tv_fiscal" ? (
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           {tv && (
             <div style={{ background: "var(--bg-root)", border: "1px solid var(--border)", borderRadius: 8, padding: 10 }}>

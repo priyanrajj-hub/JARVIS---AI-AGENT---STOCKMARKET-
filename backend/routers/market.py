@@ -12,6 +12,12 @@ from ..backtest import run_vectorized_backtest
 from ..connectors import fetch_fear_greed_sync
 from ..db import get_recent_prediction_calibration
 from ..early_warning import compute_early_warning
+from ..indian_feeds import (
+    fetch_tickertape_mmi_sync,
+    fetch_tickertape_screener_sync,
+    fetch_tickertape_stock_sync,
+)
+from ..market_analyzer import build_complete_market_analysis
 from ..market_data import (
     fetch_52w_and_opportunities,
     fetch_all_quotes,
@@ -291,12 +297,82 @@ async def stock_news(symbol: str) -> Dict[str, Any]:
 
 @router.get("/api/market/early-warning")
 async def market_early_warning() -> Dict[str, Any]:
-    quotes, fg = await asyncio.gather(
+    quotes, fg, mmi = await asyncio.gather(
         resolve_hook("fetch_all_quotes", fetch_all_quotes)(force=False),
         asyncio.to_thread(fetch_fear_greed_sync),
+        asyncio.to_thread(fetch_tickertape_mmi_sync),
     )
     macro = await fetch_macro_political_news(symbol="^NSEI", quotes=quotes)
-    return compute_early_warning(quotes=quotes, fear_greed=fg, news_items=macro.get("items", []))
+    res = compute_early_warning(quotes=quotes, fear_greed=fg, news_items=macro.get("items", []))
+    res["tickertape_mmi"] = mmi
+    return res
+
+
+@router.get("/api/tickertape/mmi")
+async def get_tickertape_mmi() -> Dict[str, Any]:
+    """Live Tickertape India Market Mood Index (MMI) with FII, VIX, Skew, TRIN & Momentum."""
+    return await asyncio.to_thread(fetch_tickertape_mmi_sync)
+
+
+@router.get("/api/tickertape/stock/{symbol}")
+async def get_tickertape_stock(symbol: str) -> Dict[str, Any]:
+    """Live Tickertape stock ratios vs industry P/E, 6Q institutional holdings & peer comparison."""
+    sym = _validate_symbol(symbol)
+    return await asyncio.to_thread(fetch_tickertape_stock_sync, sym)
+
+
+@router.get("/api/tickertape/screener")
+async def get_tickertape_screener(
+    sort_by: str = Query("mrktCapf"),
+    max_pe: Optional[float] = None,
+    min_roe: Optional[float] = None,
+    sector: Optional[str] = None,
+    count: int = Query(80, ge=10, le=150),
+) -> Dict[str, Any]:
+    """Live Tickertape NSE stock screener with P/E, ROE, EPS Growth, Div Yield & 52W return."""
+    return await asyncio.to_thread(
+        fetch_tickertape_screener_sync,
+        sort_by=sort_by,
+        max_pe=max_pe,
+        min_roe=min_roe,
+        sector=sector,
+        count=count,
+    )
+
+
+@router.get("/api/analyzer/{symbol}")
+async def get_complete_market_analysis(symbol: str, interval: str = "5m") -> Dict[str, Any]:
+    """Complete 360-degree Market Analyzer uniting Technicals, AI Movement, Tickertape, Yahoo, Fiscal & Alerts."""
+    sym = _validate_symbol(symbol)
+    is_indian = sym.upper().endswith((".NS", ".BO"))
+    try:
+        stock_task = build_stock_analysis_data(symbol=sym, interval=interval, force=False)
+        tt_task = asyncio.to_thread(fetch_tickertape_stock_sync, sym)
+        mmi_task = asyncio.to_thread(fetch_tickertape_mmi_sync)
+        yf_task = fetch_stock_fundamentals(sym)
+        if is_indian:
+            stock_data, tt_data, mmi_data, yf_data, sc_data = await asyncio.gather(
+                stock_task, tt_task, mmi_task, yf_task, fetch_screener(sym)
+            )
+        else:
+            stock_data, tt_data, mmi_data, yf_data = await asyncio.gather(
+                stock_task, tt_task, mmi_task, yf_task
+            )
+            sc_data = {"available": False}
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    fiscal = build_fiscal_scorecard(sym, tv_data=stock_data.get("tradingview_ta"), screener_data=sc_data)
+    return build_complete_market_analysis(
+        symbol=sym,
+        stock_data=stock_data,
+        tickertape=tt_data,
+        mmi=mmi_data,
+        yahoo_fund=yf_data,
+        fiscal=fiscal,
+        tv_ta=stock_data.get("tradingview_ta"),
+        screener_in=sc_data,
+    )
 
 
 @router.get("/api/screener/{symbol}")

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Award, Bell, Flame, Globe, Radar, RefreshCw, Search, SlidersHorizontal, TrendingDown, TrendingUp, Zap } from "lucide-react";
-import { apiJson } from "../hooks/useApi";
+import { apiJson, safeExternalUrl } from "../hooks/useApi";
 import Sparkline from "./Sparkline";
 import SymbolLogo from "./SymbolLogo";
 
@@ -80,7 +80,13 @@ export default function ScannerView({
   loading,
   initialRegion = "ALL",
 }) {
-  const [viewMode, setViewMode] = useState("opportunities"); // "opportunities" | "intraday"
+  const [viewMode, setViewMode] = useState("opportunities"); // "opportunities" | "tickertape" | "intraday"
+  const [ttRes, setTtRes] = useState(null);
+  const [ttLoading, setTtLoading] = useState(false);
+  const [ttSort, setTtSort] = useState("mrktCapf");
+  const [ttMaxPe, setTtMaxPe] = useState("");
+  const [ttMinRoe, setTtMinRoe] = useState("");
+  const [ttQ, setTtQ] = useState("");
   const [region, setRegion] = useState(initialRegion);
   const [category, setCategory] = useState("ALL");
   const [sector, setSector] = useState("ALL");
@@ -123,6 +129,27 @@ export default function ScannerView({
   useEffect(() => {
     loadFullScreener(region, false);
   }, [region, loadFullScreener]);
+
+  const loadTickertapeScreener = useCallback(async (sort = ttSort, peMax = ttMaxPe, roeMin = ttMinRoe) => {
+    setTtLoading(true);
+    try {
+      const p = new URLSearchParams({ sort_by: sort, count: "100" });
+      if (peMax !== "") p.set("max_pe", peMax);
+      if (roeMin !== "") p.set("min_roe", roeMin);
+      const d = await apiJson(`/api/tickertape/screener?${p.toString()}`);
+      if (d) setTtRes(d);
+    } catch {
+      // ignore transient error
+    } finally {
+      setTtLoading(false);
+    }
+  }, [ttSort, ttMaxPe, ttMinRoe]);
+
+  useEffect(() => {
+    if (viewMode === "tickertape" && !ttRes) {
+      loadTickertapeScreener();
+    }
+  }, [viewMode, ttRes, loadTickertapeScreener]);
 
   const allOppItems = screenerRes?.items || [];
   const summary = screenerRes?.summary || {};
@@ -190,6 +217,12 @@ export default function ScannerView({
             <Globe size={13} /> P/E Potential &amp; Recommendations ({allOppItems.length})
           </button>
           <button
+            className={`btn btn-sm ${viewMode === "tickertape" ? "btn-primary" : ""}`}
+            onClick={() => setViewMode("tickertape")}
+          >
+            <Award size={13} /> Tickertape Screener ({ttRes?.count ?? "Live"})
+          </button>
+          <button
             className={`btn btn-sm ${viewMode === "intraday" ? "btn-primary" : ""}`}
             onClick={() => setViewMode("intraday")}
           >
@@ -198,10 +231,16 @@ export default function ScannerView({
         </div>
         <button
           className="btn btn-sm"
-          onClick={() => (viewMode === "opportunities" ? loadFullScreener(region, true) : onRefresh?.())}
-          disabled={loading || loadingOpp}
+          onClick={() =>
+            viewMode === "opportunities"
+              ? loadFullScreener(region, true)
+              : viewMode === "tickertape"
+              ? loadTickertapeScreener(ttSort, ttMaxPe, ttMinRoe)
+              : onRefresh?.()
+          }
+          disabled={loading || loadingOpp || ttLoading}
         >
-          <RefreshCw size={13} /> {loadingOpp ? "Scanning..." : "Rescan Live"}
+          <RefreshCw size={13} /> {loadingOpp || ttLoading ? "Scanning..." : "Rescan Live"}
         </button>
       </div>
 
@@ -608,6 +647,143 @@ export default function ScannerView({
             )}
           </div>
         </>
+      ) : viewMode === "tickertape" ? (
+        <div className="card">
+          <div className="card-header" style={{ flexWrap: "wrap", gap: 8 }}>
+            <div>
+              <div className="card-title">
+                <Award size={15} className="cyan" />
+                Tickertape Live NSE Screener (P/E · P/B · ROE · EPS Growth · Div Yield · 52W)
+              </div>
+              <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 2 }}>
+                Direct live query from Tickertape public screener API with real institutional metrics.
+              </div>
+            </div>
+          </div>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              loadTickertapeScreener(ttSort, ttMaxPe, ttMinRoe);
+            }}
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(135px, 1fr))",
+              gap: 8,
+              background: "var(--bg-root)",
+              border: "1px solid var(--border)",
+              borderRadius: 8,
+              padding: "9px 10px",
+              marginBottom: 12,
+              alignItems: "end",
+            }}
+          >
+            <div>
+              <label htmlFor="tt-q" className="metric-label">Filter Ticker / Name</label>
+              <input id="tt-q" className="input-field" style={{ width: "100%" }} placeholder="RELIANCE, TCS..." value={ttQ} onChange={(e) => setTtQ(e.target.value)} />
+            </div>
+            <div>
+              <label htmlFor="tt-sort" className="metric-label">Sort By</label>
+              <select id="tt-sort" className="input-field" style={{ width: "100%" }} value={ttSort} onChange={(e) => { setTtSort(e.target.value); loadTickertapeScreener(e.target.value, ttMaxPe, ttMinRoe); }}>
+                <option value="mrktCapf">Largest Market Cap</option>
+                <option value="pe_low">Lowest P/E</option>
+                <option value="roe">Highest ROE %</option>
+                <option value="epsg">Highest EPS Growth %</option>
+                <option value="divDps">Highest Dividend Yield</option>
+                <option value="pr1d">Top 1D Gainers</option>
+                <option value="52w_low">Biggest 52W Pullback</option>
+                <option value="52w_high">Top 52W Performers</option>
+              </select>
+            </div>
+            <div>
+              <label htmlFor="tt-pe" className="metric-label">Max P/E</label>
+              <input id="tt-pe" type="number" step="1" min="1" className="input-field mono" style={{ width: "100%" }} placeholder="e.g. 25" value={ttMaxPe} onChange={(e) => setTtMaxPe(e.target.value)} />
+            </div>
+            <div>
+              <label htmlFor="tt-roe" className="metric-label">Min ROE %</label>
+              <input id="tt-roe" type="number" step="1" className="input-field mono" style={{ width: "100%" }} placeholder="e.g. 15" value={ttMinRoe} onChange={(e) => setTtMinRoe(e.target.value)} />
+            </div>
+            <button type="submit" className="btn btn-primary btn-sm" style={{ height: 31 }} disabled={ttLoading}>
+              {ttLoading ? "Querying..." : "Apply Tickertape Filter"}
+            </button>
+          </form>
+
+          <div style={{ overflowX: "auto" }}>
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Stock</th>
+                  <th>Sector</th>
+                  <th>LTP (₹)</th>
+                  <th>1D %</th>
+                  <th>MCap (Cr)</th>
+                  <th>P/E · P/B</th>
+                  <th>ROE %</th>
+                  <th>EPS Gr %</th>
+                  <th>Div %</th>
+                  <th>52W %</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(ttRes?.items || [])
+                  .filter((it) => {
+                    const ql = ttQ.trim().toLowerCase();
+                    if (!ql) return true;
+                    return it.ticker.toLowerCase().includes(ql) || it.name.toLowerCase().includes(ql) || it.sector.toLowerCase().includes(ql);
+                  })
+                  .map((it) => {
+                    const pos = (it.pct_change ?? 0) >= 0;
+                    const r52Pos = (it.ret_52w_pct ?? 0) >= 0;
+                    return (
+                      <tr key={it.symbol}>
+                        <td>
+                          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                            <SymbolLogo symbol={it.symbol} name={it.name} size={22} radius={5} />
+                            <div>
+                              <button type="button" style={{ background: "none", border: "none", padding: 0, color: "var(--cyan)", fontWeight: 700, cursor: "pointer" }} onClick={() => onSelectStock?.(it.symbol)}>
+                                {it.ticker}
+                              </button>
+                              <div style={{ fontSize: 10, color: "var(--text-muted)" }}>{it.name}</div>
+                            </div>
+                          </div>
+                        </td>
+                        <td style={{ fontSize: 10.5 }}>{it.sector}</td>
+                        <td className="mono" style={{ fontWeight: 700 }}>{it.price != null ? `₹${it.price.toLocaleString("en-IN")}` : "—"}</td>
+                        <td className={`mono ${pos ? "pos" : "neg"}`} style={{ fontWeight: 700 }}>{it.pct_change != null ? `${pos ? "+" : ""}${it.pct_change}%` : "—"}</td>
+                        <td className="mono" style={{ fontSize: 10.5 }}>{it.market_cap_cr != null ? `₹${Number(it.market_cap_cr).toLocaleString("en-IN")}` : "—"}</td>
+                        <td className="mono" style={{ fontSize: 10.5 }}>{it.pe ?? "—"} / {it.pb ?? "—"}</td>
+                        <td className="mono">{it.roe_pct != null ? `${it.roe_pct}%` : "—"}</td>
+                        <td className={`mono ${(it.eps_growth_pct ?? 0) >= 0 ? "pos" : "neg"}`}>{it.eps_growth_pct != null ? `${it.eps_growth_pct}%` : "—"}</td>
+                        <td className="mono">{it.div_yield_pct != null ? `${it.div_yield_pct}%` : "—"}</td>
+                        <td className={`mono ${r52Pos ? "pos" : "neg"}`}>{it.ret_52w_pct != null ? `${r52Pos ? "+" : ""}${it.ret_52w_pct}%` : "—"}</td>
+                        <td>
+                          <div style={{ display: "flex", gap: 4 }}>
+                            <button className="btn btn-sm" onClick={() => onSelectStock?.(it.symbol)}>Chart</button>
+                            {onQuickAlert && it.price != null && (
+                              <button className="btn btn-sm" aria-label={`Set alert for ${it.symbol}`} onClick={() => onQuickAlert(it.symbol, it.price, "INR", it.name)}>
+                                <Bell size={11} className="amber" />
+                              </button>
+                            )}
+                            {safeExternalUrl(it.url) && (
+                              <a className="btn btn-sm" href={safeExternalUrl(it.url)} target="_blank" rel="noopener noreferrer" style={{ textDecoration: "none" }}>
+                                TT
+                              </a>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+              </tbody>
+            </table>
+            {!ttLoading && (ttRes?.items || []).length === 0 && (
+              <div style={{ padding: 16, textAlign: "center", color: "var(--text-muted)", fontSize: 12 }}>
+                Tickertape screener returned no matching stocks for these filters.
+              </div>
+            )}
+          </div>
+        </div>
       ) : (
         <div className="card">
           <div className="card-header" style={{ flexWrap: "wrap" }}>

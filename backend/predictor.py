@@ -826,8 +826,43 @@ def run_ml_prediction(
     close_move_pct = (proj_close - session_price) / max(session_price, 1e-6) * 100.0
     anchor_move_pct = (anc_close - anchor_price) / max(anchor_price, 1e-6) * 100.0
 
+    # Calibrated directional probability & sub-model agreement from residual spread
+    from math import erf, sqrt
+    model_vals = [float(v) for v in (model_breakdown or {}).values() if isinstance(v, (int, float))]
+    if model_vals:
+        sign_target = 1 if close_move_pct >= 0 else -1
+        agree_count = sum(1 for v in model_vals if (1 if v >= 0 else -1) == sign_target)
+        model_agreement_pct = round((agree_count / len(model_vals)) * 100.0, 1)
+    else:
+        model_agreement_pct = 50.0
+
+    eff_sigma = max(mae_pct * 1.25, bar_vol * 100.0 * max(1.0, np.sqrt(max(t_rem_now, 0.15) * 6.0)), 0.18)
+    z_score = float(np.clip(close_move_pct / eff_sigma, -3.0, 3.0))
+    up_prob_pct = round(50.0 * (1.0 + erf(z_score / sqrt(2.0))), 1)
+    up_prob_pct = max(5.0, min(95.0, up_prob_pct))
+    down_prob_pct = round(100.0 - up_prob_pct, 1)
+    beats_base = bool((validation_summary or {}).get("beats_baseline"))
+    if beats_base and model_agreement_pct >= 75.0 and abs(close_move_pct) >= 0.3:
+        conf_band = "HIGH"
+    elif model_agreement_pct >= 55.0 and (beats_base or abs(close_move_pct) >= 0.2):
+        conf_band = "MODERATE"
+    else:
+        conf_band = "LOW"
+    movement_summary = {
+        "direction": "UP" if close_move_pct > 0.12 else ("DOWN" if close_move_pct < -0.12 else "SIDEWAYS"),
+        "expected_move_pct": round(close_move_pct, 2),
+        "up_probability_pct": up_prob_pct,
+        "down_probability_pct": down_prob_pct,
+        "model_agreement_pct": model_agreement_pct,
+        "sub_models_count": len(model_vals),
+        "confidence_band": conf_band,
+        "beats_baseline": beats_base,
+        "note": "Directional probability estimated from model residual spread — not a guarantee.",
+    }
+
     result = {
         "model": model_used,
+        "movement_summary": movement_summary,
         "walk_forward_accuracy_pct": round(dir_accuracy, 1),
         "walk_forward_mae_pct": round(mae_pct, 3),
         "expected_move_pct": round(close_move_pct, 2),

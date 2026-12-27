@@ -7,6 +7,7 @@ import SectorImage from "../components/SectorImage";
 import TradingChart from "../components/TradingChart";
 import KeyLevelsLadder from "../components/KeyLevelsLadder";
 import AiInsightsPanel from "../components/AiInsightsPanel";
+import MarketAnalyzerPanel from "../components/MarketAnalyzerPanel";
 import ScreenerToolsPanel from "../components/ScreenerToolsPanel";
 import { apiJson } from "../hooks/useApi";
 
@@ -31,6 +32,7 @@ export default function TerminalPage({
   selectedStrategy,
   setSelectedStrategy,
   screenerData,
+  tickertapeData,
   yahooFundamentals,
   fiscalData,
   tvFallback,
@@ -39,6 +41,7 @@ export default function TerminalPage({
   onRefreshStock,
   onQuickExecute,
   onQuickAlert,
+  onCreateAlert,
   onOpenUsScreener,
 }) {
   return (
@@ -378,6 +381,25 @@ export default function TerminalPage({
                       </div>
                     </div>
 
+                    {pred.movement_summary && (
+                      <div style={{ background: "rgba(6,182,212,0.06)", border: "1px solid rgba(6,182,212,0.25)", borderRadius: 6, padding: "6px 8px", fontSize: 10.5 }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                          <span style={{ fontWeight: 700, color: "var(--cyan)" }}>
+                            AI Direction Probability ({pred.movement_summary.confidence_band} CONF.)
+                          </span>
+                          <span className="mono">
+                            <strong className="pos">UP {pred.movement_summary.up_probability_pct}%</strong>
+                            {" · "}
+                            <strong className="neg">DN {pred.movement_summary.down_probability_pct}%</strong>
+                          </span>
+                        </div>
+                        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 9.5, color: "var(--text-muted)", marginTop: 3 }}>
+                          <span>Model Agreement: <strong className="mono">{pred.movement_summary.model_agreement_pct}%</strong> ({pred.movement_summary.sub_models_count} models)</span>
+                          <span>MAE: <strong className="mono">{pred.walk_forward_mae_pct}%</strong></span>
+                        </div>
+                      </div>
+                    )}
+
                     {pred.anchor_0930 && (
                       <div style={{ background: "var(--bg-panel)", border: "1px solid rgba(34,211,238,0.28)", borderRadius: 6, padding: "6px 8px", fontSize: 10.5 }}>
                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 3 }}>
@@ -456,6 +478,34 @@ export default function TerminalPage({
                   className="btn"
                   style={{ padding: "9px 10px" }}
                   onClick={async () => {
+                    if (onCreateAlert) {
+                      try {
+                        await onCreateAlert({
+                          symbol: stockData.symbol,
+                          name: stockData.name,
+                          currency: stockData.currency,
+                          condition: bp.direction === "LONG" ? "ABOVE" : "BELOW",
+                          target_price: bp.target_1,
+                          baseline_price: stockData.price,
+                          note: `AI Blueprint Target 1 (${bp.action})`,
+                          notify_browser: true,
+                        });
+                        await onCreateAlert({
+                          symbol: stockData.symbol,
+                          name: stockData.name,
+                          currency: stockData.currency,
+                          condition: bp.direction === "LONG" ? "BELOW" : "ABOVE",
+                          target_price: bp.stop_loss,
+                          baseline_price: stockData.price,
+                          note: `AI Blueprint Stop-Loss (${bp.action})`,
+                          notify_browser: true,
+                        });
+                        alert(`Created Target 1 & Stop-Loss price alerts for ${stockData.symbol}.`);
+                      } catch (err) {
+                        alert(err.message);
+                      }
+                      return;
+                    }
                     try {
                       await apiJson("/api/connectors/broadcast-signal", {
                         method: "POST",
@@ -476,7 +526,7 @@ export default function TerminalPage({
                     }
                   }}
                 >
-                  Broadcast Alert
+                  Alert AI Levels
                 </button>
               </div>
 
@@ -520,13 +570,21 @@ export default function TerminalPage({
 
       <AiInsightsPanel insights={stockData?.ai_insights} currencySymbol={stockData?.currency === "USD" ? "$" : "₹"} />
 
+      <MarketAnalyzerPanel
+        symbol={stockData?.symbol || activeSymbol}
+        interval={interval}
+        onCreateAlert={onCreateAlert}
+      />
+
       <ScreenerToolsPanel
         symbol={stockData?.symbol || activeSymbol}
         screenerData={screenerData}
+        tickertapeData={tickertapeData}
         yahooFundamentals={yahooFundamentals}
         tradingviewTa={stockData?.tradingview_ta || tvFallback}
         fiscalScorecard={fiscalData}
         tools={stockData?.tools}
+        onSelectSymbol={onSelectSymbol}
       />
     </>
   );
