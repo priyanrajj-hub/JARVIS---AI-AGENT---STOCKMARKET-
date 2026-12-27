@@ -1,23 +1,24 @@
 # J.A.R.V.I.S. AI Stock Market Predictor
 
-> Educational real-time Indian (NSE/BSE), US equities, Gold & Silver per gram, and crypto futures terminal with Early-Warning Signals, 52-Week Low Screener, Purged Walk-Forward Backtesting, and Numerically Grounded RAG Co-Pilot (paper trading only; not SEBI-registered investment advice).
+> Educational real-time Indian (NSE/BSE), US equities (258 stocks & ETFs), Gold & Silver per gram, and crypto futures terminal with Early-Warning Signals, Tickertape & US Sector Peers, Purged Walk-Forward Backtesting, Persistent Price Alerts, and Numerically Grounded RAG Co-Pilot (paper trading only; not SEBI-registered investment advice).
 
-Author: Priyanraj J (`priyanrajj-hub`)
-Website: https://jarvis-ai-stockmarket.vercel.app/
-Repository: https://github.com/priyanrajj-hub/JARVIS---AI-AGENT---STOCKMARKET-
+- [Live Terminal](https://jarvis-ai-stockmarket.vercel.app/)
+- [GitHub Repository](https://github.com/priyanrajj-hub/JARVIS---AI-AGENT---STOCKMARKET-)
+- [Sitemap](https://jarvis-ai-stockmarket.vercel.app/sitemap.xml)
+- [ARD Catalog](https://jarvis-ai-stockmarket.vercel.app/.well-known/ard.json)
 
-## Public Read-Only Endpoints
+## Public Read-Only API Endpoints
 
-- `GET /api/health` — Service status, runtime, LangChain provider availability, and live feed health.
-- `GET /api/ready` — Readiness probe checking database, universe size, and market session state.
-- `GET /api/market/overview` — Live Nifty 50, Sensex, Bank Nifty, US indices, Gold/Silver per gram, Fear & Greed, and breadth.
-- `GET /api/sectors` — 15 NSE sectors ranked by weighted % change with Nifty contribution.
-- `GET /api/scanner` — Intraday stock scanner filtered by sector, volatility, momentum, or Nifty 50 membership.
-- `GET /api/stock/{symbol}?interval=5m` — OHLCV series, technicals (VWAP/EMA/CPR/RSI/ATR/ORB), ML/DL forecast cone, and trade blueprint.
-- `GET /api/backtest/{symbol}?days=30` — Cost-aware vectorized backtest vs Buy-and-Hold and purged TimeSeriesSplit validation.
-- `GET /api/market/early-warning` — Cross-asset early-warning regime and smoke detector.
-- `GET /api/news/macro?symbol=^NSEI` — Aggregated market, central bank, and policy RSS headlines.
-- `GET /api/connectors` — Status of zero-key feeds and env-only optional integrations.
+- [Health](https://jarvis-ai-stockmarket.vercel.app/api/health) — Service status, runtime, LangChain provider availability, and live feed health.
+- [Market Overview](https://jarvis-ai-stockmarket.vercel.app/api/market/overview) — Live Nifty 50, Sensex, Bank Nifty, US indices, Gold/Silver per gram, Fear & Greed, and breadth.
+- [Early Warning & Tickertape MMI](https://jarvis-ai-stockmarket.vercel.app/api/market/early-warning) — Cross-asset regime, smoke detector, and Tickertape Market Mood Index.
+- [India 15 Sectors](https://jarvis-ai-stockmarket.vercel.app/api/sectors) — 15 NSE sectors ranked by weighted % change with Nifty contribution.
+- [US 11 GICS Sectors](https://jarvis-ai-stockmarket.vercel.app/api/us/sectors) — 258 US stocks/ETFs aggregated across GICS sectors and ETFs.
+- [US Ratio Screener](https://jarvis-ai-stockmarket.vercel.app/api/us/screener) — Live US P/E, Forward P/E, compression, P/B, dividend yield, and 52W low screener.
+- [Tickertape NSE Screener](https://jarvis-ai-stockmarket.vercel.app/api/tickertape/screener) — Live NSE screener with P/E, ROE, EPS growth, dividend yield, and MCap filters.
+- [360° Market Analyzer](https://jarvis-ai-stockmarket.vercel.app/api/analyzer/RELIANCE.NS) — 5-pillar synthesis combining Technicals, AI Movement, Peer Valuation, Flows, and Smart Alerts.
+- [Backtester](https://jarvis-ai-stockmarket.vercel.app/api/backtest/RELIANCE.NS?days=30) — Cost-aware vectorized backtest vs Buy-and-Hold and purged TimeSeriesSplit validation.
+- [Macro News](https://jarvis-ai-stockmarket.vercel.app/api/news/macro?symbol=^NSEI) — Aggregated market, central bank, and policy RSS headlines.
 
 ## Disclaimer
 

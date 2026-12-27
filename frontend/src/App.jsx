@@ -414,19 +414,36 @@ export default function App() {
   };
 
   const handleUpdateAlertStatus = async (id, status) => {
-    const res = await apiJson(`/api/alerts/${id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ status }),
-    });
-    if (res.alert) {
-      setAlerts((prev) => prev.map((a) => (a.id === id ? { ...a, ...res.alert } : a)));
+    try {
+      const res = await apiJson(`/api/alerts/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status }),
+      });
+      if (res.alert) {
+        setAlerts((prev) => prev.map((a) => (a.id === id ? { ...a, ...res.alert } : a)));
+      }
+    } catch {
+      // Serverless /tmp container recycle: update locally and re-sync.
+      setAlerts((prev) => {
+        const next = prev.map((a) => (a.id === id ? { ...a, status } : a));
+        apiJson("/api/alerts/sync", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ alerts: next }),
+        }).catch(() => {});
+        return next;
+      });
     }
   };
 
   const handleDeleteAlert = async (id) => {
-    await apiJson(`/api/alerts/${id}`, { method: "DELETE" });
     setAlerts((prev) => prev.filter((a) => a.id !== id));
+    try {
+      await apiJson(`/api/alerts/${id}`, { method: "DELETE" });
+    } catch {
+      // Ignore 404 when a different ephemeral serverless container handles DELETE.
+    }
   };
 
   const openQuickAlert = (symbol, price, currency = "INR", name = "") => {

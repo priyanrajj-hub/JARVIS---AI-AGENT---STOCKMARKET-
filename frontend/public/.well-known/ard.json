@@ -1,0 +1,39 @@
+{
+  "name": "J.A.R.V.I.S. AI Stock Market Predictor",
+  "description": "Educational real-time NSE/BSE, US equities (258 stocks/ETFs), Gold & Silver per gram, and crypto futures analytics terminal with Tickertape & US sector peer intelligence, purged walk-forward backtesting, and price alerts.",
+  "url": "https://jarvis-ai-stockmarket.vercel.app/",
+  "documentation": "https://jarvis-ai-stockmarket.vercel.app/llms.txt",
+  "version": "2.2.0",
+  "entries": [
+    {
+      "name": "Market Overview",
+      "url": "https://jarvis-ai-stockmarket.vercel.app/api/market/overview",
+      "type": "api",
+      "description": "Live Nifty 50, Sensex, Bank Nifty, US indices, Gold/Silver per gram, Fear & Greed, and breadth."
+    },
+    {
+      "name": "360 Market Analyzer",
+      "url": "https://jarvis-ai-stockmarket.vercel.app/api/analyzer/RELIANCE.NS",
+      "type": "api",
+      "description": "5-pillar analysis uniting Technicals, AI Movement, Peer Valuation, Institutional Flow, and Smart Alerts."
+    },
+    {
+      "name": "US GICS Sectors",
+      "url": "https://jarvis-ai-stockmarket.vercel.app/api/us/sectors",
+      "type": "api",
+      "description": "Aggregated 11 GICS US sectors + ETFs across 258 US stocks and ETFs."
+    },
+    {
+      "name": "Tickertape Live Screener",
+      "url": "https://jarvis-ai-stockmarket.vercel.app/api/tickertape/screener",
+      "type": "api",
+      "description": "Live NSE stock screener with P/E, P/B, ROE, EPS growth, and MCap filters."
+    },
+    {
+      "name": "Service Health",
+      "url": "https://jarvis-ai-stockmarket.vercel.app/api/health",
+      "type": "api",
+      "description": "Health, runtime, LangChain provider availability, and live feed diagnostics."
+    }
+  ]
+}

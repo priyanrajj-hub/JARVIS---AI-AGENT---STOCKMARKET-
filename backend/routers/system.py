@@ -31,7 +31,7 @@ _ALLOWED_LOGO_TYPES = {
     "image/bmp",
 }
 _LOGO_HEADERS = {
-    "Cache-Control": "public, max-age=2592000, immutable",
+    "Cache-Control": "public, max-age=2592000, s-maxage=2592000, immutable",
     "X-Content-Type-Options": "nosniff",
     "Content-Security-Policy": "default-src 'none'; sandbox",
 }
@@ -82,7 +82,7 @@ async def proxy_company_logo(
     ]
     for url in urls:
         try:
-            resp = await asyncio.to_thread(cffi_requests.get, url, timeout=1.8)
+            resp = await asyncio.to_thread(cffi_requests.get, url, timeout=1.1)
             if resp.status_code == 200 and resp.content and 120 < len(resp.content) <= 524288:
                 ctype = resp.headers.get("content-type", "").split(";")[0].strip().lower()
                 if ctype not in _ALLOWED_LOGO_TYPES:

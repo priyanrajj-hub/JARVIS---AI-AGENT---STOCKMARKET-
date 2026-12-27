@@ -28,6 +28,20 @@ export default function LiveHomePulse({
     banknifty && { ...banknifty, accent: "#a78bfa", subtitle: "NSE Bank" },
   ].filter(Boolean);
 
+  // Reserve exact vertical height before overview arrives to keep CLS near 0.
+  if (indexCards.length === 0 && !goldLive && !silverLive) {
+    return (
+      <div style={{ display: "flex", flexDirection: "column", gap: 8 }} aria-hidden="true">
+        <div className="pulse-grid-5">
+          {[0, 1, 2, 3, 4].map((i) => (
+            <div key={i} className="card skeleton-box" style={{ height: 68, opacity: 0.38 }} />
+          ))}
+        </div>
+        <div className="card skeleton-box" style={{ height: 36, opacity: 0.3 }} />
+      </div>
+    );
+  }
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
       {/* Row 1: Symmetrical 5-Card Benchmark & Bullion Strip */}

@@ -52,7 +52,9 @@ export default function BacktestPanel({ symbol = "RELIANCE.NS" }) {
           <div>
             <div className="card-title">
               <LineChart size={15} className="cyan" />
-              Vectorized Backtest (Net of NSE Charges &amp; Slippage) — {symbol}
+              {symbol.toUpperCase().endsWith(".NS") || symbol.toUpperCase().endsWith(".BO")
+                ? `Vectorized Backtest (Net of NSE Charges & Slippage) — ${symbol}`
+                : `Vectorized Backtest (Net of Est. Charges & Slippage) — ${symbol}`}
             </div>
             <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 2 }}>
               EMA9/21 + RSI14 signal shifted by 1 bar vs passive Buy-and-Hold · {data?.bars_tested || 0} bars evaluated

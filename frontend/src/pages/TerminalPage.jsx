@@ -69,7 +69,7 @@ export default function TerminalPage({
             <div style={{ display: "flex", alignItems: "center", gap: 11 }}>
               <SymbolLogo symbol={stockData?.symbol || activeSymbol} name={stockData?.name} size={34} radius={8} />
               <div>
-                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                   <h1 style={{ fontSize: 18, fontWeight: 800, margin: 0, lineHeight: 1.2 }}>{stockData?.symbol || activeSymbol}</h1>
                   {stockData?.sector_name && (
                     <span className="badge badge-cyan" style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>

@@ -429,6 +429,7 @@ export default function SymbolLogo({
         alt={symbol || name || "logo"}
         width={size}
         height={size}
+        loading="lazy"
         onLoad={() => setLoaded(true)}
         onError={() => {
           setLoaded(false);
