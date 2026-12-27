@@ -11,7 +11,19 @@ import MarketAnalyzerPanel from "../components/MarketAnalyzerPanel";
 import ScreenerToolsPanel from "../components/ScreenerToolsPanel";
 import { apiJson } from "../hooks/useApi";
 
-const INTERVALS = ["1m", "5m", "15m", "1h", "1d"];
+const INTRADAY_INTERVALS = [
+  { id: "1m", label: "1m", title: "1 Minute Candles" },
+  { id: "5m", label: "5m", title: "5 Minute Candles" },
+  { id: "15m", label: "15m", title: "15 Minute Candles" },
+  { id: "1h", label: "1h", title: "1 Hour Candles" },
+];
+const RANGE_INTERVALS = [
+  { id: "1d", label: "1D", title: "Daily Candles (2Y History)" },
+  { id: "1mo", label: "1MO", title: "1 Month (Hourly)" },
+  { id: "3mo", label: "3MO", title: "3 Months (Daily)" },
+  { id: "6mo", label: "6MO", title: "6 Months (Daily)" },
+  { id: "1y", label: "1Y", title: "1 Year (Daily)" },
+];
 
 export default function TerminalPage({
   overview,
@@ -102,16 +114,30 @@ export default function TerminalPage({
             )}
           </div>
 
-          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-            {INTERVALS.map((iv) => (
+          <div style={{ display: "flex", alignItems: "center", gap: 5, flexWrap: "wrap" }}>
+            {INTRADAY_INTERVALS.map((iv) => (
               <button
-                key={iv}
+                key={iv.id}
                 type="button"
-                className={`chip ${interval === iv ? "active" : ""}`}
-                onClick={() => setIntervalVal(iv)}
-                aria-label={`Select ${iv.toUpperCase()} interval`}
+                className={`chip ${interval === iv.id ? "active" : ""}`}
+                onClick={() => setIntervalVal(iv.id)}
+                title={iv.title}
+                aria-label={`Select ${iv.title}`}
               >
-                {iv.toUpperCase()}
+                {iv.label}
+              </button>
+            ))}
+            <span style={{ width: 1, height: 14, background: "var(--border-accent)", margin: "0 2px" }} aria-hidden="true" />
+            {RANGE_INTERVALS.map((iv) => (
+              <button
+                key={iv.id}
+                type="button"
+                className={`chip ${interval === iv.id ? "active" : ""}`}
+                onClick={() => setIntervalVal(iv.id)}
+                title={iv.title}
+                aria-label={`Select ${iv.title}`}
+              >
+                {iv.label}
               </button>
             ))}
             {onQuickAlert && (

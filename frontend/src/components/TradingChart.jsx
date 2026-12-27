@@ -8,6 +8,9 @@ export default function TradingChart({ stockData, overlays, liveCandle }) {
 
   useEffect(() => {
     if (!containerRef.current || !stockData?.series?.candles?.length) return;
+    const tf = stockData?.interval || "5m";
+    const isDailyBar = tf === "1d" || tf === "3mo" || tf === "6mo" || tf === "1y";
+    const isRangeView = tf === "1mo" || tf === "3mo" || tf === "6mo" || tf === "1y";
 
     const chart = createChart(containerRef.current, {
       width: containerRef.current.clientWidth,
@@ -29,21 +32,31 @@ export default function TradingChart({ stockData, overlays, liveCandle }) {
       },
       timeScale: {
         borderColor: "#1e293b",
-        timeVisible: true,
+        timeVisible: !isDailyBar,
         secondsVisible: false,
         rightOffset: 10,
       },
       localization: {
         timeFormatter: (timestamp) => {
           const d = new Date(timestamp * 1000);
-          return d.toLocaleString("en-IN", {
-            timeZone: "Asia/Kolkata",
-            month: "short",
-            day: "numeric",
-            hour: "2-digit",
-            minute: "2-digit",
-            hour12: false,
-          });
+          return d.toLocaleString(
+            "en-IN",
+            isDailyBar
+              ? {
+                  timeZone: "Asia/Kolkata",
+                  year: "numeric",
+                  month: "short",
+                  day: "numeric",
+                }
+              : {
+                  timeZone: "Asia/Kolkata",
+                  month: "short",
+                  day: "numeric",
+                  hour: "2-digit",
+                  minute: "2-digit",
+                  hour12: false,
+                }
+          );
         },
       },
     });
@@ -325,7 +338,12 @@ export default function TradingChart({ stockData, overlays, liveCandle }) {
 
     const totalBars = stockData.series.candles.length;
     const futureBars = overlays.forecast && stockData.prediction?.cone?.length ? stockData.prediction.cone.length : 0;
-    if (totalBars > 0 && futureBars > 0) {
+    if (isRangeView && totalBars > 0) {
+      chart.timeScale().setVisibleLogicalRange({
+        from: 0,
+        to: totalBars + futureBars + 3,
+      });
+    } else if (totalBars > 0 && futureBars > 0) {
       chart.timeScale().setVisibleLogicalRange({
         from: Math.max(0, totalBars - 80),
         to: totalBars + futureBars + 4,
@@ -367,9 +385,57 @@ export default function TradingChart({ stockData, overlays, liveCandle }) {
 
   const pred = stockData?.prediction;
   const currSym = stockData?.currency === "USD" ? "$" : "₹";
+  const candles = stockData?.series?.candles || [];
+  const tf = stockData?.interval || "5m";
+  const isRangeChart = tf === "1mo" || tf === "3mo" || tf === "6mo" || tf === "1y";
+  let periodStats = null;
+  if (isRangeChart && candles.length >= 2) {
+    const firstOpen = candles[0].open;
+    const lastClose = candles[candles.length - 1].close;
+    const pHigh = Math.max(...candles.map((c) => c.high));
+    const pLow = Math.min(...candles.map((c) => c.low));
+    const pDiff = lastClose - firstOpen;
+    const pPct = firstOpen ? (pDiff / firstOpen) * 100 : 0;
+    periodStats = {
+      label: tf.toUpperCase(),
+      bars: candles.length,
+      diff: pDiff,
+      pct: pPct,
+      high: pHigh,
+      low: pLow,
+    };
+  }
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      {periodStats && (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            flexWrap: "wrap",
+            gap: 8,
+            padding: "5px 10px",
+            background: "var(--bg-root)",
+            border: "1px solid var(--border)",
+            borderRadius: 7,
+            fontSize: 11,
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <span className="badge badge-cyan">{periodStats.label} RANGE</span>
+            <span className={`mono ${periodStats.pct >= 0 ? "pos" : "neg"}`} style={{ fontWeight: 800 }}>
+              {periodStats.pct >= 0 ? "▲ +" : "▼ "}
+              {periodStats.diff.toFixed(2)} ({periodStats.pct >= 0 ? "+" : ""}
+              {periodStats.pct.toFixed(2)}%)
+            </span>
+          </div>
+          <div className="mono" style={{ color: "var(--text-muted)", fontSize: 10.5 }}>
+            High {currSym}{periodStats.high.toFixed(2)} · Low {currSym}{periodStats.low.toFixed(2)} · {periodStats.bars} bars
+          </div>
+        </div>
+      )}
       <div
         ref={containerRef}
         style={{ width: "100%", height: 410, borderRadius: 8, overflow: "hidden" }}

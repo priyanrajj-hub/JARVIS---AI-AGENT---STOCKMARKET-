@@ -273,3 +273,46 @@ def test_us_feeds_and_nyse_tv_ticker(monkeypatch):
     assert len(hm["treemap"]) == 2
     assert len(hm["video_heavyweights"]) >= 2
     assert len(hm["scatter_points"]) == 3
+
+
+def test_extended_chart_ranges_and_horizons():
+    from datetime import datetime, timedelta, timezone
+    import pandas as pd
+    from backend.market_data import INTERVAL_RANGE_MAP, INTERVAL_YAHOO_MAP
+    from backend.predictor import INTERVAL_MINUTES, run_ml_prediction
+    from backend.technicals import compute_technicals
+
+    for tf, exp_range, exp_bar in [
+        ("1mo", "1mo", "1h"),
+        ("3mo", "3mo", "1d"),
+        ("6mo", "6mo", "1d"),
+        ("1y", "1y", "1d"),
+    ]:
+        assert INTERVAL_RANGE_MAP[tf] == exp_range
+        assert INTERVAL_YAHOO_MAP[tf] == exp_bar
+        assert tf in INTERVAL_MINUTES
+
+    ist = timezone(timedelta(hours=5, minutes=30))
+    start = datetime(2026, 8, 1, 9, 15, tzinfo=ist)
+    rows = []
+    for i in range(45):
+        dt = start + timedelta(days=i)
+        px = 100.0 + i * 0.5
+        rows.append({
+            "time": int(dt.timestamp()),
+            "open": px - 0.3,
+            "high": px + 1.0,
+            "low": px - 0.8,
+            "close": px,
+            "volume": 100000.0,
+            "dt_ist": dt,
+            "date_ist": dt.date(),
+        })
+    tech = compute_technicals(pd.DataFrame(rows), interval="3mo")
+    pred_3m = run_ml_prediction(tech["df"], interval="3mo", steps_ahead=24, symbol="", canonical_df=tech["df"])
+    assert [h["label"] for h in pred_3m["horizons"]] == ["+1D", "+3D", "+5D"]
+    assert pred_3m["cone"][1]["time"] - pred_3m["cone"][0]["time"] == 86400
+
+    pred_1m_range = run_ml_prediction(tech["df"], interval="1mo", steps_ahead=24, symbol="", canonical_df=tech["df"])
+    assert [h["label"] for h in pred_1m_range["horizons"]] == ["+1H", "+3H", "+6H"]
+    assert pred_1m_range["cone"][1]["time"] - pred_1m_range["cone"][0]["time"] == 3600

@@ -427,10 +427,10 @@ export default function SymbolLogo({
         height: size,
         minWidth: size,
         borderRadius: radius,
-        objectFit: "cover",
-        background: isLocalAsset ? "rgba(15, 23, 42, 0.45)" : "rgba(241, 245, 249, 0.94)",
+        objectFit: isLocalAsset ? "contain" : "cover",
+        background: isLocalAsset ? "rgba(15, 23, 42, 0.55)" : "rgba(241, 245, 249, 0.94)",
         padding: isLocalAsset ? 0 : 1,
-        border: "1px solid rgba(148, 163, 184, 0.22)",
+        border: "1px solid rgba(148, 163, 184, 0.28)",
         flexShrink: 0,
       }}
     />

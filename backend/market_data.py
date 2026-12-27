@@ -33,7 +33,7 @@ from .us_universe import US_SYMBOL_LOOKUP
 IST = timezone(timedelta(hours=5, minutes=30))
 T = TypeVar("T")
 
-# Valid Yahoo interval -> recommended range for multi-day CPR, RVOL & ML training
+# Valid timeframe key -> recommended Yahoo range for multi-day CPR, RVOL, swing & ML training
 INTERVAL_RANGE_MAP: Dict[str, str] = {
     "1m": "5d",
     "2m": "5d",
@@ -43,6 +43,18 @@ INTERVAL_RANGE_MAP: Dict[str, str] = {
     "60m": "3mo",
     "1h": "3mo",
     "1d": "2y",
+    "1mo": "1mo",
+    "3mo": "3mo",
+    "6mo": "6mo",
+    "1y": "1y",
+}
+
+# Maps user-facing timing range keys to the underlying Yahoo Finance bar interval
+INTERVAL_YAHOO_MAP: Dict[str, str] = {
+    "1mo": "1h",
+    "3mo": "1d",
+    "6mo": "1d",
+    "1y": "1d",
 }
 
 _EXECUTOR = ThreadPoolExecutor(max_workers=16)
@@ -407,6 +419,7 @@ def fetch_chart_sync(symbol: str, interval: str = "5m", range_override: Optional
     and ML feature training have full context.
     """
     interval = interval if interval in INTERVAL_RANGE_MAP else "5m"
+    yahoo_interval = INTERVAL_YAHOO_MAP.get(interval, interval)
     range_str = range_override or INTERVAL_RANGE_MAP[interval]
     cache_key = f"chart:{symbol}:{interval}:{range_str}"
     market = get_nse_market_status()
@@ -419,8 +432,8 @@ def fetch_chart_sync(symbol: str, interval: str = "5m", range_override: Optional
 
     encoded_sym = quote(symbol, safe="")
     urls = [
-        f"https://query1.finance.yahoo.com/v8/finance/chart/{encoded_sym}?interval={interval}&range={range_str}&includePrePost=false",
-        f"https://query2.finance.yahoo.com/v8/finance/chart/{encoded_sym}?interval={interval}&range={range_str}&includePrePost=false",
+        f"https://query1.finance.yahoo.com/v8/finance/chart/{encoded_sym}?interval={yahoo_interval}&range={range_str}&includePrePost=false",
+        f"https://query2.finance.yahoo.com/v8/finance/chart/{encoded_sym}?interval={yahoo_interval}&range={range_str}&includePrePost=false",
     ]
     raw = None
     last_exc: Optional[Exception] = None
@@ -438,7 +451,7 @@ def fetch_chart_sync(symbol: str, interval: str = "5m", range_override: Optional
         if raw is None and range_str == "60d" and not _is_yahoo_tripped():
             try:
                 candidate = _http_get_json(
-                    f"https://query1.finance.yahoo.com/v8/finance/chart/{encoded_sym}?interval={interval}&range=1mo&includePrePost=false",
+                    f"https://query1.finance.yahoo.com/v8/finance/chart/{encoded_sym}?interval={yahoo_interval}&range=1mo&includePrePost=false",
                     timeout=4,
                 )
                 if (candidate.get("chart") or {}).get("result"):
@@ -458,11 +471,11 @@ def fetch_chart_sync(symbol: str, interval: str = "5m", range_override: Optional
 
         fb_payload: Optional[Dict[str, Any]] = None
         for fb_fn in (
-            lambda: fetch_delta_crypto_chart(symbol, interval=interval),
-            lambda: fetch_moneycontrol_chart(symbol, interval=interval),
-            lambda: fetch_google_finance_chart(symbol, interval=interval),
-            lambda: fetch_nse_india_chart(symbol, interval=interval),
-            lambda: fetch_coingecko_ohlc_chart(symbol, interval=interval),
+            lambda: fetch_delta_crypto_chart(symbol, interval=yahoo_interval),
+            lambda: fetch_moneycontrol_chart(symbol, interval=yahoo_interval),
+            lambda: fetch_google_finance_chart(symbol, interval=yahoo_interval),
+            lambda: fetch_nse_india_chart(symbol, interval=yahoo_interval),
+            lambda: fetch_coingecko_ohlc_chart(symbol, interval=yahoo_interval),
         ):
             try:
                 fb_payload = fb_fn()
@@ -547,6 +560,7 @@ def fetch_chart_sync(symbol: str, interval: str = "5m", range_override: Optional
         "sector_id": lookup_meta.get("sector_id", "custom"),
         "sector_name": lookup_meta.get("sector_name", "Market Equity"),
         "interval": interval,
+        "bar_interval": yahoo_interval,
         "range": range_str,
         "price": round(live_price, 2),
         "prev_close": round(prev_close, 2),

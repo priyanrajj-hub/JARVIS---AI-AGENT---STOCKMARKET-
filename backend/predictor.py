@@ -40,7 +40,14 @@ INTERVAL_MINUTES = {
     "60m": 60,
     "1h": 60,
     "1d": 1440,
+    "1mo": 60,
+    "3mo": 1440,
+    "6mo": 1440,
+    "1y": 1440,
 }
+
+DAILY_CHART_INTERVALS = {"1d", "3mo", "6mo", "1y"}
+HOURLY_RANGE_INTERVALS = {"1mo"}
 
 # Bounded in-memory LRU cache keyed by (symbol, session_date, last_bar_epoch) to keep UI rock-steady
 _PRED_CACHE_MAX = 64
@@ -776,8 +783,11 @@ def run_ml_prediction(
     spread_low = min(q_low_ret - total_target_ret, -bar_vol * 1.1)
     spread_high = max(q_high_ret - total_target_ret, bar_vol * 1.1)
 
+    is_daily_bar = interval in DAILY_CHART_INTERVALS
+    is_hourly_range = interval in HOURLY_RANGE_INTERVALS
+
     # Cap projection span cleanly at remaining session bars when intraday
-    if interval != "1d" and t_rem_now > 0.02:
+    if not is_daily_bar and not is_hourly_range and t_rem_now > 0.02:
         rem_mins = max(INTERVAL_MINUTES.get(interval, 5), int(round(t_rem_now * 375.0)))
         bars_to_close = max(1, int(round(rem_mins / max(INTERVAL_MINUTES.get(interval, 5), 1))))
     else:
@@ -822,7 +832,15 @@ def run_ml_prediction(
         bars = max(1, round(minutes_target / max(INTERVAL_MINUTES.get(interval, 5), 1)))
         return min(steps_ahead - 1, bars - 1)
 
-    m1, m2, m3 = _idx(15), _idx(30), _idx(60)
+    if is_daily_bar:
+        m1, m2, m3 = 0, min(steps_ahead - 1, 2), min(steps_ahead - 1, 4)
+        h_labels = ("+1D", "+3D", "+5D")
+    elif is_hourly_range:
+        m1, m2, m3 = 0, min(steps_ahead - 1, 2), min(steps_ahead - 1, 5)
+        h_labels = ("+1H", "+3H", "+6H")
+    else:
+        m1, m2, m3 = _idx(15), _idx(30), _idx(60)
+        h_labels = ("+15m", "+30m", "+60m")
     close_move_pct = (proj_close - session_price) / max(session_price, 1e-6) * 100.0
     anchor_move_pct = (anc_close - anchor_price) / max(anchor_price, 1e-6) * 100.0
 
@@ -896,21 +914,21 @@ def run_ml_prediction(
         "smoke_alert": smoke_alert,
         "horizons": [
             {
-                "label": "+15m" if interval != "1d" else "+1D",
+                "label": h_labels[0],
                 "price": round(float(p50_arr[m1]), 2),
                 "low": round(float(p10_arr[m1]), 2),
                 "high": round(float(p90_arr[m1]), 2),
                 "pct": round((float(p50_arr[m1]) - last_price) / max(last_price, 1e-6) * 100.0, 2),
             },
             {
-                "label": "+30m" if interval != "1d" else "+3D",
+                "label": h_labels[1],
                 "price": round(float(p50_arr[m2]), 2),
                 "low": round(float(p10_arr[m2]), 2),
                 "high": round(float(p90_arr[m2]), 2),
                 "pct": round((float(p50_arr[m2]) - last_price) / max(last_price, 1e-6) * 100.0, 2),
             },
             {
-                "label": "+60m" if interval != "1d" else "+5D",
+                "label": h_labels[2],
                 "price": round(float(p50_arr[m3]), 2),
                 "low": round(float(p10_arr[m3]), 2),
                 "high": round(float(p90_arr[m3]), 2),
