@@ -76,6 +76,8 @@ export default function App() {
     return "IN";
   });
   const [usHeavyweights, setUsHeavyweights] = useState([]);
+  const [usHeatmapData, setUsHeatmapData] = useState(null);
+  const [usHeatmapLoading, setUsHeatmapLoading] = useState(false);
 
   // Stock Price Alerts (browser localStorage + backend SQLite sync)
   const [alerts, setAlerts] = useState(() => {
@@ -163,9 +165,22 @@ export default function App() {
     }
   }, [hwMarket, usHeavyweights.length]);
 
+  const loadUsHeatmaps = useCallback(async (force = false) => {
+    setUsHeatmapLoading(true);
+    try {
+      const data = await apiJson(`/api/us/heatmaps?force=${force}`);
+      if (data?.treemap) setUsHeatmapData(data);
+    } catch {
+      // ignore transient error
+    } finally {
+      setUsHeatmapLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
-    if (activeTab === "sectors" && sectors.length === 0) loadSectors(false);
-    else if (activeTab === "heatmaps" && !heatmapData) loadHeatmaps(false);
+    if (activeTab === "sectors_in" && sectors.length === 0) loadSectors(false);
+    else if (activeTab === "heatmaps_in" && !heatmapData) loadHeatmaps(false);
+    else if (activeTab === "heatmaps_us" && !usHeatmapData) loadUsHeatmaps(false);
     else if (activeTab === "connectors" && !connectorsData) loadConnectors();
     else if (activeTab === "sharks" && !sharksData) loadSharks(false);
     else if (activeTab === "scanner" && scannerItems.length === 0) loadScanner(scannerFilter, false);
@@ -587,11 +602,13 @@ export default function App() {
         <div className="nav-tabs" role="tablist">
           {[
             ["terminal", BarChart3, "Terminal"],
-            ["sectors", Layers, "Sectors"],
-            ["heatmaps", Flame, "Heatmaps"],
+            ["sectors_in", Layers, "IN Sectors"],
+            ["sectors_us", Layers, "US Sectors"],
+            ["heatmaps_in", Flame, "IN Heatmap"],
+            ["heatmaps_us", Flame, "US Heatmap"],
             ["sharks", Building2, "Quants"],
             ["backtest", Activity, "Backtest"],
-            ["scanner", Radar, "Screener & US"],
+            ["scanner", Radar, "Screener"],
             ["alerts", Bell, `Alerts (${alerts.filter((a) => a.status === "ACTIVE").length})`],
             ["paper", Briefcase, `Paper (${portfolio?.open_positions?.length || 0})`],
             ["news", Newspaper, "News"],
@@ -780,25 +797,59 @@ export default function App() {
               />
             )}
 
-            {activeTab === "sectors" && (
-              <Suspense fallback={<div className="skeleton-box card" style={{ padding: 20 }}>Loading Sectors…</div>}>
+            {activeTab === "sectors_in" && (
+              <Suspense fallback={<div className="skeleton-box card" style={{ padding: 20 }}>Loading India 15 NSE Sectors…</div>}>
                 <SectorHeatmap
+                  key="sectors-in"
                   sectors={sectors}
-                  initialRegion={hwMarket === "US" ? "US" : "IN"}
+                  lockedRegion="IN"
                   onSelectStock={handleSelectSymbol}
                   onRefresh={() => loadSectors(true)}
                 />
               </Suspense>
             )}
 
-            {activeTab === "heatmaps" && (
-              <Suspense fallback={<div className="skeleton-box card" style={{ padding: 20 }}>Loading Heatmaps &amp; Matrix…</div>}>
+            {activeTab === "sectors_us" && (
+              <Suspense fallback={<div className="skeleton-box card" style={{ padding: 20 }}>Loading US GICS Sectors…</div>}>
+                <SectorHeatmap
+                  key="sectors-us"
+                  sectors={sectors}
+                  lockedRegion="US"
+                  onSelectStock={handleSelectSymbol}
+                  onRefresh={() => loadSectors(true)}
+                />
+              </Suspense>
+            )}
+
+            {activeTab === "heatmaps_in" && (
+              <Suspense fallback={<div className="skeleton-box card" style={{ padding: 20 }}>Loading India NSE Heatmap…</div>}>
                 <HeatmapsHub
+                  key="heatmap-in"
+                  region="IN"
                   heatmapData={heatmapData}
                   niftyBenchmark={overview?.benchmarks?.[0]}
                   onSelectStock={handleSelectSymbol}
                   onRefresh={() => loadHeatmaps(true)}
                 />
+              </Suspense>
+            )}
+
+            {activeTab === "heatmaps_us" && (
+              <Suspense fallback={<div className="skeleton-box card" style={{ padding: 20 }}>Loading US Market Heatmap…</div>}>
+                {usHeatmapLoading && !usHeatmapData ? (
+                  <div className="skeleton-box card" style={{ height: 420, display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-muted)" }}>
+                    Building US GICS market-cap treemap across 258 equities…
+                  </div>
+                ) : (
+                  <HeatmapsHub
+                    key="heatmap-us"
+                    region="US"
+                    heatmapData={usHeatmapData}
+                    niftyBenchmark={overview?.us_indices?.[0]}
+                    onSelectStock={handleSelectSymbol}
+                    onRefresh={() => loadUsHeatmaps(true)}
+                  />
+                )}
               </Suspense>
             )}
 

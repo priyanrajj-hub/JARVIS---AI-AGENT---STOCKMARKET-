@@ -92,7 +92,18 @@ const HEATMAP_MODES = [
   { id: "3d", label: "3D Market Galaxy" },
 ];
 
-export default function HeatmapsHub({ heatmapData, niftyBenchmark, onSelectStock, onRefresh }) {
+export default function HeatmapsHub({ heatmapData, niftyBenchmark, onSelectStock, onRefresh, region = "IN" }) {
+  const isUs = region === "US";
+  const currSym = isUs ? "$" : "₹";
+  const idxLabel = isUs ? "US Market" : "Nifty 50";
+  const modeOptions = isUs
+    ? [
+        { id: "nifty50", label: "US Market-Cap Weightage" },
+        { id: "heavyweights", label: "Top-3 Core GICS Leaders" },
+        { id: "equal", label: "Equal Weight (GICS)" },
+        { id: "3d", label: "3D US Market Galaxy" },
+      ]
+    : HEATMAP_MODES;
   const [mode, setMode] = useState("nifty50");
   const [sectorFilter, setSectorFilter] = useState("all");
   const [hovered, setHovered] = useState(null);
@@ -174,10 +185,14 @@ export default function HeatmapsHub({ heatmapData, niftyBenchmark, onSelectStock
           <div>
             <div className="card-title">
               <Flame size={15} className="cyan" />
-              Weightage-Wise Market Heatmap (YouTube Index → Sector → Heavyweight Logic)
+              {isUs
+                ? `US Market Heatmap — 11 GICS Sectors ($${heatmapData?.total_mcap_t ?? "—"}T Market Cap)`
+                : "India NSE Weightage-Wise Market Heatmap (Nifty 50 → 15 Sectors)"}
             </div>
             <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 2 }}>
-              Box areas are strictly proportional to Nifty 50 sector weight (e.g. Financial Services 37.13%, IT 8.80%, Oil & Gas 8.20%) and stock share inside each sector (Reliance 63.1%, Bharti 79%, L&T 85.3%).
+              {isUs
+                ? "Tile areas are proportional to live US market capitalization across all 11 GICS equity sectors. Click any stock to open Chart & AI."
+                : "Box areas are strictly proportional to Nifty 50 sector weight (Financial Services 37.13%, IT 8.80%, Oil & Gas 8.20%) and stock share inside each sector."}
             </div>
           </div>
 
@@ -194,7 +209,7 @@ export default function HeatmapsHub({ heatmapData, niftyBenchmark, onSelectStock
         </div>
 
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 10 }}>
-          {HEATMAP_MODES.map((m) => (
+          {modeOptions.map((m) => (
             <button
               key={m.id}
               className={`chip ${mode === m.id ? "active" : ""}`}
@@ -261,7 +276,7 @@ export default function HeatmapsHub({ heatmapData, niftyBenchmark, onSelectStock
                         whiteSpace: "nowrap",
                         overflow: "hidden",
                       }}
-                      title={`${sec.name} | Nifty Wt: ${sec.nifty50_weight}% | EW: ${sec.equal_weight}% | ${sec.weighted_pct_change >= 0 ? "+" : ""}${sec.weighted_pct_change}%`}
+                      title={`${sec.name} | ${isUs ? "US Wt" : "Nifty Wt"}: ${sec.nifty50_weight}% | EW: ${sec.equal_weight}% | ${sec.weighted_pct_change >= 0 ? "+" : ""}${sec.weighted_pct_change}%`}
                     >
                       <span style={{ overflow: "hidden", textOverflow: "ellipsis", color: "#e2e8f0" }}>
                         {sec.name} ({wLabel})
@@ -308,7 +323,7 @@ export default function HeatmapsHub({ heatmapData, niftyBenchmark, onSelectStock
                               padding: 2,
                               overflow: "hidden",
                             }}
-                            title={`${st.name} (${st.symbol}) | Sector Share: ${st.sector_share}% | Nifty Eff Wt: ${st.nifty_effective_weight}% | LTP: ₹${st.price} (${st.pct_change >= 0 ? "+" : ""}${st.pct_change}%)`}
+                            title={`${st.name} (${st.symbol}) | Sector Share: ${st.sector_share}% | ${idxLabel} Wt: ${st.nifty_effective_weight}% | LTP: ${currSym}${st.price} (${st.pct_change >= 0 ? "+" : ""}${st.pct_change}%)`}
                           >
                             {showTicker && (
                               <span style={{ fontSize: st.w > 95 ? 11 : 9, fontWeight: 800, lineHeight: 1.1 }}>
@@ -358,7 +373,7 @@ export default function HeatmapsHub({ heatmapData, niftyBenchmark, onSelectStock
                       padding: 4,
                       overflow: "hidden",
                     }}
-                    title={`${hw.name} (${hw.sector_name}) | Nifty Eff Wt: ${hw.nifty_effective_weight}% | LTP: ₹${hw.price} (${hw.pct_change >= 0 ? "+" : ""}${hw.pct_change}%)`}
+                    title={`${hw.name} (${hw.sector_name}) | ${idxLabel} Wt: ${hw.nifty_effective_weight}% | LTP: ${currSym}${hw.price} (${hw.pct_change >= 0 ? "+" : ""}${hw.pct_change}%)`}
                   >
                     {showTicker && (
                       <>
@@ -384,10 +399,10 @@ export default function HeatmapsHub({ heatmapData, niftyBenchmark, onSelectStock
         <div style={{ marginTop: 8, minHeight: 18, fontSize: 11, color: hovered ? "var(--cyan)" : "var(--text-muted)" }}>
           {hovered ? (
             <>
-              <strong>{hovered.name} ({hovered.symbol})</strong> — {hovered.sector_name} ({hovered.sector_weight}%) · Sector Share <strong>{hovered.sector_share}%</strong> · Nifty Eff Wt <strong>{hovered.nifty_effective_weight}%</strong> · LTP ₹{hovered.price} (<strong>{hovered.pct_change >= 0 ? "+" : ""}{hovered.pct_change}%</strong>)
+              <strong>{hovered.name} ({hovered.symbol})</strong> — {hovered.sector_name} ({hovered.sector_weight}%) · Sector Share <strong>{hovered.sector_share}%</strong> · {idxLabel} Wt <strong>{hovered.nifty_effective_weight}%</strong> · LTP {currSym}{hovered.price} (<strong>{hovered.pct_change >= 0 ? "+" : ""}{hovered.pct_change}%</strong>)
             </>
           ) : (
-            "Hover any block to inspect exact Sector Share %, Effective Nifty Weight %, and Live LTP; click to open in AI Terminal."
+            `Hover any block to inspect exact Sector Share %, ${idxLabel} Weight %, and Live LTP; click to open in AI Terminal.`
           )}
         </div>
       </div>
@@ -406,8 +421,8 @@ export default function HeatmapsHub({ heatmapData, niftyBenchmark, onSelectStock
           </div>
           <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
             {[
-              ["all", "All 15 Sectors"],
-              ["core", "Core 8 Video Sectors"],
+              ["all", isUs ? "All 11 Sectors" : "All 15 Sectors"],
+              ["core", isUs ? "Core 6 GICS Sectors" : "Core 8 Video Sectors"],
               ["bullish", "Bullish Sectors"],
               ["bearish", "Bearish Sectors"],
             ].map(([id, label]) => (
@@ -440,7 +455,7 @@ export default function HeatmapsHub({ heatmapData, niftyBenchmark, onSelectStock
               >
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                    <SectorImage sectorId={sec.id} sectorName={sec.name} size={28} radius={7} />
+                    {!isUs && <SectorImage sectorId={sec.id} sectorName={sec.name} size={28} radius={7} />}
                     <div>
                       <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
                         <strong style={{ fontSize: 12.5 }}>{sIdx + 1}. {sec.name}</strong>
@@ -449,7 +464,7 @@ export default function HeatmapsHub({ heatmapData, niftyBenchmark, onSelectStock
                       )}
                     </div>
                       <div style={{ fontSize: 10, color: "var(--text-muted)" }}>
-                        Nifty Wt: <strong>{sec.nifty50_weight}%</strong> · Equal Wt: {sec.equal_weight}%
+                        {isUs ? "US Wt" : "Nifty Wt"}: <strong>{sec.nifty50_weight}%</strong> · Equal Wt: {sec.equal_weight}%
                       </div>
                     </div>
                   </div>
@@ -496,7 +511,7 @@ export default function HeatmapsHub({ heatmapData, niftyBenchmark, onSelectStock
                           padding: 2,
                           overflow: "hidden",
                         }}
-                        title={`${st.name} (${st.symbol}) | #${st.heavyweight_rank} in ${sec.name} (${st.sector_share}%) | LTP ₹${st.price} (${st.pct_change >= 0 ? "+" : ""}${st.pct_change}%)`}
+                        title={`${st.name} (${st.symbol}) | #${st.heavyweight_rank} in ${sec.name} (${st.sector_share}%) | LTP ${currSym}${st.price} (${st.pct_change >= 0 ? "+" : ""}${st.pct_change}%)`}
                       >
                         {showTicker && (
                           <span style={{ fontSize: st.w > 95 ? 11 : 9.5, fontWeight: 800, lineHeight: 1.1 }}>
@@ -528,7 +543,7 @@ export default function HeatmapsHub({ heatmapData, niftyBenchmark, onSelectStock
         <div className="card">
           <div className="card-header">
             <div className="card-title">
-              <TrendingUp size={14} className="cyan" /> Nifty 50 Index Impact Attribution (Weight × Move)
+              <TrendingUp size={14} className="cyan" /> {idxLabel} Index Impact Attribution (Weight × Move)
             </div>
           </div>
           <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
@@ -562,7 +577,7 @@ export default function HeatmapsHub({ heatmapData, niftyBenchmark, onSelectStock
 
         <div className="card">
           <div className="card-header">
-            <div className="card-title">Momentum (%) vs Intraday Volatility (%) Scatter Matrix</div>
+            <div className="card-title">{isUs ? "1D Move (%) vs % Off 52W High Scatter Matrix" : "Momentum (%) vs Intraday Volatility (%) Scatter Matrix"}</div>
           </div>
           <svg viewBox={`0 0 ${svgW} ${svgH}`} style={{ width: "100%", height: 270, background: "var(--bg-root)", borderRadius: 8, border: "1px solid var(--border)" }}>
             {(() => {
@@ -574,7 +589,7 @@ export default function HeatmapsHub({ heatmapData, niftyBenchmark, onSelectStock
               return (
                 <>
                   <line x1={32} y1={y2} x2={svgW - 18} y2={y2} stroke="rgba(6,182,212,0.4)" strokeDasharray="4 3" />
-                  <text x={36} y={y2 - 4} fill="#06b6d4" fontSize="9">2% Volatility Sweet Spot</text>
+                  <text x={36} y={y2 - 4} fill="#06b6d4" fontSize="9">{isUs ? "2% Near 52W High" : "2% Volatility Sweet Spot"}</text>
                 </>
               );
             })()}

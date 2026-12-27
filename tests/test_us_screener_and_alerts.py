@@ -266,3 +266,10 @@ def test_us_feeds_and_nyse_tv_ticker(monkeypatch):
     scr = us_feeds.fetch_us_screener_table_sync(sort_by="fwd_pe_low", max_pe=40.0)
     assert scr["available"] is True
     assert scr["items"][0]["symbol"] == "JPM"
+
+    us_feeds._US_HEATMAP_CACHE = None
+    hm = us_feeds.build_us_heatmaps_summary(force=True)
+    assert hm["region"] == "US"
+    assert len(hm["treemap"]) == 2
+    assert len(hm["video_heavyweights"]) >= 2
+    assert len(hm["scatter_points"]) == 3

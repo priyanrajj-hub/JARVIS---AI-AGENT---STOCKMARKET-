@@ -11,12 +11,19 @@ function fmtMcapB(b) {
   return `$${Number(b).toFixed(1)}B`;
 }
 
-export default function SectorHeatmap({ sectors = [], onSelectStock, onRefresh, loading, initialRegion = "IN" }) {
-  const [region, setRegion] = useState(initialRegion);
+export default function SectorHeatmap({ sectors = [], onSelectStock, onRefresh, loading, initialRegion = "IN", lockedRegion = null }) {
+  const [region, setRegion] = useState(lockedRegion || initialRegion);
   const [sortBy, setSortBy] = useState("weight");
-  const [selectedSectorId, setSelectedSectorId] = useState("financial_services");
+  const [selectedSectorId, setSelectedSectorId] = useState((lockedRegion || initialRegion) === "US" ? "technology" : "financial_services");
   const [usData, setUsData] = useState(null);
   const [usLoading, setUsLoading] = useState(false);
+
+  useEffect(() => {
+    if (lockedRegion) {
+      setRegion(lockedRegion);
+      setSelectedSectorId(lockedRegion === "US" ? "technology" : "financial_services");
+    }
+  }, [lockedRegion]);
 
   const loadUsSectors = useCallback(async (force = false) => {
     setUsLoading(true);
@@ -65,21 +72,25 @@ export default function SectorHeatmap({ sectors = [], onSelectStock, onRefresh, 
             </div>
           </div>
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
-            <button
-              type="button"
-              className={`chip ${region === "IN" ? "active" : ""}`}
-              onClick={() => { setRegion("IN"); setSelectedSectorId("financial_services"); }}
-            >
-              India (15 NSE)
-            </button>
-            <button
-              type="button"
-              className={`chip ${region === "US" ? "active" : ""}`}
-              onClick={() => { setRegion("US"); setSelectedSectorId("technology"); }}
-            >
-              US (GICS Sectors)
-            </button>
-            <span style={{ width: 1, height: 14, background: "var(--border-accent)", margin: "0 2px" }} />
+            {!lockedRegion && (
+              <>
+                <button
+                  type="button"
+                  className={`chip ${region === "IN" ? "active" : ""}`}
+                  onClick={() => { setRegion("IN"); setSelectedSectorId("financial_services"); }}
+                >
+                  India (15 NSE)
+                </button>
+                <button
+                  type="button"
+                  className={`chip ${region === "US" ? "active" : ""}`}
+                  onClick={() => { setRegion("US"); setSelectedSectorId("technology"); }}
+                >
+                  US (GICS Sectors)
+                </button>
+                <span style={{ width: 1, height: 14, background: "var(--border-accent)", margin: "0 2px" }} />
+              </>
+            )}
             <button type="button" className={`chip ${sortBy === "weight" ? "active" : ""}`} onClick={() => setSortBy("weight")}>
               Sort: Weight %
             </button>
@@ -193,7 +204,9 @@ export default function SectorHeatmap({ sectors = [], onSelectStock, onRefresh, 
                     <div>
                       <div style={{ fontSize: 10, color: "var(--text-muted)", fontWeight: 700 }}>
                         {region === "US"
-                          ? `RANK #${sec.rank} · ${sec.weight_pct}% · ${fmtMcapB(sec.market_cap_b)}`
+                          ? sec.is_etf_bucket
+                            ? `RANK #${sec.rank} · ${sec.stock_count} ETFs`
+                            : `RANK #${sec.rank} · ${sec.weight_pct}% · ${fmtMcapB(sec.market_cap_b)}`
                           : `RANK #${sec.rank} · N50 WT ${sec.nifty50_weight}%`}
                       </div>
                       <div style={{ fontWeight: 700, fontSize: 13, marginTop: 2 }}>{sec.name}</div>

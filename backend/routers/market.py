@@ -34,6 +34,7 @@ from ..screener_engine import fetch_stock_fundamentals, run_full_screener
 from ..screener_tools import compute_trading_tools, fetch_screener
 from ..sectors import BENCHMARK_INDICES, CORE_SECTOR_IDS, SECTORS
 from ..us_feeds import (
+    build_us_heatmaps_summary,
     build_us_heavyweights_summary,
     build_us_sectors_summary,
     fetch_us_screener_table_sync,
@@ -353,6 +354,12 @@ async def get_tickertape_screener(
 async def get_us_sectors(force: bool = False) -> Dict[str, Any]:
     """All 11 GICS US sectors (+ ETFs) aggregated from 258 live US stocks/ETFs."""
     return await asyncio.to_thread(build_us_sectors_summary, force)
+
+
+@router.get("/api/us/heatmaps")
+async def get_us_heatmaps(force: bool = False) -> Dict[str, Any]:
+    """Proportional market-cap US treemap, core GICS Top-3 leaders & scatter matrix."""
+    return await asyncio.to_thread(build_us_heatmaps_summary, force)
 
 
 @router.get("/api/us/heavyweights")

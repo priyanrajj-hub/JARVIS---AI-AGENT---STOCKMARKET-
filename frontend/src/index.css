@@ -270,14 +270,14 @@ body,
 .nav-tab {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 5px 7px;
+  gap: 4px;
+  padding: 5px 6px;
   border-radius: 7px;
   background: transparent;
   border: 1px solid transparent;
   color: var(--text-secondary);
   font-weight: 600;
-  font-size: 11px;
+  font-size: 10.5px;
   cursor: pointer;
   white-space: nowrap;
   transition: all 0.15s;
@@ -295,7 +295,7 @@ body,
 /* Search Box */
 .search-wrap {
   position: relative;
-  width: 205px;
+  width: 185px;
   max-width: 100%;
   flex-shrink: 0;
 }

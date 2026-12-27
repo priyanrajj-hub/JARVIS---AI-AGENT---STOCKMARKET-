@@ -85,7 +85,12 @@ def build_us_sectors_summary(force: bool = False) -> Dict[str, Any]:
         sectors_out.append({
             "id": sec_id,
             "name": sec_name,
-            "tagline": f"{len(rows)} US equities · Median P/E {med_pe or '—'} · Fwd {med_fwd or '—'}",
+            "tagline": (
+                f"{len(rows)} major US ETFs & index trackers"
+                if sec_mcap <= 0
+                else f"{len(rows)} US equities · Median P/E {med_pe or '—'} · Fwd {med_fwd or '—'}"
+            ),
+            "is_etf_bucket": sec_mcap <= 0,
             "market_cap_b": round(sec_mcap / 1e9, 1),
             "weight_pct": mcap_wt,
             "weighted_pct_change": round(w_chg, 2),
@@ -295,3 +300,87 @@ def fetch_us_screener_table_sync(
         "sectors": sorted({it["sector"] for it in items if it.get("sector")}),
         "items": items[:capped],
     }
+
+
+_US_CORE_GICS = {"technology", "communication", "financials", "consumer_disc.", "healthcare", "industrials"}
+_US_HEATMAP_CACHE: Tuple[float, Dict[str, Any]] | None = None
+
+
+def build_us_heatmaps_summary(force: bool = False) -> Dict[str, Any]:
+    """Build proportional US market-cap treemap, core-sector Top-3 leaders & scatter matrix."""
+    global _US_HEATMAP_CACHE
+    if not force and _US_HEATMAP_CACHE and (time.time() - _US_HEATMAP_CACHE[0]) < 120.0:
+        return _US_HEATMAP_CACHE[1]
+
+    sec_data = build_us_sectors_summary(force=force)
+    equity_secs = [s for s in (sec_data.get("sectors") or []) if not s.get("is_etf_bucket") and s.get("market_cap_b", 0) > 0]
+    eq_count = max(1, len(equity_secs))
+    eq_wt = round(100.0 / eq_count, 2)
+
+    treemap_list: List[Dict[str, Any]] = []
+    heavyweights_map: List[Dict[str, Any]] = []
+    scatter_candidates: List[Dict[str, Any]] = []
+
+    for s in equity_secs:
+        sec_wt = float(s.get("weight_pct") or 0.0)
+        is_core = s["id"] in _US_CORE_GICS
+        mapped_stocks = []
+        for idx, st in enumerate(s.get("stocks") or [], start=1):
+            share = float(st.get("sector_share") or 0.0)
+            eff_w = round((sec_wt * share) / 100.0, 2)
+            imp = round((eff_w * float(st.get("pct_change") or 0.0)) / 100.0, 4)
+            item = {
+                "symbol": st["symbol"],
+                "short": st["symbol"],
+                "name": st["name"],
+                "price": st["price"],
+                "pct_change": round(float(st.get("pct_change") or 0.0), 2),
+                "sector_share": share,
+                "nifty_effective_weight": eff_w,
+                "nifty_impact_pct": imp,
+                "heavyweight_rank": idx,
+                "is_top3": idx <= 3,
+                "market_cap": st.get("market_cap"),
+            }
+            mapped_stocks.append(item)
+            if is_core and idx <= 3:
+                heavyweights_map.append({**item, "sector_name": s["name"], "sector_weight": sec_wt})
+            day_lo = float(st.get("day_low") or 0.0)
+            day_hi = float(st.get("day_high") or 0.0)
+            p_cur = float(st.get("price") or 0.0)
+            off_52h = round(((day_hi - p_cur) / day_hi) * 100.0, 2) if (day_hi > day_lo > 0 and p_cur > 0) else 0.0
+            scatter_candidates.append({
+                "symbol": st["symbol"],
+                "short": st["symbol"],
+                "sector_name": s["name"],
+                "pct_change": round(float(st.get("pct_change") or 0.0), 2),
+                "volatility": max(0.0, off_52h),
+                "score": float(st.get("score") or 50.0),
+                "price": p_cur,
+                "market_cap": float(st.get("market_cap") or 0.0),
+            })
+
+        treemap_list.append({
+            "id": s["id"],
+            "name": s["name"],
+            "is_core_sector": is_core,
+            "nifty50_weight": sec_wt,
+            "equal_weight": eq_wt,
+            "weighted_pct_change": s["weighted_pct_change"],
+            "nifty_contribution_pct": round((sec_wt * float(s["weighted_pct_change"])) / 100.0, 4),
+            "market_cap_b": s["market_cap_b"],
+            "stocks": mapped_stocks,
+        })
+
+    heavyweights_map.sort(key=lambda x: x["nifty_effective_weight"], reverse=True)
+    scatter_candidates.sort(key=lambda x: x["market_cap"], reverse=True)
+    out = {
+        "region": "US",
+        "currency": "USD",
+        "total_mcap_t": sec_data.get("total_mcap_t", 0.0),
+        "treemap": treemap_list,
+        "video_heavyweights": heavyweights_map,
+        "scatter_points": scatter_candidates[:65],
+    }
+    _US_HEATMAP_CACHE = (time.time(), out)
+    return out
