@@ -20,15 +20,33 @@ import TerminalPage from "./pages/TerminalPage";
 import { apiJson } from "./hooks/useApi";
 import { useLiveQuotes } from "./hooks/useLiveQuotes";
 
-const SectorHeatmap = lazy(() => import("./components/SectorHeatmap"));
-const ScannerView = lazy(() => import("./components/ScannerView"));
-const PaperDesk = lazy(() => import("./components/PaperDesk"));
-const HeatmapsHub = lazy(() => import("./components/HeatmapsHub"));
-const ConnectorsHub = lazy(() => import("./components/ConnectorsHub"));
-const SharksHub = lazy(() => import("./components/SharksHub"));
-const BacktestPanel = lazy(() => import("./components/BacktestPanel"));
-const NewsGlobalPage = lazy(() => import("./pages/NewsGlobalPage"));
-const AlertsHub = lazy(() => import("./components/AlertsHub"));
+function lazyWithRetry(importer) {
+  return lazy(() =>
+    importer().catch((err) => {
+      const msg = String(err?.message || err || "");
+      if (typeof window !== "undefined" && /dynamically imported module|loading chunk|module script failed/i.test(msg)) {
+        const key = "jarvis_chunk_reload_at";
+        const last = Number(sessionStorage.getItem(key) || "0");
+        if (Date.now() - last > 15000) {
+          sessionStorage.setItem(key, String(Date.now()));
+          window.location.reload();
+          return new Promise(() => {});
+        }
+      }
+      throw err;
+    })
+  );
+}
+
+const SectorHeatmap = lazyWithRetry(() => import("./components/SectorHeatmap"));
+const ScannerView = lazyWithRetry(() => import("./components/ScannerView"));
+const PaperDesk = lazyWithRetry(() => import("./components/PaperDesk"));
+const HeatmapsHub = lazyWithRetry(() => import("./components/HeatmapsHub"));
+const ConnectorsHub = lazyWithRetry(() => import("./components/ConnectorsHub"));
+const SharksHub = lazyWithRetry(() => import("./components/SharksHub"));
+const BacktestPanel = lazyWithRetry(() => import("./components/BacktestPanel"));
+const NewsGlobalPage = lazyWithRetry(() => import("./pages/NewsGlobalPage"));
+const AlertsHub = lazyWithRetry(() => import("./components/AlertsHub"));
 
 const SYMBOL_PARAM_RE = /^[A-Za-z0-9^.=_-]{1,24}$/;
 
@@ -50,6 +68,14 @@ export default function App() {
   const [searchResults, setSearchResults] = useState([]);
   const [showDropdown, setShowDropdown] = useState(false);
   const [scannerRegion, setScannerRegion] = useState("ALL");
+  const [hwMarket, setHwMarket] = useState(() => {
+    if (typeof window !== "undefined") {
+      const s = new URLSearchParams(window.location.search).get("symbol")?.trim()?.toUpperCase() || "";
+      if (s && !s.endsWith(".NS") && !s.endsWith(".BO") && !s.startsWith("^") && !s.includes("=")) return "US";
+    }
+    return "IN";
+  });
+  const [usHeavyweights, setUsHeavyweights] = useState([]);
 
   // Stock Price Alerts (browser localStorage + backend SQLite sync)
   const [alerts, setAlerts] = useState(() => {
@@ -102,6 +128,7 @@ export default function App() {
     sharksData,
     screenerData,
     tickertapeData,
+    usIntel,
     yahooFundamentals,
     fiscalData,
     tvFallback,
@@ -119,6 +146,22 @@ export default function App() {
     loadScanner,
     loadStock,
   } = useLiveQuotes(activeSymbol, interval);
+
+  useEffect(() => {
+    const isUs = activeSymbol && !activeSymbol.endsWith(".NS") && !activeSymbol.endsWith(".BO") && !activeSymbol.startsWith("^") && !activeSymbol.includes("=");
+    if (isUs) setHwMarket("US");
+    else if (activeSymbol.endsWith(".NS") || activeSymbol.endsWith(".BO")) setHwMarket("IN");
+  }, [activeSymbol]);
+
+  useEffect(() => {
+    if (hwMarket === "US" && usHeavyweights.length === 0) {
+      apiJson("/api/us/heavyweights")
+        .then((d) => {
+          if (Array.isArray(d?.items)) setUsHeavyweights(d.items);
+        })
+        .catch(() => {});
+    }
+  }, [hwMarket, usHeavyweights.length]);
 
   useEffect(() => {
     if (activeTab === "sectors" && sectors.length === 0) loadSectors(false);
@@ -526,16 +569,16 @@ export default function App() {
       <nav className="nav-bar" aria-label="Primary sections">
         <div className="nav-tabs" role="tablist">
           {[
-            ["terminal", BarChart3, "Terminal & AI Predictor"],
-            ["sectors", Layers, "15 Sectors"],
-            ["heatmaps", Flame, "Heatmaps & Matrix"],
-            ["sharks", Building2, "Quant Engines & Flows"],
-            ["backtest", Activity, "Backtest & Validation"],
-            ["scanner", Radar, "Screener & US Stocks"],
+            ["terminal", BarChart3, "Terminal"],
+            ["sectors", Layers, "Sectors"],
+            ["heatmaps", Flame, "Heatmaps"],
+            ["sharks", Building2, "Quants"],
+            ["backtest", Activity, "Backtest"],
+            ["scanner", Radar, "Screener & US"],
             ["alerts", Bell, `Alerts (${alerts.filter((a) => a.status === "ACTIVE").length})`],
-            ["paper", Briefcase, `Paper Desk (${portfolio?.open_positions?.length || 0})`],
-            ["news", Newspaper, "News & Global"],
-            ["connectors", Plug, "Plugins & CI"],
+            ["paper", Briefcase, `Paper (${portfolio?.open_positions?.length || 0})`],
+            ["news", Newspaper, "News"],
+            ["connectors", Plug, "Plugins"],
           ].map(([id, Icon, label]) => (
             <button
               key={id}
@@ -609,34 +652,73 @@ export default function App() {
       <div className="workspace-grid">
         <main className="main-pane">
           {activeTab === "terminal" && (overview?.video_logic ? (
-            <div className="card compact-ticker-strip" style={{ minHeight: 36 }} title={overview.video_logic.regime_reason}>
-              <span className={`badge ${overview.video_logic.is_sideways_conflict ? "badge-amber" : "badge-cyan"}`} style={{ fontSize: 9.5, flexShrink: 0 }}>
-                {overview.video_logic.market_regime}
-              </span>
-              <span className="badge badge-muted" style={{ fontSize: 9.5, flexShrink: 0 }}>
-                Nifty: {overview.video_logic.nifty_sentiment?.label}
-              </span>
-              <span style={{ width: 1, height: 14, background: "var(--border-accent)", flexShrink: 0, margin: "0 2px" }} />
-              {(overview.video_logic.heavyweights || []).map((hw) => {
-                const isPos = hw.pct_change >= 0;
-                return (
-                  <button
-                    key={hw.symbol}
-                    type="button"
-                    className={`chip ${hw.symbol === activeSymbol ? "active" : ""}`}
-                    onClick={() => handleSelectSymbol(hw.symbol)}
-                    style={{ display: "inline-flex", alignItems: "center", gap: 4, padding: "2px 7px", fontSize: 10.5, flexShrink: 0 }}
-                    title={`${hw.name} (${hw.nifty_weight}% Nifty Weight) — ${hw.sentiment}`}
-                  >
-                    <SymbolLogo symbol={hw.symbol} name={hw.name} size={14} radius={3} />
-                    <span style={{ fontWeight: 700, color: "var(--text-primary)" }}>{hw.short}</span>
-                    <span style={{ color: "var(--text-muted)", fontSize: 9.5 }}>{hw.nifty_weight}%</span>
-                    <span className={`mono ${isPos ? "pos" : "neg"}`} style={{ fontWeight: 700 }}>
-                      {isPos ? "+" : ""}{hw.pct_change.toFixed(2)}%
-                    </span>
-                  </button>
-                );
-              })}
+            <div className="card compact-ticker-strip" style={{ minHeight: 36 }} title={hwMarket === "US" ? "Top 8 US mega-cap heavyweights by market cap" : overview.video_logic.regime_reason}>
+              <div style={{ display: "inline-flex", gap: 3, flexShrink: 0 }}>
+                <button type="button" className={`chip ${hwMarket === "IN" ? "active" : ""}`} style={{ padding: "1px 6px", fontSize: 9.5 }} onClick={() => setHwMarket("IN")}>IN</button>
+                <button type="button" className={`chip ${hwMarket === "US" ? "active" : ""}`} style={{ padding: "1px 6px", fontSize: 9.5 }} onClick={() => setHwMarket("US")}>US</button>
+              </div>
+              {hwMarket === "IN" ? (
+                <>
+                  <span className={`badge ${overview.video_logic.is_sideways_conflict ? "badge-amber" : "badge-cyan"}`} style={{ fontSize: 9.5, flexShrink: 0 }}>
+                    {overview.video_logic.market_regime}
+                  </span>
+                  <span className="badge badge-muted" style={{ fontSize: 9.5, flexShrink: 0 }}>
+                    Nifty: {overview.video_logic.nifty_sentiment?.label}
+                  </span>
+                  <span style={{ width: 1, height: 14, background: "var(--border-accent)", flexShrink: 0, margin: "0 2px" }} />
+                  {(overview.video_logic.heavyweights || []).map((hw) => {
+                    const isPos = hw.pct_change >= 0;
+                    return (
+                      <button
+                        key={hw.symbol}
+                        type="button"
+                        className={`chip ${hw.symbol === activeSymbol ? "active" : ""}`}
+                        onClick={() => handleSelectSymbol(hw.symbol)}
+                        style={{ display: "inline-flex", alignItems: "center", gap: 4, padding: "2px 7px", fontSize: 10.5, flexShrink: 0 }}
+                        title={`${hw.name} (${hw.nifty_weight}% Nifty Weight) — ${hw.sentiment}`}
+                      >
+                        <SymbolLogo symbol={hw.symbol} name={hw.name} size={14} radius={3} />
+                        <span style={{ fontWeight: 700, color: "var(--text-primary)" }}>{hw.short}</span>
+                        <span style={{ color: "var(--text-muted)", fontSize: 9.5 }}>{hw.nifty_weight}%</span>
+                        <span className={`mono ${isPos ? "pos" : "neg"}`} style={{ fontWeight: 700 }}>
+                          {isPos ? "+" : ""}{hw.pct_change.toFixed(2)}%
+                        </span>
+                      </button>
+                    );
+                  })}
+                </>
+              ) : (
+                <>
+                  <span className="badge badge-cyan" style={{ fontSize: 9.5, flexShrink: 0 }}>
+                    US MEGA-CAPS
+                  </span>
+                  <span style={{ width: 1, height: 14, background: "var(--border-accent)", flexShrink: 0, margin: "0 2px" }} />
+                  {usHeavyweights.length === 0 ? (
+                    <span style={{ fontSize: 10.5, color: "var(--text-muted)" }}>Loading US mega-caps…</span>
+                  ) : (
+                    usHeavyweights.map((hw) => {
+                      const isPos = hw.pct_change >= 0;
+                      return (
+                        <button
+                          key={hw.symbol}
+                          type="button"
+                          className={`chip ${hw.symbol === activeSymbol ? "active" : ""}`}
+                          onClick={() => handleSelectSymbol(hw.symbol)}
+                          style={{ display: "inline-flex", alignItems: "center", gap: 4, padding: "2px 7px", fontSize: 10.5, flexShrink: 0 }}
+                          title={`${hw.name} (${hw.weight_pct}% of Top-8 · $${hw.market_cap_t}T)`}
+                        >
+                          <SymbolLogo symbol={hw.symbol} name={hw.name} size={14} radius={3} />
+                          <span style={{ fontWeight: 700, color: "var(--text-primary)" }}>{hw.short}</span>
+                          <span style={{ color: "var(--text-muted)", fontSize: 9.5 }}>{hw.weight_pct}%</span>
+                          <span className={`mono ${isPos ? "pos" : "neg"}`} style={{ fontWeight: 700 }}>
+                            {isPos ? "+" : ""}{hw.pct_change.toFixed(2)}%
+                          </span>
+                        </button>
+                      );
+                    })
+                  )}
+                </>
+              )}
             </div>
           ) : (
             <div className="card skeleton-box" style={{ minHeight: 36, padding: "6px 12px", opacity: 0.4 }} aria-hidden="true" />
@@ -664,6 +746,7 @@ export default function App() {
                 setSelectedStrategy={setSelectedStrategy}
                 screenerData={screenerData}
                 tickertapeData={tickertapeData}
+                usIntel={usIntel}
                 yahooFundamentals={yahooFundamentals}
                 fiscalData={fiscalData}
                 tvFallback={tvFallback}
@@ -681,9 +764,10 @@ export default function App() {
             )}
 
             {activeTab === "sectors" && (
-              <Suspense fallback={<div className="skeleton-box card" style={{ padding: 20 }}>Loading 15 Sectors…</div>}>
+              <Suspense fallback={<div className="skeleton-box card" style={{ padding: 20 }}>Loading Sectors…</div>}>
                 <SectorHeatmap
                   sectors={sectors}
+                  initialRegion={hwMarket === "US" ? "US" : "IN"}
                   onSelectStock={handleSelectSymbol}
                   onRefresh={() => loadSectors(true)}
                 />

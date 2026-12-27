@@ -166,14 +166,14 @@ def fetch_stock_fundamentals_sync(symbol: str, force: bool = False) -> Dict[str,
 
         url = (
             f"https://query1.finance.yahoo.com/v10/finance/quoteSummary/{enc_sym}"
-            f"?modules=financialData,defaultKeyStatistics,summaryDetail,summaryProfile&crumb={quote(crumb)}"
+            f"?modules=financialData,defaultKeyStatistics,summaryDetail,summaryProfile,majorHoldersBreakdown&crumb={quote(crumb)}"
         )
         r = sess.get(url, timeout=12)
         if r.status_code in (401, 403):
             sess, crumb = _get_yf_session_and_crumb(force_refresh=True)
             url = (
                 f"https://query1.finance.yahoo.com/v10/finance/quoteSummary/{enc_sym}"
-                f"?modules=financialData,defaultKeyStatistics,summaryDetail,summaryProfile&crumb={quote(crumb)}"
+                f"?modules=financialData,defaultKeyStatistics,summaryDetail,summaryProfile,majorHoldersBreakdown&crumb={quote(crumb)}"
             )
             r = sess.get(url, timeout=12)
 
@@ -181,6 +181,7 @@ def fetch_stock_fundamentals_sync(symbol: str, force: bool = False) -> Dict[str,
         ks: Dict[str, Any] = {}
         sd: Dict[str, Any] = {}
         sp: Dict[str, Any] = {}
+        mh: Dict[str, Any] = {}
         if r.status_code == 200:
             res_list = (r.json().get("quoteSummary") or {}).get("result") or []
             if res_list:
@@ -189,6 +190,7 @@ def fetch_stock_fundamentals_sync(symbol: str, force: bool = False) -> Dict[str,
                 ks = r0.get("defaultKeyStatistics") or {}
                 sd = r0.get("summaryDetail") or {}
                 sp = r0.get("summaryProfile") or {}
+                mh = r0.get("majorHoldersBreakdown") or {}
 
         price = _safe_float(q7.get("regularMarketPrice")) or _safe_float(fd.get("currentPrice"))
         target_mean = _safe_float(fd.get("targetMeanPrice"))
@@ -212,6 +214,10 @@ def fetch_stock_fundamentals_sync(symbol: str, force: bool = False) -> Dict[str,
         if div_y is None:
             raw_dy = _safe_float(q7.get("dividendYield"))
             div_y = (raw_dy / 100.0) if (raw_dy is not None and raw_dy > 0.25) else raw_dy
+
+        inst_h = _safe_float(ks.get("heldPercentInstitutions") or mh.get("institutionsPercentHeld"))
+        ins_h = _safe_float(ks.get("heldPercentInsiders") or mh.get("insidersPercentHeld"))
+        sh_f = _safe_float(ks.get("shortPercentOfFloat"))
 
         us_m = US_SYMBOL_LOOKUP.get(sym)
         in_m = SYMBOL_LOOKUP.get(sym)
@@ -250,6 +256,10 @@ def fetch_stock_fundamentals_sync(symbol: str, force: bool = False) -> Dict[str,
             "free_cash_flow": _safe_float(fd.get("freeCashflow")),
             "debt_to_equity": _round_opt(_safe_float(fd.get("debtToEquity"))),
             "current_ratio": _round_opt(_safe_float(fd.get("currentRatio"))),
+            "held_pct_institutions": round(inst_h * 100.0, 2) if inst_h is not None else None,
+            "held_pct_insiders": round(ins_h * 100.0, 2) if ins_h is not None else None,
+            "short_pct_float": round(sh_f * 100.0, 2) if sh_f is not None else None,
+            "short_ratio": _round_opt(_safe_float(ks.get("shortRatio"))),
             "fifty_day_avg": _round_opt(_safe_float(q7.get("fiftyDayAverage"))),
             "two_hundred_day_avg": _round_opt(_safe_float(q7.get("twoHundredDayAverage"))),
             "week52_high": _round_opt(_safe_float(q7.get("fiftyTwoWeekHigh"))),

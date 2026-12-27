@@ -2,11 +2,13 @@ import React, { useState } from "react";
 import { Activity, Calculator, ExternalLink, FileSpreadsheet, Layers, ShieldCheck } from "lucide-react";
 import { safeExternalUrl } from "../hooks/useApi";
 
-export default function ScreenerToolsPanel({ symbol, screenerData, tickertapeData, yahooFundamentals, tradingviewTa, fiscalScorecard, tools, onSelectSymbol }) {
+export default function ScreenerToolsPanel({ symbol, screenerData, tickertapeData, usIntel, yahooFundamentals, tradingviewTa, fiscalScorecard, tools, onSelectSymbol }) {
   const [subTab, setSubTab] = useState("screener");
+  const isUs = symbol && !symbol.toUpperCase().endsWith(".NS") && !symbol.toUpperCase().endsWith(".BO") && !symbol.startsWith("^") && !symbol.includes("=");
 
   const sc = screenerData;
   const tt = tickertapeData;
+  const us = usIntel;
   const yf = yahooFundamentals;
   const rat = sc?.ratios || {};
   const sh = sc?.shareholding || {};
@@ -57,7 +59,7 @@ export default function ScreenerToolsPanel({ symbol, screenerData, tickertapeDat
             Fundamentals &amp; P/E
           </button>
           <button className={`chip ${subTab === "tickertape" ? "active" : ""}`} onClick={() => setSubTab("tickertape")}>
-            Tickertape
+            {isUs ? "US Peers & Flow" : "Tickertape"}
           </button>
           <button className={`chip ${subTab === "tv_fiscal" ? "active" : ""}`} onClick={() => setSubTab("tv_fiscal")}>
             TV Matrix &amp; Fiscal.ai
@@ -84,7 +86,92 @@ export default function ScreenerToolsPanel({ symbol, screenerData, tickertapeDat
       </div>
 
       {subTab === "tickertape" ? (
-        tt?.available ? (
+        isUs && us?.available ? (
+          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <div className="tt-ratio-grid">
+              {[
+                ["TTM P/E vs Sector", us.ratios?.ttm_pe != null ? `${us.ratios.ttm_pe}${us.ratios.industry_pe != null ? ` (Med ${us.ratios.industry_pe})` : ""}` : null],
+                ["P/E vs Sector Med", us.ratios?.pe_vs_industry_pct != null ? `${us.ratios.pe_vs_industry_pct > 0 ? "+" : ""}${us.ratios.pe_vs_industry_pct}%` : null],
+                ["Fwd P/E vs Sector", us.ratios?.forward_pe != null ? `${us.ratios.forward_pe}${us.ratios.industry_forward_pe != null ? ` (Med ${us.ratios.industry_forward_pe})` : ""}` : null],
+                ["P/B vs Sector", us.ratios?.pb != null ? `${us.ratios.pb}${us.ratios.industry_pb != null ? ` (Med ${us.ratios.industry_pb})` : ""}` : null],
+                ["PEG / Beta", `${us.ratios?.peg_ratio ?? "—"} / ${us.ratios?.beta ?? "—"}`],
+                ["Sector MCap Rank", us.ratios?.sector_rank != null ? `#${us.ratios.sector_rank} of ${us.ratios.sector_total}` : null],
+                ["Target Mean (Upside)", us.ratios?.target_mean != null ? `$${us.ratios.target_mean}${us.ratios.analyst_upside_pct != null ? ` (${us.ratios.analyst_upside_pct >= 0 ? "+" : ""}${us.ratios.analyst_upside_pct}%)` : ""}` : null],
+                ["Target Range", us.ratios?.target_low != null && us.ratios?.target_high != null ? `$${us.ratios.target_low} – $${us.ratios.target_high}` : null],
+                ["ROE / Div Yield", `${us.ratios?.roe_pct != null ? `${us.ratios.roe_pct}%` : "—"} / ${us.ratios?.div_yield_pct != null ? `${us.ratios.div_yield_pct}%` : "—"}`],
+              ].filter(([, v]) => v != null).map(([k, v]) => (
+                <div key={k} className="metric-box">
+                  <div className="metric-label">US · {k}</div>
+                  <div className="metric-val mono" style={{ fontSize: 11.5 }}>{v}</div>
+                </div>
+              ))}
+            </div>
+
+            {us.ownership && (
+              <div style={{ background: "var(--bg-root)", border: "1px solid var(--border)", borderRadius: 8, padding: "8px 10px" }}>
+                <div style={{ fontSize: 10, fontWeight: 700, color: "var(--cyan)", textTransform: "uppercase", marginBottom: 6 }}>
+                  US Institutional, Insider &amp; Short Interest ({us.sector})
+                </div>
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                  {[
+                    ["Institutions", us.ownership.institutions_pct != null ? `${us.ownership.institutions_pct}%` : null],
+                    ["Insiders", us.ownership.insiders_pct != null ? `${us.ownership.insiders_pct}%` : null],
+                    ["Short % Float", us.ownership.short_float_pct != null ? `${us.ownership.short_float_pct}%` : null],
+                    ["Short Ratio", us.ownership.short_ratio != null ? `${us.ownership.short_ratio}d` : null],
+                    ["Consensus", us.ratios?.recommendation_key ? `${String(us.ratios.recommendation_key).toUpperCase()}${us.ratios?.analyst_opinions ? ` (${us.ratios.analyst_opinions})` : ""}` : null],
+                  ].filter(([, v]) => v != null).map(([lbl, val]) => (
+                    <span key={lbl} className="badge badge-muted mono" style={{ fontSize: 10.5 }}>
+                      {lbl}: <strong style={{ color: "var(--text-primary)", marginLeft: 3 }}>{val}</strong>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {(us.peers || []).length > 0 && (
+              <div style={{ overflowX: "auto" }}>
+                <div style={{ fontSize: 10, fontWeight: 700, color: "var(--text-muted)", textTransform: "uppercase", marginBottom: 4 }}>
+                  US {us.sector} Peer Valuation Comparison
+                </div>
+                <table className="data-table compact">
+                  <thead>
+                    <tr>
+                      <th>Peer</th>
+                      <th>Price ($)</th>
+                      <th>1D %</th>
+                      <th>TTM P/E</th>
+                      <th>Fwd P/E</th>
+                      <th>P/B</th>
+                      <th>MCap</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {us.peers.map((p) => (
+                      <tr key={p.symbol} style={p.is_current ? { background: "rgba(6,182,212,0.08)" } : undefined}>
+                        <td>
+                          <button
+                            type="button"
+                            style={{ background: "none", border: "none", padding: 0, color: p.is_current ? "var(--cyan)" : "var(--text-primary)", fontWeight: 700, cursor: "pointer" }}
+                            onClick={() => onSelectSymbol?.(p.symbol)}
+                          >
+                            {p.ticker} {p.is_current ? "(Current)" : ""}
+                          </button>
+                          <div style={{ fontSize: 10, color: "var(--text-muted)" }}>{p.name}</div>
+                        </td>
+                        <td className="mono">{p.price != null ? `$${Number(p.price).toFixed(2)}` : "—"}</td>
+                        <td className={`mono ${(p.pct_change ?? 0) >= 0 ? "pos" : "neg"}`}>{p.pct_change != null ? `${p.pct_change >= 0 ? "+" : ""}${p.pct_change}%` : "—"}</td>
+                        <td className="mono">{p.ttm_pe ?? "—"}</td>
+                        <td className="mono cyan">{p.forward_pe ?? "—"}</td>
+                        <td className="mono">{p.pb ?? "—"}</td>
+                        <td className="mono">{fmtMcap(p.market_cap, "USD") || "—"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        ) : tt?.available ? (
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             <div className="tt-ratio-grid">
               {[

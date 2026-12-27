@@ -20,6 +20,7 @@ export function useLiveQuotes(activeSymbol, interval) {
   const [sharksData, setSharksData] = useState(null);
   const [screenerData, setScreenerData] = useState(null);
   const [tickertapeData, setTickertapeData] = useState(null);
+  const [usIntel, setUsIntel] = useState(null);
   const [yahooFundamentals, setYahooFundamentals] = useState(null);
   const [fiscalData, setFiscalData] = useState(null);
   const [tvFallback, setTvFallback] = useState(null);
@@ -175,6 +176,7 @@ export function useLiveQuotes(activeSymbol, interval) {
       if (scRes.status === "fulfilled" && scRes.value) {
         setScreenerData(scRes.value.screener || null);
         setTickertapeData(scRes.value.tickertape || null);
+        setUsIntel(scRes.value.us_intel || null);
         setYahooFundamentals(scRes.value.yahoo_fundamentals || null);
         setFiscalData(scRes.value.fiscal_scorecard || null);
         setTvFallback(scRes.value.tradingview_ta || null);
@@ -320,6 +322,7 @@ export function useLiveQuotes(activeSymbol, interval) {
     sharksData,
     screenerData,
     tickertapeData,
+    usIntel,
     yahooFundamentals,
     fiscalData,
     tvFallback,

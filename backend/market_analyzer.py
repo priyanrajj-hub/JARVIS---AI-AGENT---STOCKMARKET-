@@ -29,6 +29,8 @@ def build_complete_market_analysis(
     fiscal: Optional[Dict[str, Any]] = None,
     tv_ta: Optional[Dict[str, Any]] = None,
     screener_in: Optional[Dict[str, Any]] = None,
+    us_intel: Optional[Dict[str, Any]] = None,
+    fear_greed: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     snap = stock_data.get("snapshot") or {}
     pred = stock_data.get("prediction") or {}
@@ -99,17 +101,20 @@ def build_complete_market_analysis(
     # --- Pillar 3: Valuation vs Industry Peers & Analyst Targets (0..20) ---
     val_score = 10.0
     tt_rat = (tickertape or {}).get("ratios") or {}
+    us_rat = (us_intel or {}).get("ratios") or {}
     yf = yahoo_fund or {}
-    pe_vs_ind = tt_rat.get("pe_vs_industry_pct")
+    pe_vs_ind = tt_rat.get("pe_vs_industry_pct") if tt_rat.get("pe_vs_industry_pct") is not None else us_rat.get("pe_vs_industry_pct")
+    ind_pe_val = tt_rat.get("industry_pe") if tt_rat.get("industry_pe") is not None else us_rat.get("industry_pe")
+    val_src_label = "Tickertape" if tt_rat.get("pe_vs_industry_pct") is not None else "US Sector Median"
     if pe_vs_ind is not None:
         if pe_vs_ind <= -15.0:
             val_score += 5.0
-            catalysts.append(f"Tickertape P/E is {abs(pe_vs_ind):.1f}% below Industry P/E ({tt_rat.get('industry_pe')})")
+            catalysts.append(f"{val_src_label} P/E is {abs(pe_vs_ind):.1f}% below peer median ({ind_pe_val})")
         elif pe_vs_ind <= 0.0:
             val_score += 2.5
         elif pe_vs_ind >= 40.0:
             val_score -= 4.5
-            risks.append(f"Tickertape P/E is {pe_vs_ind:.1f}% above Industry P/E ({tt_rat.get('industry_pe')})")
+            risks.append(f"{val_src_label} P/E is {pe_vs_ind:.1f}% above peer median ({ind_pe_val})")
 
     upside = yf.get("analyst_upside_pct")
     if upside is not None:
@@ -135,6 +140,7 @@ def build_complete_market_analysis(
     # --- Pillar 4: Institutional Flow & Market Mood (0..20) ---
     flow_score = 10.0
     hq = (tickertape or {}).get("holdings_qoq") or {}
+    us_own = (us_intel or {}).get("ownership") or {}
     fii_d = hq.get("fii_delta")
     dii_d = hq.get("dii_delta")
     prom_d = hq.get("promoter_delta")
@@ -159,7 +165,19 @@ def build_complete_market_analysis(
         flow_score -= 4.0
         risks.append(f"High promoter pledge ({pledged:.1f}%)")
 
-    mmi_val = (mmi or {}).get("value")
+    # US institutional / insider / short-float flow signals
+    inst_pct = us_own.get("institutions_pct")
+    short_pct = us_own.get("short_float_pct")
+    if inst_pct is not None and inst_pct >= 65.0:
+        flow_score += 2.0
+        catalysts.append(f"Strong US institutional backing ({inst_pct:.1f}%)")
+    if short_pct is not None and short_pct >= 12.0:
+        flow_score -= 2.0
+        risks.append(f"Elevated short interest ({short_pct:.1f}% of float)")
+
+    is_in = symbol.upper().endswith((".NS", ".BO"))
+    mmi_val = (mmi or {}).get("value") if is_in else None
+    fg_val = (fear_greed or {}).get("value") if not is_in else None
     if mmi_val is not None:
         if mmi_val < 35.0:
             flow_score += 2.0
@@ -167,6 +185,13 @@ def build_complete_market_analysis(
         elif mmi_val > 72.0:
             flow_score -= 2.0
             risks.append(f"Tickertape MMI Extreme Greed ({mmi_val:.1f}) — pullback risk")
+    elif fg_val is not None:
+        if float(fg_val) < 30.0:
+            flow_score += 2.0
+            catalysts.append(f"US Fear & Greed contrarian zone ({fg_val}/100)")
+        elif float(fg_val) > 75.0:
+            flow_score -= 2.0
+            risks.append(f"US Fear & Greed Extreme Greed ({fg_val}/100) — pullback risk")
     flow_score = round(_clamp(flow_score, 0.0, 20.0), 1)
 
     # --- Pillar 5: Fundamental Quality & Smoke Risk (0..15) ---

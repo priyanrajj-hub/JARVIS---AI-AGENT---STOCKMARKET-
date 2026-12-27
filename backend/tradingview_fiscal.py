@@ -65,9 +65,11 @@ def _to_tv_ticker(symbol: str) -> Tuple[str, str]:
     if s in ("^GSPC", "^IXIC", "^DJI"):
         m = {"^GSPC": "SP:SPX", "^IXIC": "NASDAQ:IXIC", "^DJI": "DJ:DJI"}
         return "america", m[s]
-    if "=" in s or "-" in s:
+    if "=" in s:
         return "global", s
-    return "america", f"NASDAQ:{s}"
+    if s.endswith("-USD"):
+        return "global", s
+    return "america", s.replace("-", ".")
 
 
 def compute_local_tv_matrix(snapshot: Dict[str, Any]) -> Dict[str, Any]:
@@ -195,15 +197,21 @@ def fetch_tradingview_technicals_sync(symbol: str, snapshot: Optional[Dict[str, 
         return local_matrix
 
     try:
+        candidates = (
+            [f"NASDAQ:{tv_ticker}", f"NYSE:{tv_ticker}", f"AMEX:{tv_ticker}"]
+            if market == "america" and ":" not in tv_ticker
+            else [tv_ticker]
+        )
         r = cffi_requests.post(
             f"https://scanner.tradingview.com/{market}/scan",
-            json={"symbols": {"tickers": [tv_ticker]}, "columns": _TV_COLUMNS},
+            json={"symbols": {"tickers": candidates}, "columns": _TV_COLUMNS},
             impersonate="chrome",
             timeout=4,
         )
         if r.status_code == 200:
             rows = r.json().get("data") or []
             if rows and rows[0].get("d"):
+                matched_ticker = rows[0].get("s") or tv_ticker
                 vals = rows[0]["d"]
                 col_map = dict(zip(_TV_COLUMNS, vals))
                 rec_all = col_map.get("Recommend.All")
@@ -222,8 +230,8 @@ def fetch_tradingview_technicals_sync(symbol: str, snapshot: Optional[Dict[str, 
 
                 out = {
                     **local_matrix,
-                    "source": f"TradingView Scanner ({tv_ticker})",
-                    "tv_ticker": tv_ticker,
+                    "source": f"TradingView Scanner ({matched_ticker})",
+                    "tv_ticker": matched_ticker,
                     "summary_rating": tv_rating_label(rec_all) if rec_all is not None else local_matrix["summary_rating"],
                     "summary_score": round(float(rec_all), 3) if rec_all is not None else local_matrix["summary_score"],
                     "oscillators": {

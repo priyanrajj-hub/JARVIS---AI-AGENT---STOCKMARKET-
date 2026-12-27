@@ -33,6 +33,7 @@ export default function TerminalPage({
   setSelectedStrategy,
   screenerData,
   tickertapeData,
+  usIntel,
   yahooFundamentals,
   fiscalData,
   tvFallback,
@@ -580,6 +581,7 @@ export default function TerminalPage({
         symbol={stockData?.symbol || activeSymbol}
         screenerData={screenerData}
         tickertapeData={tickertapeData}
+        usIntel={usIntel}
         yahooFundamentals={yahooFundamentals}
         tradingviewTa={stockData?.tradingview_ta || tvFallback}
         fiscalScorecard={fiscalData}

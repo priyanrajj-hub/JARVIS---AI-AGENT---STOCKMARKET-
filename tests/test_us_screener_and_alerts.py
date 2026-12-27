@@ -226,3 +226,43 @@ def test_sr_zones_not_inverted_and_tv_column_signals():
     })
     assert len(osc) == 5 and osc[0]["value"] == "38.2" and osc[0]["action"] == "SELL"
     assert len(ma) == 4 and all(s["action"] == "SELL" for s in ma)
+
+
+def test_us_feeds_and_nyse_tv_ticker(monkeypatch):
+    from backend import us_feeds
+    from backend.tradingview_fiscal import _to_tv_ticker
+
+    assert _to_tv_ticker("JPM") == ("america", "JPM")
+    assert _to_tv_ticker("BRK-B") == ("america", "BRK.B")
+    assert _to_tv_ticker("BTC-USD") == ("global", "BTC-USD")
+
+    sample_us = [
+        {"symbol": "NVDA", "name": "NVIDIA", "sector": "Technology", "price": 140.0, "pct_change": 2.1, "market_cap": 3.4e12, "trailing_pe": 45.0, "forward_pe": 30.0, "price_to_book": 40.0, "pe_compression_pct": 33.3, "dividend_yield_pct": 0.03, "pct_from_52w_low": 55.0, "pct_from_52w_high": -5.0, "low_52w": 90.0, "high_52w": 150.0, "score": 88, "recommendation": "BEST BUY"},
+        {"symbol": "MSFT", "name": "Microsoft", "sector": "Technology", "price": 450.0, "pct_change": 0.8, "market_cap": 3.3e12, "trailing_pe": 35.0, "forward_pe": 29.0, "price_to_book": 12.0, "pe_compression_pct": 17.1, "dividend_yield_pct": 0.72, "pct_from_52w_low": 20.0, "pct_from_52w_high": -3.0, "low_52w": 375.0, "high_52w": 465.0, "score": 80, "recommendation": "CONSIDER"},
+        {"symbol": "JPM", "name": "JPMorgan", "sector": "Financials", "price": 240.0, "pct_change": -0.4, "market_cap": 6.8e11, "trailing_pe": 13.0, "forward_pe": 12.5, "price_to_book": 2.1, "pe_compression_pct": 3.8, "dividend_yield_pct": 2.1, "pct_from_52w_low": 35.0, "pct_from_52w_high": -2.0, "low_52w": 178.0, "high_52w": 245.0, "score": 76, "recommendation": "BEST BUY"},
+    ]
+    monkeypatch.setattr(us_feeds, "run_full_screener_sync", lambda region="US", force=False: {"items": sample_us})
+    monkeypatch.setattr(us_feeds, "fetch_stock_fundamentals_sync", lambda sym, force=False: {
+        "available": True, "symbol": sym, "sector": "Technology", "price": 140.0, "market_cap": 3.4e12,
+        "trailing_pe": 45.0, "forward_pe": 30.0, "price_to_book": 40.0, "held_pct_institutions": 68.5, "short_pct_float": 1.2,
+    })
+
+    us_feeds._US_SECTORS_CACHE = None
+    secs = us_feeds.build_us_sectors_summary(force=True)
+    assert secs["count"] == 2
+    assert secs["sectors"][0]["name"] == "Technology"
+    assert secs["sectors"][0]["median_pe"] == 40.0
+
+    hw = us_feeds.build_us_heavyweights_summary()
+    assert len(hw) == 2 and hw[0]["symbol"] == "NVDA"
+
+    intel = us_feeds.fetch_us_stock_intel_sync("NVDA")
+    assert intel["available"] is True
+    assert intel["ratios"]["industry_pe"] == 40.0
+    assert intel["ratios"]["pe_vs_industry_pct"] == 12.5
+    assert intel["ownership"]["institutions_pct"] == 68.5
+    assert len(intel["peers"]) == 2
+
+    scr = us_feeds.fetch_us_screener_table_sync(sort_by="fwd_pe_low", max_pe=40.0)
+    assert scr["available"] is True
+    assert scr["items"][0]["symbol"] == "JPM"

@@ -33,6 +33,13 @@ from ..predictor import run_ml_prediction
 from ..screener_engine import fetch_stock_fundamentals, run_full_screener
 from ..screener_tools import compute_trading_tools, fetch_screener
 from ..sectors import BENCHMARK_INDICES, CORE_SECTOR_IDS, SECTORS
+from ..us_feeds import (
+    build_us_heavyweights_summary,
+    build_us_sectors_summary,
+    fetch_us_screener_table_sync,
+    fetch_us_stock_intel_sync,
+    is_us_equity,
+)
 from ..us_universe import ALL_US_SYMBOLS, US_SECTORS
 from ..services import (
     build_gold_live,
@@ -342,24 +349,75 @@ async def get_tickertape_screener(
     )
 
 
+@router.get("/api/us/sectors")
+async def get_us_sectors(force: bool = False) -> Dict[str, Any]:
+    """All 11 GICS US sectors (+ ETFs) aggregated from 258 live US stocks/ETFs."""
+    return await asyncio.to_thread(build_us_sectors_summary, force)
+
+
+@router.get("/api/us/heavyweights")
+async def get_us_heavyweights() -> Dict[str, Any]:
+    """Top 8 US mega-cap heavyweights with live prices, change % and weight share."""
+    items = await asyncio.to_thread(build_us_heavyweights_summary)
+    return {"items": items, "count": len(items)}
+
+
+@router.get("/api/us/stock/{symbol}")
+async def get_us_stock_intel(symbol: str, force: bool = False) -> Dict[str, Any]:
+    """US deep equity intel: sector-median P/E comparison, ownership, analyst targets & peers."""
+    sym = _validate_symbol(symbol)
+    return await asyncio.to_thread(fetch_us_stock_intel_sync, sym, force)
+
+
+@router.get("/api/us/screener")
+async def get_us_screener_table(
+    sort_by: str = Query("mcap"),
+    max_pe: Optional[float] = None,
+    max_fwd_pe: Optional[float] = None,
+    min_mcap_b: Optional[float] = None,
+    sector: Optional[str] = None,
+    count: int = Query(100, ge=5, le=260),
+) -> Dict[str, Any]:
+    """US ratio screener mirroring Tickertape NSE screener."""
+    return await asyncio.to_thread(
+        fetch_us_screener_table_sync,
+        sort_by=sort_by,
+        max_pe=max_pe,
+        max_fwd_pe=max_fwd_pe,
+        min_mcap_b=min_mcap_b,
+        sector=sector,
+        count=count,
+    )
+
+
 @router.get("/api/analyzer/{symbol}")
 async def get_complete_market_analysis(symbol: str, interval: str = "5m") -> Dict[str, Any]:
-    """Complete 360-degree Market Analyzer uniting Technicals, AI Movement, Tickertape, Yahoo, Fiscal & Alerts."""
+    """Complete 360-degree Market Analyzer uniting Technicals, AI Movement, Tickertape/US Peers, Yahoo, Fiscal & Alerts."""
     sym = _validate_symbol(symbol)
     is_indian = sym.upper().endswith((".NS", ".BO"))
+    us_eq = is_us_equity(sym)
     try:
         stock_task = build_stock_analysis_data(symbol=sym, interval=interval, force=False)
-        tt_task = asyncio.to_thread(fetch_tickertape_stock_sync, sym)
-        mmi_task = asyncio.to_thread(fetch_tickertape_mmi_sync)
         yf_task = fetch_stock_fundamentals(sym)
         if is_indian:
             stock_data, tt_data, mmi_data, yf_data, sc_data = await asyncio.gather(
-                stock_task, tt_task, mmi_task, yf_task, fetch_screener(sym)
+                stock_task,
+                asyncio.to_thread(fetch_tickertape_stock_sync, sym),
+                asyncio.to_thread(fetch_tickertape_mmi_sync),
+                yf_task,
+                fetch_screener(sym),
             )
+            us_intel_data: Optional[Dict[str, Any]] = None
+            fg_data: Optional[Dict[str, Any]] = None
         else:
-            stock_data, tt_data, mmi_data, yf_data = await asyncio.gather(
-                stock_task, tt_task, mmi_task, yf_task
-            )
+            coros = [stock_task, yf_task, asyncio.to_thread(fetch_fear_greed_sync)]
+            if us_eq:
+                coros.append(asyncio.to_thread(fetch_us_stock_intel_sync, sym, False))
+            res = await asyncio.gather(*coros)
+            stock_data, yf_data, fg_data = res[0], res[1], res[2]
+            us_intel_data = res[3] if us_eq else None
+            tt_data = {"available": False}
+            mmi_data = {"available": False}
             sc_data = {"available": False}
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -374,6 +432,8 @@ async def get_complete_market_analysis(symbol: str, interval: str = "5m") -> Dic
         fiscal=fiscal,
         tv_ta=stock_data.get("tradingview_ta"),
         screener_in=sc_data,
+        us_intel=us_intel_data,
+        fear_greed=fg_data,
     )
 
 
@@ -383,16 +443,27 @@ async def get_screener_data(symbol: str, capital: float = Query(default=10000.0,
 
     sym = _validate_symbol(symbol)
     is_indian = sym.upper().endswith((".NS", ".BO"))
+    us_eq = is_us_equity(sym)
     yf_task = fetch_stock_fundamentals(sym)
-    tt_task = asyncio.to_thread(fetch_tickertape_stock_sync, sym)
     tv_task = asyncio.to_thread(fetch_tradingview_technicals_sync, sym, None)
     quotes_task = resolve_hook("fetch_all_quotes", fetch_all_quotes)(force=False)
     if is_indian:
         screener, tickertape, tv_ta, yf_fund, quotes = await asyncio.gather(
-            fetch_screener(sym), tt_task, tv_task, yf_task, quotes_task
+            fetch_screener(sym),
+            asyncio.to_thread(fetch_tickertape_stock_sync, sym),
+            tv_task,
+            yf_task,
+            quotes_task,
         )
+        us_intel: Dict[str, Any] = {"available": False}
     else:
-        tickertape, tv_ta, yf_fund, quotes = await asyncio.gather(tt_task, tv_task, yf_task, quotes_task)
+        coros = [tv_task, yf_task, quotes_task]
+        if us_eq:
+            coros.append(asyncio.to_thread(fetch_us_stock_intel_sync, sym, False))
+        res = await asyncio.gather(*coros)
+        tv_ta, yf_fund, quotes = res[0], res[1], res[2]
+        us_intel = res[3] if us_eq else {"available": False}
+        tickertape = {"available": False, "symbol": sym, "reason": "US/Global equity — use US Peers & Flow tab."}
         screener = {"available": False, "symbol": sym, "reason": "US/Global equity — showing live Yahoo Finance institutional fundamentals."}
     fiscal_scorecard = build_fiscal_scorecard(sym, tv_data=tv_ta, screener_data=screener)
     q = quotes.get(sym)
@@ -405,6 +476,7 @@ async def get_screener_data(symbol: str, capital: float = Query(default=10000.0,
         "screener": screener,
         "yahoo_fundamentals": yf_fund,
         "tickertape": tickertape,
+        "us_intel": us_intel,
         "tradingview_ta": tv_ta,
         "fiscal_scorecard": fiscal_scorecard,
         "tools": tools,
