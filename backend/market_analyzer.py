@@ -88,10 +88,10 @@ def build_complete_market_analysis(
 
     if beats_base:
         ai_score += 3.0
-        catalysts.append("ML validation beats naive baseline")
+        catalysts.append("ML MAE beats random-walk baseline")
     else:
         ai_score -= 1.0
-        risks.append("ML validation does not currently beat naive baseline (use lower size)")
+        risks.append("ML MAE does not beat random-walk baseline (use lower size)")
     if agreement >= 75.0:
         ai_score += 1.5
     ai_score = round(_clamp(ai_score, 0.0, 20.0), 1)

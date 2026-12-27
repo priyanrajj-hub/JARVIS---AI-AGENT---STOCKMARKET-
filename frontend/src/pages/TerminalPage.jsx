@@ -568,13 +568,13 @@ export default function TerminalPage({
         </div>
       </div>
 
-      <AiInsightsPanel insights={stockData?.ai_insights} currencySymbol={stockData?.currency === "USD" ? "$" : "₹"} />
-
       <MarketAnalyzerPanel
         symbol={stockData?.symbol || activeSymbol}
         interval={interval}
         onCreateAlert={onCreateAlert}
       />
+
+      <AiInsightsPanel insights={stockData?.ai_insights} currencySymbol={stockData?.currency === "USD" ? "$" : "₹"} />
 
       <ScreenerToolsPanel
         symbol={stockData?.symbol || activeSymbol}

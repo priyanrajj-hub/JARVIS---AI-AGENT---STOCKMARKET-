@@ -3,20 +3,20 @@ import { Bot, Send, Calculator, ShieldAlert, Mic, MicOff, Volume2, VolumeX, X } 
 import SymbolLogo from "./SymbolLogo";
 
 const QUICK_PROMPTS = [
-  "09:30 End Target & Smoke Risk?",
-  "Early Warning (Before Fire)?",
+  "09:30 End Target",
+  "Market Radar Status",
   "Gold & Silver /g",
   "US Markets",
-  "BTC Futures on Delta?",
-  "US Treasury & Macro?",
-  "Delta Exchange funding rate?",
-  "Screener Fundamentals",
-  "Big 3 & Sharks Intel?",
-  "Heavyweight Conflict?",
+  "BTC Delta Futures",
+  "US Treasury & Macro",
+  "Delta Funding Rate",
+  "Fundamentals",
+  "Sharks Intel",
+  "Heavyweight Check",
   "Best Longs now",
   "Best Shorts now",
-  "Which sector is leading?",
-  "Analyze current stock",
+  "Leading Sector",
+  "Analyze Stock",
   "Portfolio P&L",
 ];
 

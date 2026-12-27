@@ -85,7 +85,7 @@ export default function MarketAnalyzerPanel({ symbol, interval = "5m", onCreateA
       </div>
 
       {/* 5-Pillar Scorecard */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 8 }}>
+      <div className="pillar-grid-5">
         {(data.pillars || []).map((p) => {
           const pct = Math.max(4, Math.min(100, Math.round((p.score / Math.max(1, p.max)) * 100)));
           const barCol = pct >= 66 ? "#10b981" : pct >= 45 ? "#f59e0b" : "#ef4444";

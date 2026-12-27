@@ -444,9 +444,9 @@ export default function ScannerView({
                   onChange={(e) => setMinRvol(e.target.value)}
                 />
               </div>
-              <div>
+              <div style={{ minWidth: 165 }}>
                 <label htmlFor="scr-sort" className="metric-label">Sort By</label>
-                <select id="scr-sort" className="input-field" style={{ width: "100%" }} value={sortBy} onChange={(e) => setSortBy(e.target.value)}>
+                <select id="scr-sort" name="sort_by" className="input-field" style={{ width: "100%" }} value={sortBy} onChange={(e) => setSortBy(e.target.value)}>
                   {SORT_OPTIONS.map((o) => (
                     <option key={o.id} value={o.id}>{o.label}</option>
                   ))}

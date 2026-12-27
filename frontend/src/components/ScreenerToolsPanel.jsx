@@ -86,7 +86,7 @@ export default function ScreenerToolsPanel({ symbol, screenerData, tickertapeDat
       {subTab === "tickertape" ? (
         tt?.available ? (
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            <div className="metrics-grid">
+            <div className="tt-ratio-grid">
               {[
                 ["TTM P/E vs Ind.", tt.ratios?.ttm_pe != null ? `${tt.ratios.ttm_pe}${tt.ratios.industry_pe != null ? ` (Ind ${tt.ratios.industry_pe})` : ""}` : null],
                 ["P/E Discount/Prem", tt.ratios?.pe_vs_industry_pct != null ? `${tt.ratios.pe_vs_industry_pct > 0 ? "+" : ""}${tt.ratios.pe_vs_industry_pct}%` : null],
@@ -252,7 +252,7 @@ export default function ScreenerToolsPanel({ symbol, screenerData, tickertapeDat
             <div style={{ background: "var(--bg-root)", border: "1px solid var(--border)", borderRadius: 8, padding: 10 }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8, flexWrap: "wrap", gap: 6 }}>
                 <span style={{ fontSize: 11, fontWeight: 700, color: "var(--cyan)", display: "flex", alignItems: "center", gap: 5 }}>
-                  <Activity size={13} /> TradingView Technical Rating Matrix
+                  <Activity size={13} /> TradingView Matrix (1D Rating) vs Live Snapshot Chips
                 </span>
                 <span className={`badge ${tv.summary_rating?.includes("BUY") ? "badge-green" : tv.summary_rating?.includes("SELL") ? "badge-red" : "badge-amber"}`}>
                   {tv.summary_rating} ({tv.summary_score})
