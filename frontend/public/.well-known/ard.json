@@ -6,30 +6,35 @@
   "version": "2.2.0",
   "entries": [
     {
+      "identifier": "urn:jarvis:market-overview",
       "name": "Market Overview",
       "url": "https://jarvis-ai-stockmarket.vercel.app/api/market/overview",
       "type": "api",
       "description": "Live Nifty 50, Sensex, Bank Nifty, US indices, Gold/Silver per gram, Fear & Greed, and breadth."
     },
     {
+      "identifier": "urn:jarvis:market-analyzer",
       "name": "360 Market Analyzer",
       "url": "https://jarvis-ai-stockmarket.vercel.app/api/analyzer/RELIANCE.NS",
       "type": "api",
       "description": "5-pillar analysis uniting Technicals, AI Movement, Peer Valuation, Institutional Flow, and Smart Alerts."
     },
     {
+      "identifier": "urn:jarvis:us-sectors",
       "name": "US GICS Sectors",
       "url": "https://jarvis-ai-stockmarket.vercel.app/api/us/sectors",
       "type": "api",
       "description": "Aggregated 11 GICS US sectors + ETFs across 258 US stocks and ETFs."
     },
     {
+      "identifier": "urn:jarvis:tickertape-screener",
       "name": "Tickertape Live Screener",
       "url": "https://jarvis-ai-stockmarket.vercel.app/api/tickertape/screener",
       "type": "api",
       "description": "Live NSE stock screener with P/E, P/B, ROE, EPS growth, and MCap filters."
     },
     {
+      "identifier": "urn:jarvis:health",
       "name": "Service Health",
       "url": "https://jarvis-ai-stockmarket.vercel.app/api/health",
       "type": "api",

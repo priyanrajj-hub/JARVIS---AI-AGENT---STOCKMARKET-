@@ -34,7 +34,7 @@ export default function LiveHomePulse({
       <div style={{ display: "flex", flexDirection: "column", gap: 8 }} aria-hidden="true">
         <div className="pulse-grid-5">
           {[0, 1, 2, 3, 4].map((i) => (
-            <div key={i} className="card skeleton-box" style={{ height: 68, opacity: 0.38 }} />
+            <div key={i} className="card skeleton-box" style={{ height: 74, opacity: 0.38 }} />
           ))}
         </div>
         <div className="card skeleton-box" style={{ height: 36, opacity: 0.3 }} />

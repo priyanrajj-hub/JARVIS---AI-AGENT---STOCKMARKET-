@@ -63,7 +63,7 @@ export default function TerminalPage({
 
       <EarlyWarningBanner />
 
-      <div className="card" style={{ padding: "10px 14px" }}>
+      <div className="card" style={{ padding: "10px 14px", minHeight: 62 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
             <div style={{ display: "flex", alignItems: "center", gap: 11 }}>
