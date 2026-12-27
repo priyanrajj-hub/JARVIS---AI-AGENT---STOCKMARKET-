@@ -608,56 +608,39 @@ export default function App() {
 
       <div className="workspace-grid">
         <main className="main-pane">
-          {overview?.video_logic ? (
-            <div className="card" style={{ padding: "8px 12px" }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                  <span className={`badge ${overview.video_logic.is_sideways_conflict ? "badge-amber" : "badge-cyan"}`}>
-                    {overview.video_logic.market_regime}
-                  </span>
-                  <span style={{ fontSize: 11, fontWeight: 700, color: "var(--text-primary)" }}>
-                    {overview.video_logic.session_phase?.title}
-                  </span>
-                  <span style={{ fontSize: 11, color: "var(--text-secondary)" }}>
-                    {overview.video_logic.regime_reason}
-                  </span>
-                </div>
-                <span className="badge badge-muted" style={{ fontSize: 10 }}>
-                  Nifty: {overview.video_logic.nifty_sentiment?.label}
-                </span>
-              </div>
-
-              <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 7 }}>
-                {(overview.video_logic.heavyweights || []).map((hw) => {
-                  const isPos = hw.pct_change >= 0;
-                  return (
-                    <button
-                      key={hw.symbol}
-                      type="button"
-                      className="chip"
-                      onClick={() => handleSelectSymbol(hw.symbol)}
-                      style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: 5,
-                        borderColor: hw.symbol === activeSymbol ? "var(--cyan)" : "var(--border)",
-                      }}
-                      title={`${hw.name} (${hw.nifty_weight}% Nifty Weight) — ${hw.sentiment}`}
-                    >
-                      <SymbolLogo symbol={hw.symbol} name={hw.name} size={15} radius={4} />
-                      <span style={{ fontWeight: 700, color: "var(--text-primary)" }}>{hw.short}</span>
-                      <span style={{ color: "var(--text-muted)", fontSize: 10 }}>{hw.nifty_weight}%</span>
-                      <span className={`mono ${isPos ? "pos" : "neg"}`} style={{ fontWeight: 700 }}>
-                        {isPos ? "▲ +" : "▼ "}{hw.pct_change.toFixed(2)}%
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
+          {activeTab === "terminal" && (overview?.video_logic ? (
+            <div className="card compact-ticker-strip" style={{ minHeight: 36 }} title={overview.video_logic.regime_reason}>
+              <span className={`badge ${overview.video_logic.is_sideways_conflict ? "badge-amber" : "badge-cyan"}`} style={{ fontSize: 9.5, flexShrink: 0 }}>
+                {overview.video_logic.market_regime}
+              </span>
+              <span className="badge badge-muted" style={{ fontSize: 9.5, flexShrink: 0 }}>
+                Nifty: {overview.video_logic.nifty_sentiment?.label}
+              </span>
+              <span style={{ width: 1, height: 14, background: "var(--border-accent)", flexShrink: 0, margin: "0 2px" }} />
+              {(overview.video_logic.heavyweights || []).map((hw) => {
+                const isPos = hw.pct_change >= 0;
+                return (
+                  <button
+                    key={hw.symbol}
+                    type="button"
+                    className={`chip ${hw.symbol === activeSymbol ? "active" : ""}`}
+                    onClick={() => handleSelectSymbol(hw.symbol)}
+                    style={{ display: "inline-flex", alignItems: "center", gap: 4, padding: "2px 7px", fontSize: 10.5, flexShrink: 0 }}
+                    title={`${hw.name} (${hw.nifty_weight}% Nifty Weight) — ${hw.sentiment}`}
+                  >
+                    <SymbolLogo symbol={hw.symbol} name={hw.name} size={14} radius={3} />
+                    <span style={{ fontWeight: 700, color: "var(--text-primary)" }}>{hw.short}</span>
+                    <span style={{ color: "var(--text-muted)", fontSize: 9.5 }}>{hw.nifty_weight}%</span>
+                    <span className={`mono ${isPos ? "pos" : "neg"}`} style={{ fontWeight: 700 }}>
+                      {isPos ? "+" : ""}{hw.pct_change.toFixed(2)}%
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           ) : (
-            <div className="card skeleton-box" style={{ minHeight: 74, padding: "8px 12px", opacity: 0.45 }} aria-hidden="true" />
-          )}
+            <div className="card skeleton-box" style={{ minHeight: 36, padding: "6px 12px", opacity: 0.4 }} aria-hidden="true" />
+          ))}
 
           <ErrorBoundary fallbackTitle="Workspace panel error">
             {activeTab === "terminal" && (

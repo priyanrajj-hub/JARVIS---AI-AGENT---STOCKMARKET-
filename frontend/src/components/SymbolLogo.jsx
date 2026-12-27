@@ -357,9 +357,11 @@ export default function SymbolLogo({
   radius = 6,
 }) {
   const [tier, setTier] = useState(0);
+  const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
     setTier(0);
+    setLoaded(false);
   }, [symbol, domain, localSrc]);
 
   const customSvg = !localSrc && !domain ? CustomAssetSvg({ symbol, size, radius }) : null;
@@ -383,50 +385,70 @@ export default function SymbolLogo({
 
   const resolvedSrc = candidates[tier] || "";
 
-  if (!resolvedSrc) {
-    return (
-      <span
-        style={{
-          width: size,
-          height: size,
-          minWidth: size,
-          borderRadius: radius,
-          background: `linear-gradient(135deg, ${c1}, ${c2})`,
-          color: "#040810",
-          fontWeight: 800,
-          fontSize: Math.max(9, Math.round(size * 0.42)),
-          display: "inline-flex",
-          alignItems: "center",
-          justifyContent: "center",
-          letterSpacing: "-0.02em",
-          flexShrink: 0,
-        }}
-        title={name || symbol}
-      >
-        {initials}
-      </span>
-    );
-  }
-
-  return (
-    <img
-      src={resolvedSrc}
-      alt={symbol || name || "logo"}
-      width={size}
-      height={size}
-      decoding="async"
-      onError={() => setTier((t) => t + 1)}
+  const fallbackBadge = (
+    <span
       style={{
         width: size,
         height: size,
         minWidth: size,
         borderRadius: radius,
-        objectFit: "cover",
-        background: "rgba(255, 255, 255, 0.92)",
-        padding: 1,
-        border: "1px solid rgba(148, 163, 184, 0.25)",
+        background: `linear-gradient(135deg, ${c1}, ${c2})`,
+        color: "#040810",
+        fontWeight: 800,
+        fontSize: Math.max(8, Math.round(size * 0.4)),
+        display: "inline-flex",
+        alignItems: "center",
+        justifyContent: "center",
+        letterSpacing: "-0.02em",
         flexShrink: 0,
       }}
-    />
+      title={name || symbol}
+    >
+      {initials}
+    </span>
+  );
+
+  if (!resolvedSrc) {
+    return fallbackBadge;
+  }
+
+  return (
+    <span
+      style={{
+        position: "relative",
+        display: "inline-flex",
+        width: size,
+        height: size,
+        minWidth: size,
+        flexShrink: 0,
+      }}
+    >
+      {!loaded && fallbackBadge}
+      <img
+        src={resolvedSrc}
+        alt={symbol || name || "logo"}
+        width={size}
+        height={size}
+        onLoad={() => setLoaded(true)}
+        onError={() => {
+          setLoaded(false);
+          setTier((t) => t + 1);
+        }}
+        style={{
+          position: loaded ? "static" : "absolute",
+          inset: 0,
+          width: size,
+          height: size,
+          minWidth: size,
+          borderRadius: radius,
+          objectFit: "cover",
+          background: "rgba(241, 245, 249, 0.94)",
+          padding: 1,
+          border: "1px solid rgba(148, 163, 184, 0.22)",
+          flexShrink: 0,
+          opacity: loaded ? 1 : 0,
+        }}
+      />
+    </span>
   );
 }

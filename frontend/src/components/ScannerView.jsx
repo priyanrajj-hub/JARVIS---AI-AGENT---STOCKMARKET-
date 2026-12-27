@@ -516,7 +516,7 @@ export default function ScannerView({
                                   {it.region}
                                 </span>
                               </div>
-                              <div style={{ fontSize: 10, color: "var(--text-muted)" }}>{it.name} · {it.sector}</div>
+                              <div style={{ fontSize: 10, color: "var(--text-muted)", maxWidth: 130, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{it.name} · {it.sector}</div>
                             </div>
                           </div>
                         </td>
@@ -592,12 +592,12 @@ export default function ScannerView({
                         <td style={{ fontSize: 10, color: "var(--text-secondary)", whiteSpace: "nowrap" }}>
                           {it.analyst_rating || "—"}
                         </td>
-                        <td style={{ minWidth: 125 }}>
-                          <span className={`badge ${recBadgeClass(it.recommendation)}`} style={{ fontSize: 9 }}>
+                        <td style={{ maxWidth: 145 }}>
+                          <span className={`badge ${recBadgeClass(it.recommendation)}`} style={{ fontSize: 8.5 }}>
                             {it.recommendation} ({it.score})
                           </span>
                           {(it.reasons || []).length > 0 && (
-                            <div style={{ fontSize: 9.5, color: "var(--text-muted)", marginTop: 2 }}>
+                            <div style={{ fontSize: 9.5, color: "var(--text-muted)", marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={it.reasons.join(" · ")}>
                               {it.reasons.slice(0, 2).join(" · ")}
                             </div>
                           )}
