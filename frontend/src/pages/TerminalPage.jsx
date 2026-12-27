@@ -78,7 +78,7 @@ export default function TerminalPage({
                       {stockData.sector_rank ? ` · Rank #${stockData.sector_rank}/15` : ""}
                     </span>
                   )}
-                  <span className="badge badge-muted">{stockData?.exchange || "NSE"}</span>
+                  <span className="badge badge-muted">{stockData?.exchange || (activeSymbol && !activeSymbol.endsWith(".NS") && !activeSymbol.endsWith(".BO") && !activeSymbol.startsWith("^") ? "US" : "NSE")}</span>
                 </div>
                 <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
                   {stockData?.name || "Loading live quote..."} · Exchange Tick:{" "}

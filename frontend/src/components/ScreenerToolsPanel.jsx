@@ -328,9 +328,13 @@ export default function ScreenerToolsPanel({ symbol, screenerData, tickertapeDat
               </div>
             )}
           </div>
+        ) : isUs ? (
+          <div style={{ color: "var(--text-muted)", fontSize: 12, padding: 10 }}>
+            Loading live US sector-median valuation, institutional ownership &amp; peer table for {symbol}...
+          </div>
         ) : (
           <div style={{ color: "var(--text-muted)", fontSize: 12, padding: 10 }}>
-            {tt?.reason || "Tickertape live intelligence applies to Indian NSE/BSE stocks. Use Fundamentals & P/E for US equities."}
+            {tt?.reason || "Tickertape live intelligence applies to Indian NSE/BSE stocks. Use US Peers & Flow for US equities."}
           </div>
         )
       ) : subTab === "tv_fiscal" ? (
