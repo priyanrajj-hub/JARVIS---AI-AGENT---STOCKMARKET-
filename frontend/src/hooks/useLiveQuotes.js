@@ -38,6 +38,8 @@ export function useLiveQuotes(activeSymbol, interval) {
   const pollInFlightRef = useRef(false);
   const marketOpenRef = useRef(false);
   const stockReqIdRef = useRef(0);
+  const metaReqIdRef = useRef(0);
+  const lastMetaSymRef = useRef("");
   const retryTimerRef = useRef(null);
 
   useEffect(() => {
@@ -139,6 +141,28 @@ export function useLiveQuotes(activeSymbol, interval) {
     }
   }, []);
 
+  const loadStockMeta = useCallback(async (sym) => {
+    const metaId = ++metaReqIdRef.current;
+    lastMetaSymRef.current = sym;
+    const [newsRes, scRes] = await Promise.allSettled([
+      apiJson(`/api/news/macro?symbol=${encodeURIComponent(sym)}`),
+      apiJson(`/api/screener/${encodeURIComponent(sym)}`),
+    ]);
+    if (metaId !== metaReqIdRef.current) return;
+    if (newsRes.status === "fulfilled") {
+      setNewsItems(newsRes.value.items || []);
+      if (newsRes.value.policy_watch) setMacroPolicy(newsRes.value.policy_watch);
+    }
+    if (scRes.status === "fulfilled" && scRes.value) {
+      setScreenerData(scRes.value.screener || null);
+      setTickertapeData(scRes.value.tickertape || null);
+      setUsIntel(scRes.value.us_intel || null);
+      setYahooFundamentals(scRes.value.yahoo_fundamentals || null);
+      setFiscalData(scRes.value.fiscal_scorecard || null);
+      setTvFallback(scRes.value.tradingview_ta || null);
+    }
+  }, []);
+
   const loadStock = useCallback(async (sym, intv, force = false, silentRetry = true) => {
     const reqId = ++stockReqIdRef.current;
     if (retryTimerRef.current !== null) {
@@ -148,45 +172,28 @@ export function useLiveQuotes(activeSymbol, interval) {
     setLoadingStock(true);
     setErrorMsg("");
     setLiveCandle(null);
+    if (force || lastMetaSymRef.current !== sym) {
+      loadStockMeta(sym);
+    }
     try {
-      const [detailRes, newsRes, scRes] = await Promise.allSettled([
-        apiJson(`/api/stock/${encodeURIComponent(sym)}?interval=${intv}&force=${force}`),
-        apiJson(`/api/news/macro?symbol=${encodeURIComponent(sym)}`),
-        apiJson(`/api/screener/${encodeURIComponent(sym)}`),
-      ]);
+      const detail = await apiJson(`/api/stock/${encodeURIComponent(sym)}?interval=${intv}&force=${force}`);
       if (reqId !== stockReqIdRef.current) return;
-
-      if (detailRes.status === "fulfilled") {
-        setStockData(detailRes.value);
-        _stampNow();
-      } else {
-        setErrorMsg(detailRes.reason?.message || "Failed to load live feed");
-        if (silentRetry) {
-          retryTimerRef.current = window.setTimeout(() => {
-            if (reqId === stockReqIdRef.current) {
-              loadStock(sym, intv, true, false);
-            }
-          }, 1800);
-        }
-      }
-      if (newsRes.status === "fulfilled") {
-        setNewsItems(newsRes.value.items || []);
-        if (newsRes.value.policy_watch) setMacroPolicy(newsRes.value.policy_watch);
-      }
-      if (scRes.status === "fulfilled" && scRes.value) {
-        setScreenerData(scRes.value.screener || null);
-        setTickertapeData(scRes.value.tickertape || null);
-        setUsIntel(scRes.value.us_intel || null);
-        setYahooFundamentals(scRes.value.yahoo_fundamentals || null);
-        setFiscalData(scRes.value.fiscal_scorecard || null);
-        setTvFallback(scRes.value.tradingview_ta || null);
-      }
+      setStockData(detail);
+      _stampNow();
     } catch (err) {
-      if (reqId === stockReqIdRef.current) setErrorMsg(err.message);
+      if (reqId !== stockReqIdRef.current) return;
+      setErrorMsg(err?.message || "Failed to load live feed");
+      if (silentRetry) {
+        retryTimerRef.current = window.setTimeout(() => {
+          if (reqId === stockReqIdRef.current) {
+            loadStock(sym, intv, true, false);
+          }
+        }, 1800);
+      }
     } finally {
       if (reqId === stockReqIdRef.current) setLoadingStock(false);
     }
-  }, []);
+  }, [loadStockMeta]);
 
   useEffect(() => {
     loadOverviewAndSectors(false, false);
