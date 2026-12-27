@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import LOGO_MANIFEST from "../data/logoManifest.json";
 
 const COMPANY_DOMAINS = {
   // India Benchmarks & ETFs
@@ -357,27 +358,27 @@ export default function SymbolLogo({
   radius = 6,
 }) {
   const [tier, setTier] = useState(0);
-  const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
     setTier(0);
-    setLoaded(false);
   }, [symbol, domain, localSrc]);
-
-  const customSvg = !localSrc && !domain ? CustomAssetSvg({ symbol, size, radius }) : null;
-  if (customSvg) return customSvg;
 
   const [c1, c2] = getColors(symbol || name || domain);
   const initials = getInitials(symbol, name);
 
-  const dom = domain || COMPANY_DOMAINS[symbol] || "";
+  const upperSym = String(symbol || "").toUpperCase();
+  const manifestSrc = LOGO_MANIFEST[upperSym] || LOGO_MANIFEST[symbol] || "";
+  const dom = domain || COMPANY_DOMAINS[upperSym] || COMPANY_DOMAINS[symbol] || "";
   const candidates = [];
   if (localSrc) {
     candidates.push(localSrc);
-  } else if (symbol === "GC=F" || symbol === "GOLDBEES.NS") {
+  } else if (upperSym === "GC=F" || upperSym === "GOLDBEES.NS") {
     candidates.push("/images/gold-bullion.webp");
-  } else if (symbol === "SI=F" || symbol === "SILVERBEES.NS") {
+  } else if (upperSym === "SI=F" || upperSym === "SILVERBEES.NS") {
     candidates.push("/images/silver-bullion.webp");
+  }
+  if (manifestSrc && !candidates.includes(manifestSrc)) {
+    candidates.push(manifestSrc);
   }
   if (dom) {
     candidates.push(`/api/logo?domain=${encodeURIComponent(dom)}&label=${encodeURIComponent(initials)}`);
@@ -385,71 +386,53 @@ export default function SymbolLogo({
 
   const resolvedSrc = candidates[tier] || "";
 
-  const fallbackBadge = (
-    <span
+  if (!resolvedSrc) {
+    const customSvg = !localSrc && !domain ? CustomAssetSvg({ symbol: upperSym, size, radius }) : null;
+    if (customSvg) return customSvg;
+    return (
+      <span
+        style={{
+          width: size,
+          height: size,
+          minWidth: size,
+          borderRadius: radius,
+          background: `linear-gradient(135deg, ${c1}, ${c2})`,
+          color: "#040810",
+          fontWeight: 800,
+          fontSize: Math.max(8, Math.round(size * 0.4)),
+          display: "inline-flex",
+          alignItems: "center",
+          justifyContent: "center",
+          letterSpacing: "-0.02em",
+          flexShrink: 0,
+        }}
+        title={name || symbol}
+      >
+        {initials}
+      </span>
+    );
+  }
+
+  const isLocalAsset = resolvedSrc.startsWith("/logos/") || resolvedSrc.startsWith("/images/");
+  return (
+    <img
+      src={resolvedSrc}
+      alt={symbol || name || "logo"}
+      width={size}
+      height={size}
+      loading={isLocalAsset ? undefined : "lazy"}
+      onError={() => setTier((t) => t + 1)}
       style={{
         width: size,
         height: size,
         minWidth: size,
         borderRadius: radius,
-        background: `linear-gradient(135deg, ${c1}, ${c2})`,
-        color: "#040810",
-        fontWeight: 800,
-        fontSize: Math.max(8, Math.round(size * 0.4)),
-        display: "inline-flex",
-        alignItems: "center",
-        justifyContent: "center",
-        letterSpacing: "-0.02em",
+        objectFit: "cover",
+        background: isLocalAsset ? "rgba(15, 23, 42, 0.45)" : "rgba(241, 245, 249, 0.94)",
+        padding: isLocalAsset ? 0 : 1,
+        border: "1px solid rgba(148, 163, 184, 0.22)",
         flexShrink: 0,
       }}
-      title={name || symbol}
-    >
-      {initials}
-    </span>
-  );
-
-  if (!resolvedSrc) {
-    return fallbackBadge;
-  }
-
-  return (
-    <span
-      style={{
-        position: "relative",
-        display: "inline-flex",
-        width: size,
-        height: size,
-        minWidth: size,
-        flexShrink: 0,
-      }}
-    >
-      {!loaded && fallbackBadge}
-      <img
-        src={resolvedSrc}
-        alt={symbol || name || "logo"}
-        width={size}
-        height={size}
-        loading="lazy"
-        onLoad={() => setLoaded(true)}
-        onError={() => {
-          setLoaded(false);
-          setTier((t) => t + 1);
-        }}
-        style={{
-          position: loaded ? "static" : "absolute",
-          inset: 0,
-          width: size,
-          height: size,
-          minWidth: size,
-          borderRadius: radius,
-          objectFit: "cover",
-          background: "rgba(241, 245, 249, 0.94)",
-          padding: 1,
-          border: "1px solid rgba(148, 163, 184, 0.22)",
-          flexShrink: 0,
-          opacity: loaded ? 1 : 0,
-        }}
-      />
-    </span>
+    />
   );
 }
