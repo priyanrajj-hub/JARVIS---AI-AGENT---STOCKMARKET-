@@ -345,7 +345,7 @@ export default function TerminalPage({
                         : "Walk-forward validation against naive baselines"
                     }
                   >
-                    Beats Naive Baseline: {pred.validation?.beats_baseline ? "YES" : "NO"}
+                    Beats Random-Walk MAE: {pred.validation?.beats_baseline ? "YES" : "NO"}
                   </span>
                 </div>
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6 }}>

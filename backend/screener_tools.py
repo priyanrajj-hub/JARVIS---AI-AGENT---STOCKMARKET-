@@ -19,6 +19,23 @@ _SCREENER_CACHE: Dict[str, Tuple[float, Dict[str, Any]]] = {}
 _SCREENER_CIRCUIT_UNTIL: float = 0.0
 
 
+def parse_screener_peers(soup: BeautifulSoup) -> List[Dict[str, str]]:
+    """Parse Screener.in #peers table (td cols: Name, CMP, P/E, MCap Cr, Div Yld, ..., ROCE)."""
+    peers: List[Dict[str, str]] = []
+    for tr in soup.select("#peers table tbody tr")[:6]:
+        cols = [td.get_text(" ", strip=True) for td in tr.select("td")]
+        if len(cols) >= 4:
+            peers.append({
+                "name": cols[0],
+                "cmp": cols[1],
+                "pe": cols[2],
+                "mcap_cr": cols[3],
+                "div_yield": cols[4] if len(cols) > 4 else "",
+                "roce": cols[9] if len(cols) > 9 else "",
+            })
+    return peers
+
+
 def fetch_screener_sync(symbol: str) -> Dict[str, Any]:
     """Fetch live Screener.in fundamentals, shareholding (Promoter/FII/DII) and Pros/Cons."""
     global _SCREENER_CIRCUIT_UNTIL
@@ -98,11 +115,7 @@ def fetch_screener_sync(symbol: str) -> Dict[str, Any]:
                 quarterly_latest[metric] = cols[-1]
 
     # Top Peer Companies (#peers table)
-    peers: List[Dict[str, str]] = []
-    for tr in soup.select("#peers table tbody tr")[:5]:
-        cols = [td.get_text(" ", strip=True) for td in tr.select("td")]
-        if len(cols) >= 4:
-            peers.append({"name": cols[1], "cmp": cols[2], "pe": cols[3]})
+    peers = parse_screener_peers(soup)
 
     payload = {
         "available": True,

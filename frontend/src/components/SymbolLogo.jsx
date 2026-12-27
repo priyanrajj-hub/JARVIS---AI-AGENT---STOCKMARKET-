@@ -28,7 +28,7 @@ const COMPANY_DOMAINS = {
   ROP: "ropertech.com", MSI: "motorolasolutions.com", NXPI: "nxp.com", ON: "onsemi.com",
   MCHP: "microchip.com", TEAM: "atlassian.com", HUBS: "hubspot.com", TTD: "thetradedesk.com",
   APP: "applovin.com", MSTR: "strategy.com",
-  GOOGL: "google.com", META: "meta.com", NFLX: "netflix.com", DIS: "thewaltdisneycompany.com",
+  GOOGL: "google.com", META: "meta.com", NFLX: "netflix.com", DIS: "disney.com",
   CMCSA: "comcast.com", TMUS: "t-mobile.com", VZ: "verizon.com", T: "att.com",
   CHTR: "charter.com", SPOT: "spotify.com", TTWO: "take2games.com", RBLX: "roblox.com",
   RDDT: "redditinc.com", SNAP: "snap.com", PINS: "pinterest.com",
@@ -414,7 +414,7 @@ export default function SymbolLogo({
       alt={symbol || name || "logo"}
       width={size}
       height={size}
-      loading="lazy"
+      decoding="async"
       onError={() => setTier((t) => t + 1)}
       style={{
         width: size,

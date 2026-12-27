@@ -168,3 +168,61 @@ def test_complete_market_analyzer_and_tickertape_helpers():
     assert report["composite_score"] >= 70.0
     assert report["tone"] == "BULLISH"
     assert len(report["suggested_alerts"]) >= 4
+
+
+def test_tickertape_match_syntax_sids_and_screener_peers():
+    from bs4 import BeautifulSoup
+    from backend.indian_feeds import _TT_KNOWN_SIDS, _build_tt_screener_match
+    from backend.screener_tools import parse_screener_peers
+
+    assert _TT_KNOWN_SIDS["RELIANCE"] == "RELI"
+    assert _TT_KNOWN_SIDS["LT"] == "LART"
+    assert _TT_KNOWN_SIDS["M&M"] == "MAHM"
+
+    m = _build_tt_screener_match("roe", max_pe=25.0, min_roe=15.0, min_mcap=5000.0, sector="Information Technology")
+    assert m == {
+        "apef": {"g": 0, "l": 25.0},
+        "roe": {"g": 15.0},
+        "mrktCapf": {"g": 5000.0},
+        "sector": ["Information Technology"],
+    }
+
+    html = """
+    <section id="peers"><table><tbody>
+      <tr><th>Company</th><th>CMP</th><th>P/E</th><th>Mar Cap</th><th>Div Yld</th><th>NP</th><th>PV</th><th>Sales</th><th>SV</th><th>ROCE</th></tr>
+      <tr><td>Reliance Industries</td><td>1,229</td><td>20.2</td><td>16,62,878</td><td>0.49%</td><td>29,550</td><td>41%</td><td>3,30,601</td><td>30%</td><td>10%</td></tr>
+    </tbody></table></section>
+    """
+    peers = parse_screener_peers(BeautifulSoup(html, "html.parser"))
+    assert len(peers) == 1
+    assert peers[0]["name"] == "Reliance Industries"
+    assert peers[0]["cmp"] == "1,229"
+    assert peers[0]["pe"] == "20.2"
+    assert peers[0]["mcap_cr"] == "16,62,878"
+    assert peers[0]["roce"] == "10%"
+
+
+def test_sr_zones_not_inverted_and_tv_column_signals():
+    import pandas as pd
+    from backend.technicals import _compute_sr_zones
+    from backend.tradingview_fiscal import _build_tv_signals_from_columns
+
+    # Build simple zigzag around 100..110 with current price 105
+    rows = []
+    vals = [100, 102, 106, 109, 105, 101, 103, 108, 112, 107, 103, 104, 105, 106, 105]
+    for i, c in enumerate(vals):
+        rows.append({"open": c - 0.5, "high": c + 1.0, "low": c - 1.0, "close": c, "volume": 1000})
+    df = pd.DataFrame(rows)
+    sr = _compute_sr_zones(df, price=105.0, atr=1.2, cpr={"pdh": 111.0, "pdl": 99.0})
+    for z in sr["support"]:
+        assert z["mid"] < 105.0
+    for z in sr["resistance"]:
+        assert z["mid"] > 105.0
+
+    osc, ma = _build_tv_signals_from_columns({
+        "close": 1228.8, "RSI": 38.2, "Stoch.K": 24.5, "CCI20": -110.0,
+        "MACD.macd": -4.0, "MACD.signal": -1.5, "ADX": 28.4,
+        "SMA20": 1255.0, "EMA20": 1250.0, "EMA50": 1280.0, "EMA200": 1310.0,
+    })
+    assert len(osc) == 5 and osc[0]["value"] == "38.2" and osc[0]["action"] == "SELL"
+    assert len(ma) == 4 and all(s["action"] == "SELL" for s in ma)

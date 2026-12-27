@@ -173,6 +173,74 @@ export default function ScreenerToolsPanel({ symbol, screenerData, tickertapeDat
               </div>
             )}
           </div>
+        ) : sc?.available && (sc?.peers?.length > 0 || Object.keys(sh).length > 0) ? (
+          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <div style={{ fontSize: 11, color: "var(--amber)", background: "rgba(245,158,11,0.08)", border: "1px solid rgba(245,158,11,0.28)", borderRadius: 6, padding: "6px 10px" }}>
+              Tickertape API is unreachable from this cloud egress — showing live Screener.in &amp; Yahoo Finance NSE valuation, shareholding, and peer table.
+            </div>
+            <div className="metrics-grid">
+              {[
+                ["TTM P/E", yf?.trailing_pe ?? rat["Stock P/E"]],
+                ["Forward P/E", yf?.forward_pe],
+                ["P/B Ratio", yf?.price_to_book],
+                ["ROE", yf?.roe_pct != null ? `${yf.roe_pct}%` : rat["ROE"]],
+                ["ROCE", rat["ROCE"]],
+                ["Div Yield", yf?.dividend_yield_pct != null ? `${yf.dividend_yield_pct}%` : rat["Dividend Yield"]],
+                ["Market Cap", rat["Market Cap"]],
+                ["Shareholders", sh["No. of Shareholders"]],
+              ].filter(([, v]) => v != null && v !== "").map(([k, v]) => (
+                <div key={k} className="metric-box">
+                  <div className="metric-label">NSE Live · {k}</div>
+                  <div className="metric-val mono" style={{ fontSize: 11.5 }}>{v}</div>
+                </div>
+              ))}
+            </div>
+            {Object.keys(sh).length > 0 && (
+              <div style={{ background: "var(--bg-root)", border: "1px solid var(--border)", borderRadius: 8, padding: "8px 10px" }}>
+                <div style={{ fontSize: 10, fontWeight: 700, color: "var(--cyan)", textTransform: "uppercase", marginBottom: 6 }}>
+                  Shareholding Pattern (Screener.in Live)
+                </div>
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                  {Object.entries(sh).map(([k, v]) => (
+                    <span key={k} className="badge badge-muted mono" style={{ fontSize: 10.5 }}>
+                      {k}: <strong style={{ color: "var(--text-primary)", marginLeft: 3 }}>{v}</strong>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+            {(sc.peers || []).length > 0 && (
+              <div style={{ overflowX: "auto" }}>
+                <div style={{ fontSize: 10, fontWeight: 700, color: "var(--text-muted)", textTransform: "uppercase", marginBottom: 4 }}>
+                  Peer Valuation Comparison (Screener.in Live)
+                </div>
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Company</th>
+                      <th>CMP (₹)</th>
+                      <th>P/E</th>
+                      <th>MCap (Cr)</th>
+                      <th>Div %</th>
+                      <th>ROCE</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {sc.peers.map((p, idx) => (
+                      <tr key={`${p.name}-${idx}`}>
+                        <td><strong>{p.name}</strong></td>
+                        <td className="mono">{p.cmp || "—"}</td>
+                        <td className="mono">{p.pe || "—"}</td>
+                        <td className="mono">{p.mcap_cr || "—"}</td>
+                        <td className="mono">{p.div_yield || "—"}</td>
+                        <td className="mono">{p.roce || "—"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
         ) : (
           <div style={{ color: "var(--text-muted)", fontSize: 12, padding: 10 }}>
             {tt?.reason || "Tickertape live intelligence applies to Indian NSE/BSE stocks. Use Fundamentals & P/E for US equities."}

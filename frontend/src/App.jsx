@@ -232,7 +232,9 @@ export default function App() {
     setPortfolio(port);
   };
 
+  const alertsRef = React.useRef(alerts);
   useEffect(() => {
+    alertsRef.current = alerts;
     try {
       localStorage.setItem("jarvis_price_alerts_v1", JSON.stringify(alerts));
     } catch {
@@ -297,8 +299,20 @@ export default function App() {
   const checkAlertsNow = useCallback(async () => {
     setCheckingAlerts(true);
     try {
-      const res = await apiJson("/api/alerts/check", { method: "POST" });
-      if (Array.isArray(res.alerts)) setAlerts(res.alerts);
+      const localList = alertsRef.current || [];
+      let res = await apiJson("/api/alerts/check", { method: "POST" });
+      // Serverless cold-start guard: if ephemeral /tmp recycled, re-sync client alerts before overwriting state.
+      if (Array.isArray(res.alerts) && res.alerts.length === 0 && localList.length > 0) {
+        await apiJson("/api/alerts/sync", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ alerts: localList }),
+        });
+        res = await apiJson("/api/alerts/check", { method: "POST" });
+      }
+      if (Array.isArray(res.alerts) && (res.alerts.length > 0 || localList.length === 0)) {
+        setAlerts(res.alerts);
+      }
       if (res.newly_triggered?.length) pushAlertToasts(res.newly_triggered);
     } catch {
       // ignore transient errors

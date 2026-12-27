@@ -123,7 +123,7 @@ export default function LiveHomePulse({
                 />
                 <div>
                   <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
-                    <span style={{ fontWeight: 800, fontSize: 13, color: "#fbbf24" }}>GOLD / GRAM</span>
+                    <span style={{ fontWeight: 800, fontSize: 13, color: "#fbbf24", whiteSpace: "nowrap" }}>GOLD / GRAM</span>
                     <button
                       type="button"
                       onClick={(e) => {
@@ -203,7 +203,7 @@ export default function LiveHomePulse({
                 />
                 <div>
                   <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
-                    <span style={{ fontWeight: 800, fontSize: 13, color: "#e2e8f0" }}>SILVER / GRAM</span>
+                    <span style={{ fontWeight: 800, fontSize: 13, color: "#e2e8f0", whiteSpace: "nowrap" }}>SILVER / GRAM</span>
                     <span className="badge badge-muted" style={{ fontSize: 8.5, padding: "1px 5px" }}>LIVE</span>
                   </div>
                   <div style={{ fontSize: 10, color: "var(--text-muted)" }}>

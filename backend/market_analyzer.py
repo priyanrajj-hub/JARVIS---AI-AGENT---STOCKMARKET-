@@ -215,14 +215,14 @@ def build_complete_market_analysis(
         sr = snap.get("sr_zones") or {}
         sup = sr.get("support", [{}])[0] if sr.get("support") else {}
         res = sr.get("resistance", [{}])[0] if sr.get("resistance") else {}
-        if res.get("high"):
+        if res.get("high") and float(res["high"]) > price:
             suggested_alerts.append({
                 "label": "Breakout Above Resistance",
                 "condition": "ABOVE",
                 "target_price": round(float(res["high"]), 2),
                 "note": "Analyzer: Resistance breakout trigger",
             })
-        if sup.get("low"):
+        if sup.get("low") and float(sup["low"]) < price:
             suggested_alerts.append({
                 "label": "Dip Buy at Support",
                 "condition": "BELOW",

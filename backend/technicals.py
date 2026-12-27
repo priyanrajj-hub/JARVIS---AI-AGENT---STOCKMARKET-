@@ -211,8 +211,10 @@ def _compute_sr_zones(df: pd.DataFrame, price: float, atr: float, cpr: Dict[str,
             })
         return sorted(zones, key=lambda z: (abs(z["mid"] - price), -z["touches"]))
 
-    sup_zones = [z for z in cluster(piv_lows, "SUPPORT") if z["low"] <= price + half_band * 1.2][:2]
-    res_zones = [z for z in cluster(piv_highs, "RESISTANCE") if z["high"] >= price - half_band * 1.2][:2]
+    all_sup = [z for z in cluster(piv_lows, "SUPPORT") if z["mid"] < price and z["high"] <= price + half_band * 0.25]
+    all_res = [z for z in cluster(piv_highs, "RESISTANCE") if z["mid"] > price and z["low"] >= price - half_band * 0.25]
+    sup_zones = sorted(all_sup, key=lambda z: (price - z["mid"], -z["touches"]))[:2]
+    res_zones = sorted(all_res, key=lambda z: (z["mid"] - price, -z["touches"]))[:2]
 
     # Determine price interaction with nearest zones
     last = df.iloc[-1]

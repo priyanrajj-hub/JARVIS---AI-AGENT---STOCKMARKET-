@@ -318,7 +318,7 @@ async def get_tickertape_mmi() -> Dict[str, Any]:
 async def get_tickertape_stock(symbol: str) -> Dict[str, Any]:
     """Live Tickertape stock ratios vs industry P/E, 6Q institutional holdings & peer comparison."""
     sym = _validate_symbol(symbol)
-    return await asyncio.to_thread(fetch_tickertape_stock_sync, sym)
+    return await asyncio.to_thread(fetch_tickertape_stock_sync, sym, True)
 
 
 @router.get("/api/tickertape/screener")
@@ -326,15 +326,17 @@ async def get_tickertape_screener(
     sort_by: str = Query("mrktCapf"),
     max_pe: Optional[float] = None,
     min_roe: Optional[float] = None,
+    min_mcap: Optional[float] = None,
     sector: Optional[str] = None,
-    count: int = Query(80, ge=10, le=150),
+    count: int = Query(80, ge=5, le=150),
 ) -> Dict[str, Any]:
-    """Live Tickertape NSE stock screener with P/E, ROE, EPS Growth, Div Yield & 52W return."""
+    """Live Tickertape NSE stock screener with P/E, ROE, EPS Growth, Div Yield, MCap & 52W return."""
     return await asyncio.to_thread(
         fetch_tickertape_screener_sync,
         sort_by=sort_by,
         max_pe=max_pe,
         min_roe=min_roe,
+        min_mcap=min_mcap,
         sector=sector,
         count=count,
     )

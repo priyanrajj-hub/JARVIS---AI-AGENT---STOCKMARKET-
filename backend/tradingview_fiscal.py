@@ -145,6 +145,43 @@ def compute_local_tv_matrix(snapshot: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+def _build_tv_signals_from_columns(col_map: Dict[str, Any]) -> Tuple[List[Dict[str, str]], List[Dict[str, str]]]:
+    """Build real oscillator & MA signals from TradingView Scanner columns when snapshot is absent."""
+    close = float(col_map.get("close") or 0.0)
+    osc_sigs: List[Dict[str, str]] = []
+    rsi = col_map.get("RSI")
+    if rsi is not None:
+        rf = float(rsi)
+        osc_sigs.append({"name": "RSI(14)", "value": f"{rf:.1f}", "action": "BUY" if rf < 30 or rf >= 55 else ("SELL" if rf > 70 or rf <= 45 else "NEUTRAL")})
+    stoch_k = col_map.get("Stoch.K")
+    if stoch_k is not None:
+        sk = float(stoch_k)
+        osc_sigs.append({"name": "Stoch %K", "value": f"{sk:.1f}", "action": "BUY" if 55 < sk < 85 else ("SELL" if 15 < sk < 45 else "NEUTRAL")})
+    cci = col_map.get("CCI20")
+    if cci is not None:
+        cf = float(cci)
+        osc_sigs.append({"name": "CCI(20)", "value": f"{cf:.1f}", "action": "BUY" if cf > 50 else ("SELL" if cf < -50 else "NEUTRAL")})
+    macd_v = col_map.get("MACD.macd")
+    macd_s = col_map.get("MACD.signal")
+    if macd_v is not None and macd_s is not None:
+        mh = float(macd_v) - float(macd_s)
+        osc_sigs.append({"name": "MACD Hist", "value": f"{mh:+.2f}", "action": "BUY" if mh > 0 else ("SELL" if mh < 0 else "NEUTRAL")})
+    adx = col_map.get("ADX")
+    if adx is not None:
+        af = float(adx)
+        osc_sigs.append({"name": "ADX(14)", "value": f"{af:.1f}", "action": "BUY" if af >= 25 else "NEUTRAL"})
+
+    ma_sigs: List[Dict[str, str]] = []
+    if close > 0:
+        for label, key in (("SMA(20)", "SMA20"), ("EMA(20)", "EMA20"), ("EMA(50)", "EMA50"), ("EMA(200)", "EMA200")):
+            mv = col_map.get(key)
+            if mv is not None:
+                mf = float(mv)
+                act = "BUY" if close > mf * 1.0005 else ("SELL" if close < mf * 0.9995 else "NEUTRAL")
+                ma_sigs.append({"name": label, "value": f"{mf:.2f}", "action": act})
+    return osc_sigs, ma_sigs
+
+
 def fetch_tradingview_technicals_sync(symbol: str, snapshot: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Fetch TradingView Scanner rating & fundamentals, falling back cleanly to local OHLCV matrix."""
     global _TV_CIRCUIT_UNTIL
@@ -173,6 +210,16 @@ def fetch_tradingview_technicals_sync(symbol: str, snapshot: Optional[Dict[str, 
                 rec_ma = col_map.get("Recommend.MA")
                 rec_osc = col_map.get("Recommend.Other")
 
+                tv_osc_sigs, tv_ma_sigs = _build_tv_signals_from_columns(col_map)
+                use_osc = tv_osc_sigs if (not snapshot and tv_osc_sigs) else local_matrix["oscillators"]["signals"]
+                use_ma = tv_ma_sigs if (not snapshot and tv_ma_sigs) else local_matrix["moving_averages"]["signals"]
+                osc_b = sum(1 for s in use_osc if s["action"] == "BUY")
+                osc_n = sum(1 for s in use_osc if s["action"] == "NEUTRAL")
+                osc_s = sum(1 for s in use_osc if s["action"] == "SELL")
+                ma_b = sum(1 for s in use_ma if s["action"] == "BUY")
+                ma_n = sum(1 for s in use_ma if s["action"] == "NEUTRAL")
+                ma_s = sum(1 for s in use_ma if s["action"] == "SELL")
+
                 out = {
                     **local_matrix,
                     "source": f"TradingView Scanner ({tv_ticker})",
@@ -180,12 +227,18 @@ def fetch_tradingview_technicals_sync(symbol: str, snapshot: Optional[Dict[str, 
                     "summary_rating": tv_rating_label(rec_all) if rec_all is not None else local_matrix["summary_rating"],
                     "summary_score": round(float(rec_all), 3) if rec_all is not None else local_matrix["summary_score"],
                     "oscillators": {
-                        **local_matrix["oscillators"],
+                        "buy": osc_b,
+                        "neutral": osc_n,
+                        "sell": osc_s,
+                        "signals": use_osc,
                         "rating": tv_rating_label(rec_osc) if rec_osc is not None else local_matrix["oscillators"]["rating"],
                         "score": round(float(rec_osc), 3) if rec_osc is not None else local_matrix["oscillators"]["score"],
                     },
                     "moving_averages": {
-                        **local_matrix["moving_averages"],
+                        "buy": ma_b,
+                        "neutral": ma_n,
+                        "sell": ma_s,
+                        "signals": use_ma,
                         "rating": tv_rating_label(rec_ma) if rec_ma is not None else local_matrix["moving_averages"]["rating"],
                         "score": round(float(rec_ma), 3) if rec_ma is not None else local_matrix["moving_averages"]["score"],
                     },

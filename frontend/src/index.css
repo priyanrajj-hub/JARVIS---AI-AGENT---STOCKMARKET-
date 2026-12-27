@@ -367,6 +367,7 @@ body,
 .terminal-top-grid > * {
   min-width: 0;
   max-width: 100%;
+  flex-shrink: 0;
 }
 
 .right-sidebar {
@@ -660,6 +661,11 @@ table.data-table td {
 }
 table.data-table tr:hover td {
   background: rgba(24, 37, 61, 0.45);
+}
+table.data-table.compact th,
+table.data-table.compact td {
+  padding: 6px 6px;
+  font-size: 11px;
 }
 
 .sector-grid {

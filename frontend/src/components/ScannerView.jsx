@@ -86,6 +86,7 @@ export default function ScannerView({
   const [ttSort, setTtSort] = useState("mrktCapf");
   const [ttMaxPe, setTtMaxPe] = useState("");
   const [ttMinRoe, setTtMinRoe] = useState("");
+  const [ttMinMcap, setTtMinMcap] = useState("5000");
   const [ttQ, setTtQ] = useState("");
   const [region, setRegion] = useState(initialRegion);
   const [category, setCategory] = useState("ALL");
@@ -130,12 +131,13 @@ export default function ScannerView({
     loadFullScreener(region, false);
   }, [region, loadFullScreener]);
 
-  const loadTickertapeScreener = useCallback(async (sort = ttSort, peMax = ttMaxPe, roeMin = ttMinRoe) => {
+  const loadTickertapeScreener = useCallback(async (sort = ttSort, peMax = ttMaxPe, roeMin = ttMinRoe, mcapMin = ttMinMcap) => {
     setTtLoading(true);
     try {
       const p = new URLSearchParams({ sort_by: sort, count: "100" });
       if (peMax !== "") p.set("max_pe", peMax);
       if (roeMin !== "") p.set("min_roe", roeMin);
+      if (mcapMin !== "") p.set("min_mcap", mcapMin);
       const d = await apiJson(`/api/tickertape/screener?${p.toString()}`);
       if (d) setTtRes(d);
     } catch {
@@ -143,7 +145,7 @@ export default function ScannerView({
     } finally {
       setTtLoading(false);
     }
-  }, [ttSort, ttMaxPe, ttMinRoe]);
+  }, [ttSort, ttMaxPe, ttMinRoe, ttMinMcap]);
 
   useEffect(() => {
     if (viewMode === "tickertape" && !ttRes) {
@@ -235,7 +237,7 @@ export default function ScannerView({
             viewMode === "opportunities"
               ? loadFullScreener(region, true)
               : viewMode === "tickertape"
-              ? loadTickertapeScreener(ttSort, ttMaxPe, ttMinRoe)
+              ? loadTickertapeScreener(ttSort, ttMaxPe, ttMinRoe, ttMinMcap)
               : onRefresh?.()
           }
           disabled={loading || loadingOpp || ttLoading}
@@ -367,7 +369,7 @@ export default function ScannerView({
             <div
               style={{
                 display: "grid",
-                gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))",
+                gridTemplateColumns: "repeat(auto-fit, minmax(125px, 1fr))",
                 gap: 8,
                 background: "var(--bg-root)",
                 border: "1px solid var(--border)",
@@ -472,8 +474,8 @@ export default function ScannerView({
               Showing <strong className="mono">{Math.min(visibleLimit, filteredOpps.length)}</strong> of <strong className="mono">{filteredOpps.length}</strong> matched stocks
             </div>
 
-            <div style={{ overflowX: "auto" }}>
-              <table className="data-table">
+            <div style={{ overflowX: "auto", scrollbarWidth: "thin" }}>
+              <table className="data-table compact">
                 <thead>
                   <tr>
                     <th>Asset / Sector</th>
@@ -564,7 +566,7 @@ export default function ScannerView({
                             RVOL {it.rvol != null ? `${it.rvol.toFixed(2)}x` : "—"}
                           </div>
                         </td>
-                        <td style={{ minWidth: 125 }}>
+                        <td style={{ minWidth: 96 }}>
                           <div style={{ display: "flex", justifyContent: "space-between", fontSize: 9, color: "var(--text-muted)" }}>
                             <span>{currSym}{it.low_52w.toLocaleString("en-US")}</span>
                             <span>{currSym}{it.high_52w.toLocaleString("en-US")}</span>
@@ -590,7 +592,7 @@ export default function ScannerView({
                         <td style={{ fontSize: 10, color: "var(--text-secondary)", whiteSpace: "nowrap" }}>
                           {it.analyst_rating || "—"}
                         </td>
-                        <td style={{ minWidth: 155 }}>
+                        <td style={{ minWidth: 125 }}>
                           <span className={`badge ${recBadgeClass(it.recommendation)}`} style={{ fontSize: 9 }}>
                             {it.recommendation} ({it.score})
                           </span>
@@ -656,15 +658,19 @@ export default function ScannerView({
                 Tickertape Live NSE Screener (P/E · P/B · ROE · EPS Growth · Div Yield · 52W)
               </div>
               <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 2 }}>
-                Direct live query from Tickertape public screener API with real institutional metrics.
+                Source: <strong style={{ color: ttRes?.fallback_used ? "var(--amber)" : "var(--cyan)" }}>{ttRes?.source || "Tickertape Live Screener API"}</strong>
+                {ttRes?.note ? ` · ${ttRes.note}` : " — live institutional NSE valuation & profitability ratios."}
               </div>
             </div>
+            {ttRes?.fallback_used && (
+              <span className="badge badge-amber" style={{ fontSize: 9.5 }}>Fallback Active</span>
+            )}
           </div>
 
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              loadTickertapeScreener(ttSort, ttMaxPe, ttMinRoe);
+              loadTickertapeScreener(ttSort, ttMaxPe, ttMinRoe, ttMinMcap);
             }}
             style={{
               display: "grid",
@@ -684,7 +690,7 @@ export default function ScannerView({
             </div>
             <div>
               <label htmlFor="tt-sort" className="metric-label">Sort By</label>
-              <select id="tt-sort" className="input-field" style={{ width: "100%" }} value={ttSort} onChange={(e) => { setTtSort(e.target.value); loadTickertapeScreener(e.target.value, ttMaxPe, ttMinRoe); }}>
+              <select id="tt-sort" className="input-field" style={{ width: "100%" }} value={ttSort} onChange={(e) => { setTtSort(e.target.value); loadTickertapeScreener(e.target.value, ttMaxPe, ttMinRoe, ttMinMcap); }}>
                 <option value="mrktCapf">Largest Market Cap</option>
                 <option value="pe_low">Lowest P/E</option>
                 <option value="roe">Highest ROE %</option>
@@ -693,6 +699,16 @@ export default function ScannerView({
                 <option value="pr1d">Top 1D Gainers</option>
                 <option value="52w_low">Biggest 52W Pullback</option>
                 <option value="52w_high">Top 52W Performers</option>
+              </select>
+            </div>
+            <div>
+              <label htmlFor="tt-mcap" className="metric-label">Min MCap (Cr)</label>
+              <select id="tt-mcap" className="input-field" style={{ width: "100%" }} value={ttMinMcap} onChange={(e) => { setTtMinMcap(e.target.value); loadTickertapeScreener(ttSort, ttMaxPe, ttMinRoe, e.target.value); }}>
+                <option value="">All Caps</option>
+                <option value="500">&ge; ₹500 Cr</option>
+                <option value="5000">&ge; ₹5,000 Cr</option>
+                <option value="25000">&ge; ₹25,000 Cr</option>
+                <option value="100000">&ge; ₹1 Lakh Cr</option>
               </select>
             </div>
             <div>
