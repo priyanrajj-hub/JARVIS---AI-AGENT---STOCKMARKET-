@@ -130,6 +130,17 @@ export default function NewsGlobalPage({ activeSymbol, macroPolicy, newsItems = 
                 <tbody>
                   {(overview?.global || []).map((g) => {
                     const isPos = g.pct_change >= 0;
+                    const sym = String(g.symbol || "").toUpperCase();
+                    let fmtPrice;
+                    if (sym === "^TNX") {
+                      fmtPrice = `${Number(g.price).toFixed(2)}%`;
+                    } else if (sym === "USDINR=X" || sym.endsWith(".NS") || sym.endsWith(".BO") || g.currency === "INR") {
+                      fmtPrice = `₹${Number(g.price).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+                    } else if (sym.startsWith("^")) {
+                      fmtPrice = Number(g.price).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                    } else {
+                      fmtPrice = `$${Number(g.price).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+                    }
                     return (
                       <tr key={g.symbol}>
                         <td>
@@ -141,7 +152,7 @@ export default function NewsGlobalPage({ activeSymbol, macroPolicy, newsItems = 
                             </div>
                           </div>
                         </td>
-                        <td className="mono">${g.price.toLocaleString("en-US")}</td>
+                        <td className="mono">{fmtPrice}</td>
                         <td className={`mono ${isPos ? "pos" : "neg"}`}>
                           {isPos ? "▲ +" : "▼ "}{g.pct_change.toFixed(2)}%
                         </td>
