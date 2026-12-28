@@ -65,7 +65,7 @@ export default function ScreenerToolsPanel({ symbol, screenerData, tickertapeDat
             TV Matrix &amp; Fiscal.ai
           </button>
           <button className={`chip ${subTab === "tools" ? "active" : ""}`} onClick={() => setSubTab("tools")}>
-            Fib, ₹10K 5x MIS &amp; Fees
+            {isUs ? "Fib, Sizing & Fees" : "Fib, ₹10K 5x MIS & Fees"}
           </button>
           {safeExternalUrl(sc?.url) && (
             <a href={safeExternalUrl(sc.url)} target="_blank" rel="noopener noreferrer" className="btn btn-sm" style={{ textDecoration: "none" }}>
@@ -499,8 +499,59 @@ export default function ScreenerToolsPanel({ symbol, screenerData, tickertapeDat
             </div>
           )}
 
-          {/* ₹10,000 Min 5x MIS & Brokerage Breakdown */}
-          {calc && (
+          {/* Position Sizing & Brokerage Breakdown (USD Reg-T for US / INR 5x MIS for NSE) */}
+          {isUs && calc?.reference_price ? (
+            <div className="two-col-responsive">
+              <div style={{ background: "var(--bg-root)", border: "1px solid var(--border)", borderRadius: 8, padding: 10 }}>
+                <div style={{ fontSize: 10, fontWeight: 700, color: "var(--cyan)", textTransform: "uppercase", marginBottom: 6, display: "flex", alignItems: "center", gap: 5 }}>
+                  <Calculator size={12} /> US Equity Sizing &amp; Est. Fee Breakdown ($1,000 Base)
+                </div>
+                {(() => {
+                  const px = Math.max(Number(yf?.price || calc.reference_price || 1), 0.01);
+                  const cashShares = Math.floor(1000 / px);
+                  const marginShares = Math.floor(2000 / px);
+                  const estFee = Number((0.00015 * 1000).toFixed(2));
+                  return (
+                    <div style={{ fontSize: 11, display: "flex", flexDirection: "column", gap: 3 }}>
+                      <div>Reference Price: <strong className="mono">${px.toFixed(2)}</strong> · 2x Reg-T Buying Power: <strong className="mono cyan">$2,000</strong></div>
+                      <div>Max Shares (1x Cash / 2x Reg-T): <strong className="mono">{cashShares} / {marginShares}</strong></div>
+                      <div>Est. Regulatory &amp; Spread (~1.5 bps): <strong className="mono neg">${estFee.toFixed(2)}</strong> · Zero-commission broker</div>
+                    </div>
+                  );
+                })()}
+              </div>
+              <div style={{ background: "var(--bg-root)", border: "1px solid var(--border)", borderRadius: 8, padding: 10 }}>
+                <div style={{ fontSize: 10, fontWeight: 700, color: "var(--text-muted)", textTransform: "uppercase", marginBottom: 6 }}>
+                  US Position Sizing Tiers (Cash vs 2x Reg-T)
+                </div>
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Account</th>
+                      <th>2x Power</th>
+                      <th>Shares (1x)</th>
+                      <th>1% Move P&amp;L</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {[1000, 5000, 10000, 25000].map((cap) => {
+                      const px = Math.max(Number(yf?.price || calc.reference_price || 1), 0.01);
+                      const sh = Math.floor(cap / px);
+                      const pnl = sh * px * 0.01;
+                      return (
+                        <tr key={cap}>
+                          <td className="mono" style={{ fontWeight: 700 }}>${cap.toLocaleString("en-US")}</td>
+                          <td className="mono">${(cap * 2).toLocaleString("en-US")}</td>
+                          <td className="mono">{sh}</td>
+                          <td className="mono pos">+${pnl.toFixed(2)}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ) : calc && (
             <div className="two-col-responsive">
               <div style={{ background: "var(--bg-root)", border: "1px solid var(--border)", borderRadius: 8, padding: 10 }}>
                 <div style={{ fontSize: 10, fontWeight: 700, color: "var(--cyan)", textTransform: "uppercase", marginBottom: 6, display: "flex", alignItems: "center", gap: 5 }}>

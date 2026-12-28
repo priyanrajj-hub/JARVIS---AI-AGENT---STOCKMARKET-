@@ -292,7 +292,23 @@ async def build_stock_analysis_data(symbol: str, interval: str = "5m", force: bo
         asyncio.to_thread(fetch_tradingview_technicals_sync, chart_data["symbol"], tech["snapshot"]),
     )
 
-    nifty_pct = quotes.get("^NSEI", {}).get("pct_change", 0.0)
+    sym_upper = chart_data["symbol"].upper()
+    is_us_asset = (
+        chart_data.get("currency") == "USD"
+        and not sym_upper.endswith((".NS", ".BO"))
+        and not sym_upper.startswith("^")
+        and not sym_upper.endswith("=F")
+        and not sym_upper.endswith("=X")
+    )
+    if is_us_asset:
+        benchmark_name = "S&P 500"
+        bench_pct = quotes.get("^GSPC", {}).get("pct_change", 0.0)
+        sector_total = 11
+    else:
+        benchmark_name = "Nifty 50"
+        bench_pct = quotes.get("^NSEI", {}).get("pct_change", 0.0)
+        sector_total = 15
+
     sectors_out = build_sectors_summary(quotes)
     video_logic = analyze_video_market_logic(quotes, sectors_out)
     sec_id = chart_data["sector_id"]
@@ -311,11 +327,13 @@ async def build_stock_analysis_data(symbol: str, interval: str = "5m", force: bo
         snapshot=tech["snapshot"],
         ml_pred=ml_pred,
         quotes=quotes,
-        nifty_pct=nifty_pct,
+        nifty_pct=bench_pct,
         sector_pct=sector_pct,
         sector_rank=sector_rank,
         is_sideways_conflict=video_logic["is_sideways_conflict"],
         is_top3_heavyweight=(chart_data["symbol"] in core_hw_syms),
+        benchmark_name=benchmark_name,
+        sector_total=sector_total,
     )
     blueprint = strategy_bundle["strategies"]["jarvis_youtube"]
     ai_inference_ms = (time.perf_counter() - t_ai_start) * 1000.0
@@ -349,6 +367,8 @@ async def build_stock_analysis_data(symbol: str, interval: str = "5m", force: bo
         "sector_name": chart_data["sector_name"],
         "sector_pct_change": sector_pct,
         "sector_rank": sector_rank,
+        "sector_total": sector_total,
+        "benchmark_name": benchmark_name,
         "interval": chart_data["interval"],
         "price": chart_data["price"],
         "prev_close": chart_data["prev_close"],

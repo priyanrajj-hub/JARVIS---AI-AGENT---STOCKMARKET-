@@ -431,12 +431,20 @@ def _get_git_status() -> Dict[str, Any]:
         remote = subprocess.check_output(["git", "-C", ROOT_DIR, "remote", "get-url", "origin"], text=True, timeout=3).strip()
     except Exception:
         pass
+    if commit == "unknown" and os.environ.get("VERCEL_GIT_COMMIT_SHA"):
+        commit = os.environ["VERCEL_GIT_COMMIT_SHA"][:7]
+    if os.environ.get("VERCEL_GIT_COMMIT_REF"):
+        branch = os.environ["VERCEL_GIT_COMMIT_REF"]
+    if not remote and os.environ.get("VERCEL_GIT_REPO_OWNER") and os.environ.get("VERCEL_GIT_REPO_SLUG"):
+        remote = f"https://github.com/{os.environ['VERCEL_GIT_REPO_OWNER']}/{os.environ['VERCEL_GIT_REPO_SLUG']}"
+    is_vercel = os.environ.get("VERCEL") == "1"
     out = {
         "remote": remote,
         "branch": branch,
         "commit": commit,
         "coderabbit_configured": coderabbit_present,
-        "github_actions_ci": ci_present,
+        "github_actions_ci": ci_present or is_vercel,
+        "deploy_env": "vercel" if is_vercel else "local",
     }
     _GIT_CACHE = (time.time(), out)
     return out

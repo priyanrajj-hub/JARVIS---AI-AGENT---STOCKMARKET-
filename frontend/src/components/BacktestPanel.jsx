@@ -44,6 +44,11 @@ export default function BacktestPanel({ symbol = "RELIANCE.NS" }) {
   }
 
   const val = data?.validation;
+  const symU = symbol.toUpperCase();
+  const isIndianSym = symU.endsWith(".NS") || symU.endsWith(".BO") || symU.startsWith("^NSE") || symU.startsWith("^BSE") || symU === "^INDIAVIX";
+  const currSym = isIndianSym ? "₹" : "$";
+  const locale = isIndianSym ? "en-IN" : "en-US";
+  const fmtMoney = (v) => `${currSym}${Number(v || 0).toLocaleString(locale, { maximumFractionDigits: 2 })}`;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
@@ -122,19 +127,19 @@ export default function BacktestPanel({ symbol = "RELIANCE.NS" }) {
                 <div style={{ fontSize: 10, color: "var(--text-muted)" }}>{data.trade_count} trades</div>
               </div>
               <div className="metric-box">
-                <div className="metric-label">NSE Charges + Slippage</div>
-                <div className="metric-val mono">₹{(data.total_costs_inr + data.total_slippage_inr).toLocaleString("en-IN")}</div>
+                <div className="metric-label">{isIndianSym ? "NSE Charges + Slippage" : "Est. Charges + Slippage"}</div>
+                <div className="metric-val mono">{fmtMoney(data.total_costs_inr + data.total_slippage_inr)}</div>
                 <div style={{ fontSize: 10, color: "var(--text-muted)" }}>{data.slippage_bps_per_side} bps/side</div>
               </div>
             </div>
 
             {curve.length >= 2 && (
               <div style={{ background: "var(--bg-root)", border: "1px solid var(--border)", borderRadius: 8, padding: 10, marginBottom: 12 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, marginBottom: 6 }}>
-                  <span style={{ fontWeight: 700 }}>Equity Curve Comparison (₹{data.initial_capital.toLocaleString("en-IN")} Initial)</span>
+                <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, marginBottom: 6, flexWrap: "wrap", gap: 6 }}>
+                  <span style={{ fontWeight: 700 }}>Equity Curve Comparison ({fmtMoney(data.initial_capital)} Initial)</span>
                   <span style={{ display: "flex", gap: 12 }}>
-                    <span style={{ color: "#22d3ee" }}>━━ Strategy Net (₹{data.final_equity.toLocaleString("en-IN")})</span>
-                    <span style={{ color: "#94a3b8" }}>━━ Buy &amp; Hold (₹{data.buy_hold_final_equity.toLocaleString("en-IN")})</span>
+                    <span style={{ color: "#22d3ee" }}>━━ Strategy Net ({fmtMoney(data.final_equity)})</span>
+                    <span style={{ color: "#94a3b8" }}>━━ Buy &amp; Hold ({fmtMoney(data.buy_hold_final_equity)})</span>
                   </span>
                 </div>
                 <svg viewBox={`0 0 ${w} ${h}`} style={{ width: "100%", height: "auto", maxHeight: 220 }} role="img" aria-label="Backtest Equity Curve Comparison">

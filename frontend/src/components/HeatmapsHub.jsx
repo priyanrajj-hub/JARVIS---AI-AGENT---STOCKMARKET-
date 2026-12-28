@@ -593,24 +593,35 @@ export default function HeatmapsHub({ heatmapData, niftyBenchmark, onSelectStock
                 </>
               );
             })()}
-            {scatter.map((pt) => {
-              const x = ((pt.pct_change - minX) / (maxX - minX)) * (svgW - 64) + 32;
-              const y = svgH - 24 - (pt.volatility / maxY) * (svgH - 42);
-              const r = Math.max(3.5, Math.min(9, pt.score / 12));
-              const col = pt.pct_change >= 0 ? "#10b981" : "#ef4444";
-              const labelX = x > svgW - 70 ? x - r - 38 : x + r + 2;
-              return (
-                <g key={pt.symbol} style={{ cursor: "pointer" }} onClick={() => onSelectStock(pt.symbol)}>
-                  <circle cx={x} cy={y} r={r} fill={col} fillOpacity="0.65" stroke={col} strokeWidth="1" />
-                  {pt.score >= 78 && (
-                    <text x={labelX} y={y + 3} fill="#cbd5e1" fontSize="8.5">
-                      {pt.short}
-                    </text>
-                  )}
-                </g>
-              );
-            })}
-            <text x={svgW / 2 - 45} y={svgH - 6} fill="#64748b" fontSize="10">Intraday % Change</text>
+            {(() => {
+              const placed = [];
+              const sortedPts = [...scatter].sort((a, b) => (b.score || 0) - (a.score || 0));
+              return sortedPts.map((pt) => {
+                const x = ((pt.pct_change - minX) / (maxX - minX)) * (svgW - 64) + 32;
+                const y = svgH - 24 - (pt.volatility / maxY) * (svgH - 42);
+                const r = Math.max(3.5, Math.min(9, pt.score / 12));
+                const col = pt.pct_change >= 0 ? "#10b981" : "#ef4444";
+                const lbl = String(pt.short || "");
+                const lblW = Math.max(24, lbl.length * 5.2 + 4);
+                const labelX = x > svgW - 70 ? x - r - lblW : x + r + 3;
+                const labelY = y + 3;
+                const box = { x1: labelX - 1, y1: labelY - 9, x2: labelX + lblW, y2: labelY + 2 };
+                const collides = placed.some((b) => box.x1 < b.x2 && box.x2 > b.x1 && box.y1 < b.y2 && box.y2 > b.y1);
+                const showLbl = pt.score >= 78 && !collides && box.y1 > 6 && box.y2 < svgH - 16;
+                if (showLbl) placed.push(box);
+                return (
+                  <g key={pt.symbol} style={{ cursor: "pointer" }} onClick={() => onSelectStock(pt.symbol)}>
+                    <circle cx={x} cy={y} r={r} fill={col} fillOpacity="0.65" stroke={col} strokeWidth="1" />
+                    {showLbl && (
+                      <text x={labelX} y={labelY} fill="#cbd5e1" fontSize="8.5">
+                        {lbl}
+                      </text>
+                    )}
+                  </g>
+                );
+              });
+            })()}
+            <text x={svgW / 2 - 42} y={svgH - 6} fill="#64748b" fontSize="10">{isUs ? "1D % Change" : "Intraday % Change"}</text>
           </svg>
         </div>
       </div>

@@ -152,7 +152,7 @@ export default function ConnectorsHub({ connectorsData, onSaveSettings, onTestAl
               <div className="metric-label" style={{ marginBottom: 0 }}>GitHub Actions CI</div>
             </div>
             <div className={`metric-val ${gh.github_actions_ci ? "pos" : "amber"}`}>
-              {gh.github_actions_ci ? "ci.yml CONFIGURED" : "MISSING"}
+              {gh.github_actions_ci ? (gh.deploy_env === "vercel" ? "VERCEL GIT AUTO-DEPLOY" : "ci.yml CONFIGURED") : "MISSING"}
             </div>
           </div>
           <div className="metric-box">

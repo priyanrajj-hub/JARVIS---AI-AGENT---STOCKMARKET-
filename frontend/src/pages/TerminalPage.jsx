@@ -87,7 +87,7 @@ export default function TerminalPage({
                     <span className="badge badge-cyan" style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
                       <SectorImage sectorName={stockData.sector_name} size={15} radius={4} />
                       {stockData.sector_name}
-                      {stockData.sector_rank ? ` · Rank #${stockData.sector_rank}/15` : ""}
+                      {stockData.sector_rank ? ` · Rank #${stockData.sector_rank}/${stockData.sector_total || 15}` : ""}
                     </span>
                   )}
                   <span className="badge badge-muted">{stockData?.exchange || (activeSymbol && !activeSymbol.endsWith(".NS") && !activeSymbol.endsWith(".BO") && !activeSymbol.startsWith("^") ? "US" : "NSE")}</span>
@@ -243,7 +243,9 @@ export default function TerminalPage({
               </div>
               <div className="metric-box">
                 <div className="metric-label">30m ORB Status</div>
-                <div className="metric-val">{snap.orb?.status || "—"}</div>
+                <div className="metric-val" style={{ fontSize: 10.5, lineHeight: 1.25 }}>
+                  {snap.orb?.status ? String(snap.orb.status).replaceAll("_", " ") : "—"}
+                </div>
               </div>
               <div className="metric-box">
                 <div className="metric-label">Stoch (%K / %D)</div>

@@ -217,6 +217,7 @@ def compute_trading_tools(
         "fibonacci": fib_levels,
         "mis_calculator": {
             "capital": cap,
+            "reference_price": round(float(price), 2),
             "mis_exposure_5x": round(mis_exposure, 2),
             "max_mis_qty": max_mis_qty,
             "sample_qty": sample_qty,

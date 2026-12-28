@@ -673,6 +673,19 @@ body,
   gap: 6px;
   flex-shrink: 0;
 }
+@media (max-width: 640px) {
+  .radar-bar {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .radar-bar-left {
+    flex-wrap: wrap;
+    overflow: visible;
+  }
+  .radar-headline {
+    display: none;
+  }
+}
 
 .pillar-grid-5 {
   display: grid;

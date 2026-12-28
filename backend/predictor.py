@@ -953,6 +953,8 @@ def generate_trade_blueprint(
     sector_rank: Optional[int] = None,
     is_sideways_conflict: bool = False,
     is_top3_heavyweight: bool = False,
+    benchmark_name: str = "Nifty 50",
+    sector_total: int = 15,
 ) -> Dict[str, Any]:
     """
     Generate transparent Top-Down Trade Plan combining Video 25YYLfgI0Kk logic
@@ -973,22 +975,23 @@ def generate_trade_blueprint(
     bear_pts = 0.0
     factors: List[Dict[str, str]] = []
 
-    # 1. Nifty 50 Alignment using Video Thresholds (>= 0.40% positive/negative, >= 1.50% super)
+    # 1. Benchmark Alignment using Video Thresholds (>= 0.40% positive/negative, >= 1.50% super)
+    bench_short = "S&P" if "S&P" in benchmark_name else benchmark_name.split()[0]
     if nifty_pct >= 0.40:
         pts = 16 if nifty_pct >= 1.50 else 14
         bull_pts += pts
-        factors.append({"factor": "Nifty 50 Trend", "status": "BULLISH", "detail": f"Nifty {nifty_pct:+.2f}% ({'Super Positive' if nifty_pct >= 1.5 else 'Positive'})"})
+        factors.append({"factor": f"{benchmark_name} Trend", "status": "BULLISH", "detail": f"{bench_short} {nifty_pct:+.2f}% ({'Super Positive' if nifty_pct >= 1.5 else 'Positive'})"})
     elif nifty_pct <= -0.40:
         pts = 16 if nifty_pct <= -1.50 else 14
         bear_pts += pts
-        factors.append({"factor": "Nifty 50 Trend", "status": "BEARISH", "detail": f"Nifty {nifty_pct:+.2f}% ({'Super Negative' if nifty_pct <= -1.5 else 'Negative'})"})
+        factors.append({"factor": f"{benchmark_name} Trend", "status": "BEARISH", "detail": f"{bench_short} {nifty_pct:+.2f}% ({'Super Negative' if nifty_pct <= -1.5 else 'Negative'})"})
     else:
         bull_pts += 4
         bear_pts += 4
-        factors.append({"factor": "Nifty 50 Trend", "status": "NEUTRAL", "detail": f"Nifty {nifty_pct:+.2f}% (Slightly +/- weak zone)"})
+        factors.append({"factor": f"{benchmark_name} Trend", "status": "NEUTRAL", "detail": f"{bench_short} {nifty_pct:+.2f}% (Slightly +/- weak zone)"})
 
     # 2. Sector Heavyweight Flow (Weight 18)
-    rank_str = f" (Rank #{sector_rank}/15)" if sector_rank else ""
+    rank_str = f" (Rank #{sector_rank}/{sector_total})" if sector_rank else ""
     hw_tag = " · Top-3 Heavyweight" if is_top3_heavyweight else ""
     if sector_pct >= 0.40:
         bull_pts += 18 + (3 if is_top3_heavyweight else 0)

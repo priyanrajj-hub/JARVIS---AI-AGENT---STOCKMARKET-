@@ -98,6 +98,8 @@ def compute_all_strategies(
     sector_rank: Optional[int] = None,
     is_sideways_conflict: bool = False,
     is_top3_heavyweight: bool = False,
+    benchmark_name: str = "Nifty 50",
+    sector_total: int = 15,
 ) -> Dict[str, Any]:
     """Compute primary J.A.R.V.I.S. Core blueprint + all 4 quantitative strategy engines."""
     price = float(snapshot["price"])
@@ -116,6 +118,8 @@ def compute_all_strategies(
         sector_rank=sector_rank,
         is_sideways_conflict=is_sideways_conflict,
         is_top3_heavyweight=is_top3_heavyweight,
+        benchmark_name=benchmark_name,
+        sector_total=sector_total,
     )
     jarvis_bp["strategy_id"] = "jarvis_youtube"
     jarvis_bp["strategy_name"] = "J.A.R.V.I.S. Core (YouTube Top-Down)"
@@ -216,9 +220,9 @@ def compute_all_strategies(
     br_bull = 28.0
     br_bear = 28.0
     br_factors: List[Dict[str, str]] = [
-        {"factor": "Cross-Asset Macro Regime", "status": "BULLISH" if macro_risk_on >= 1 else ("BEARISH" if macro_risk_on <= -1 else "NEUTRAL"), "detail": f"VIX {vix:.2f} ({vol_regime}) | Nifty {nifty_pct:+.2f}% | Gold {gold_pct:+.2f}%"},
+        {"factor": "Cross-Asset Macro Regime", "status": "BULLISH" if macro_risk_on >= 1 else ("BEARISH" if macro_risk_on <= -1 else "NEUTRAL"), "detail": f"VIX {vix:.2f} ({vol_regime}) | {benchmark_name} {nifty_pct:+.2f}% | Gold {gold_pct:+.2f}%"},
         {"factor": "95% Value-at-Risk (VaR)", "status": "NEUTRAL", "detail": f"Bar VaR(95%): {hist_var_95:.2f}% | Risk-Parity Size Factor: {risk_parity_scale}x"},
-        {"factor": "Sharpe & Trend Alignment", "status": "BULLISH" if sharpe_proxy > 0.4 and snapshot["ema9"] > snapshot["ema21"] else ("BEARISH" if sharpe_proxy < -0.4 and snapshot["ema9"] < snapshot["ema21"] else "NEUTRAL"), "detail": f"Intraday Sharpe Proxy: {sharpe_proxy:+.2f} | Sector Rank #{sector_rank or '-'}/15"},
+        {"factor": "Sharpe & Trend Alignment", "status": "BULLISH" if sharpe_proxy > 0.4 and snapshot["ema9"] > snapshot["ema21"] else ("BEARISH" if sharpe_proxy < -0.4 and snapshot["ema9"] < snapshot["ema21"] else "NEUTRAL"), "detail": f"Intraday Sharpe Proxy: {sharpe_proxy:+.2f} | Sector Rank #{sector_rank or '-'}/{sector_total}"},
     ]
     if macro_risk_on >= 1 and sector_pct > 0:
         br_bull += 34

@@ -316,3 +316,28 @@ def test_extended_chart_ranges_and_horizons():
     pred_1m_range = run_ml_prediction(tech["df"], interval="1mo", steps_ahead=24, symbol="", canonical_df=tech["df"])
     assert [h["label"] for h in pred_1m_range["horizons"]] == ["+1H", "+3H", "+6H"]
     assert pred_1m_range["cone"][1]["time"] - pred_1m_range["cone"][0]["time"] == 3600
+
+
+def test_us_benchmark_labels_and_reference_price():
+    from backend.predictor import generate_trade_blueprint
+    from backend.screener_tools import compute_trading_tools
+
+    snap = {
+        "price": 140.0, "vwap": 139.0, "atr14": 2.0, "rsi14": 58.0, "rvol": 1.3,
+        "ema9": 140.5, "ema21": 139.5, "supertrend_bias": "BULLISH",
+        "swing_low": 137.0, "swing_high": 143.0, "adx14": 26.0,
+        "cpr": {"pivot": 138.0, "tc": 138.5, "bc": 137.5, "pdh": 142.0, "pdl": 136.0},
+        "orb": {"status": "ORB_BULLISH_BREAKOUT"},
+        "sr_zones": {"action": "BOUNCE_AT_SUPPORT"},
+    }
+    ml_pred = {"bias": "BULLISH", "expected_move_pct": 0.9, "walk_forward_accuracy_pct": 60.0, "smoke_alert": {}}
+    bp = generate_trade_blueprint(
+        snap, ml_pred, nifty_pct=1.02, sector_pct=0.48, sector_rank=1,
+        benchmark_name="S&P 500", sector_total=11,
+    )
+    assert bp["factors"][0]["factor"] == "S&P 500 Trend"
+    assert "S&P +1.02%" in bp["factors"][0]["detail"]
+    assert "(Rank #1/11)" in bp["factors"][1]["detail"]
+
+    tools = compute_trading_tools(price=140.0, day_high=142.0, day_low=138.0)
+    assert tools["mis_calculator"]["reference_price"] == 140.0
