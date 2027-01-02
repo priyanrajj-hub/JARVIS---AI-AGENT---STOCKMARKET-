@@ -3,6 +3,7 @@ __pycache__/
 *.log
 data/*.db*
 data/*.joblib
+autoresearch/cache/
 native/*.dll
 native/*.so
 native/fast_scan_rs/target/
