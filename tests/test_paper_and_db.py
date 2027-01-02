@@ -88,6 +88,11 @@ def test_sqlalchemy_alembic_and_session_isolation(monkeypatch, tmp_path):
         check=True,
     )
     assert alembic_db.exists()
+    import sqlite3
+
+    with sqlite3.connect(alembic_db) as con:
+        alembic_tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+    assert {"paper_accounts", "positions", "autobot_logs", "price_alerts", "automl_runs"}.issubset(alembic_tables)
 
     test_db = tmp_path / "phase2_iso.db"
     monkeypatch.setenv("JARVIS_DB_PATH", str(test_db))

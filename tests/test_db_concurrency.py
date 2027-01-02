@@ -56,3 +56,36 @@ def test_concurrent_alerts_paper_and_automl_writes_no_lock(monkeypatch, tmp_path
     assert health["counts"]["automl_runs"] == 12
     assert health["counts"]["positions"] == 12
     assert len(db_mod.load_automl_history(limit=20)) == 12
+
+
+def test_pg8000_url_normalization_and_ssl(monkeypatch):
+    import ssl
+
+    supa_raw = (
+        "postgres://postgres.demo:s3cret@aws-0-ap-south-1.pooler.supabase.com:5432/postgres"
+        "?sslmode=require&pgbouncer=true&channel_binding=require&connect_timeout=9"
+    )
+    monkeypatch.setenv("DATABASE_URL", supa_raw)
+    clean_url = db_mod.get_database_url()
+    assert clean_url == "postgresql+pg8000://postgres.demo:s3cret@aws-0-ap-south-1.pooler.supabase.com:5432/postgres"
+    args = db_mod.get_engine_connect_args(clean_url)
+    assert isinstance(args["ssl_context"], ssl.SSLContext)
+    assert args["timeout"] == 9
+
+    # Implicit TLS for Supabase/Neon hosts even without ?sslmode=require
+    monkeypatch.setenv("DATABASE_URL", "postgresql://postgres:pw@db.example.supabase.co:5432/postgres")
+    args_implicit = db_mod.get_engine_connect_args()
+    assert isinstance(args_implicit["ssl_context"], ssl.SSLContext)
+    assert args_implicit["timeout"] == 15
+
+    # Respect explicit sslmode=disable for local Postgres
+    monkeypatch.setenv("DATABASE_URL", "postgresql://postgres:pw@127.0.0.1:5432/jarvis?sslmode=disable")
+    args_local = db_mod.get_engine_connect_args()
+    assert "ssl_context" not in args_local
+
+    # Credential redaction in health error strings
+    err = db_mod._sanitize_db_error(
+        RuntimeError("connect failed for postgresql://postgres:supersecret@db.example.supabase.co:5432/postgres")
+    )
+    assert "supersecret" not in err
+    assert "***" in err

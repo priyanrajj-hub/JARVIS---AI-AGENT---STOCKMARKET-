@@ -8,11 +8,14 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import ssl
 import threading
 import time
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Iterator, List, Optional
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from sqlalchemy import (
     Boolean,
@@ -34,10 +37,41 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
+from sqlalchemy.pool import NullPool
 
 IST = timezone(timedelta(hours=5, minutes=30))
 ROOT_DIR = os.path.dirname(os.path.dirname(__file__))
 _IS_SERVERLESS = bool(os.environ.get("VERCEL") or os.environ.get("AWS_LAMBDA_FUNCTION_NAME"))
+
+_PG_LIBPQ_PARAMS = frozenset(
+    {"sslmode", "ssl", "channel_binding", "pgbouncer", "connect_timeout", "target_session_attrs"}
+)
+_MANAGED_PG_SSL_SUFFIXES = (
+    ".supabase.co",
+    ".supabase.com",
+    ".pooler.supabase.com",
+    ".neon.tech",
+    ".render.com",
+    ".vercel-storage.com",
+)
+_CRED_URL_RE = re.compile(r"([a-zA-Z0-9+.-]+://[^:/\s]+:)([^@\s]+)(@)")
+
+
+def _load_local_env() -> None:
+    """Load .env / .env.local without overriding real process env vars."""
+    if _IS_SERVERLESS or os.environ.get("PYTEST_CURRENT_TEST"):
+        return
+    try:
+        from dotenv import load_dotenv
+    except Exception:
+        return
+    for fname in (".env", ".env.local"):
+        fpath = os.path.join(ROOT_DIR, fname)
+        if os.path.isfile(fpath):
+            load_dotenv(fpath, override=False)
+
+
+_load_local_env()
 
 DEFAULT_CAPITAL = 10000.0
 MIN_CAPITAL = 10000.0
@@ -62,20 +96,71 @@ def get_db_path() -> str:
 DB_PATH = get_db_path()
 
 
+def _parse_pg_url_and_args(raw: str) -> tuple[str, Dict[str, Any]]:
+    """Normalize postgres/postgresql URIs for pg8000 and translate libpq SSL/timeout params."""
+    if raw.startswith("postgres://"):
+        url = "postgresql+pg8000://" + raw[len("postgres://") :]
+    elif raw.startswith("postgresql://"):
+        url = "postgresql+pg8000://" + raw[len("postgresql://") :]
+    else:
+        url = raw
+
+    if not url.startswith("postgresql+pg8000://"):
+        return url, {}
+
+    parts = urlsplit(url)
+    params = parse_qsl(parts.query, keep_blank_values=True)
+    param_map = {k.lower(): v.strip().lower() for k, v in params}
+    kept = [(k, v) for k, v in params if k.lower() not in _PG_LIBPQ_PARAMS]
+    clean_url = urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(kept), parts.fragment))
+
+    host = (parts.hostname or "").lower()
+    sslmode = param_map.get("sslmode", "")
+    ssl_flag = param_map.get("ssl", "")
+    if sslmode == "disable" or ssl_flag in {"0", "false"}:
+        use_ssl = False
+    elif sslmode in {"require", "verify-ca", "verify-full", "prefer", "allow"} or ssl_flag in {"1", "true", "require"}:
+        use_ssl = True
+    else:
+        use_ssl = any(host.endswith(suffix) for suffix in _MANAGED_PG_SSL_SUFFIXES)
+
+    connect_args: Dict[str, Any] = {}
+    if use_ssl:
+        connect_args["ssl_context"] = ssl.create_default_context()
+    ct_raw = param_map.get("connect_timeout", "")
+    connect_args["timeout"] = int(ct_raw) if ct_raw.isdigit() and int(ct_raw) > 0 else 15
+    return clean_url, connect_args
+
+
 def get_database_url() -> str:
     """Resolve DATABASE_URL (PostgreSQL in production, SQLite locally)."""
     raw = os.environ.get("DATABASE_URL", "").strip()
     if raw:
-        if raw.startswith("postgres://"):
-            return "postgresql+pg8000://" + raw[len("postgres://") :]
-        if raw.startswith("postgresql://"):
-            return "postgresql+pg8000://" + raw[len("postgresql://") :]
-        return raw
+        clean_url, _ = _parse_pg_url_and_args(raw)
+        return clean_url
     sqlite_path = get_db_path()
     parent = os.path.dirname(sqlite_path)
     if parent:
         os.makedirs(parent, exist_ok=True)
     return f"sqlite:///{sqlite_path}"
+
+
+def get_engine_connect_args(url: Optional[str] = None) -> Dict[str, Any]:
+    """Return SQLAlchemy connect_args matching the raw DATABASE_URL (SSL/timeout for pg8000)."""
+    raw = os.environ.get("DATABASE_URL", "").strip()
+    target = url or get_database_url()
+    if target.startswith("sqlite"):
+        return {"check_same_thread": False, "timeout": 30.0}
+    if raw:
+        _, args = _parse_pg_url_and_args(raw)
+        return args
+    _, args = _parse_pg_url_and_args(target)
+    return args
+
+
+def _sanitize_db_error(exc: Exception) -> str:
+    msg = f"{type(exc).__name__}: {exc}"
+    return _CRED_URL_RE.sub(r"\1***\3", msg)[:220]
 
 
 class Base(DeclarativeBase):
@@ -262,18 +347,29 @@ def get_engine() -> Engine:
         if eng is not None:
             return eng
 
+        connect_args = get_engine_connect_args(url)
         if url.startswith("sqlite"):
             eng = create_engine(
                 url,
-                connect_args={"check_same_thread": False, "timeout": 30.0},
+                connect_args=connect_args,
                 future=True,
             )
             event.listen(eng, "connect", _configure_sqlite_pragmas)
+        elif _IS_SERVERLESS:
+            eng = create_engine(
+                url,
+                connect_args=connect_args,
+                poolclass=NullPool,
+                future=True,
+            )
         else:
             eng = create_engine(
                 url,
+                connect_args=connect_args,
                 pool_pre_ping=True,
                 pool_recycle=300,
+                pool_size=5,
+                max_overflow=5,
                 future=True,
             )
         _ENGINES[url] = eng
@@ -731,13 +827,13 @@ def get_db_health() -> Dict[str, Any]:
             "journal_mode": journal_mode,
             "counts": counts,
         }
-    except Exception:
+    except Exception as exc:
         return {
             "ok": False,
             "dialect": "unknown",
             "persistent": False,
             "journal_mode": "error",
-            "error": "Database connectivity check failed",
+            "error": _sanitize_db_error(exc),
             "counts": {},
         }
 
