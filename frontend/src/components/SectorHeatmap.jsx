@@ -4,6 +4,7 @@ import { apiJson } from "../hooks/useApi";
 import Sparkline from "./Sparkline";
 import SectorImage from "./SectorImage";
 import SymbolLogo from "./SymbolLogo";
+import WorldIndicesPanel from "./WorldIndicesPanel";
 
 function fmtMcapB(b) {
   if (b == null) return "—";
@@ -354,6 +355,8 @@ export default function SectorHeatmap({ sectors = [], onSelectStock, onRefresh, 
           </div>
         </div>
       )}
+
+      <WorldIndicesPanel onSelectSymbol={onSelectStock} initialRegion="All" />
     </div>
   );
 }

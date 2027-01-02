@@ -372,6 +372,18 @@ export default function SymbolLogo({
   const candidates = [];
   if (localSrc) {
     candidates.push(localSrc);
+  } else if (upperSym === "^NSEI") {
+    candidates.push("/images/nifty50-emblem.webp");
+  } else if (upperSym === "^BSESN") {
+    candidates.push("/images/sensex-emblem.webp");
+  } else if (upperSym === "^NSEBANK") {
+    candidates.push("/images/banknifty-emblem.webp");
+  } else if (upperSym === "^GSPC") {
+    candidates.push("/images/sp500-emblem.webp");
+  } else if (upperSym === "^IXIC" || upperSym === "^NDX") {
+    candidates.push("/images/nasdaq-emblem.webp");
+  } else if (upperSym === "^DJI") {
+    candidates.push("/images/dow30-emblem.webp");
   } else if (upperSym === "GC=F" || upperSym === "GOLDBEES.NS") {
     candidates.push("/images/gold-bullion.webp");
   } else if (upperSym === "SI=F" || upperSym === "SILVERBEES.NS") {

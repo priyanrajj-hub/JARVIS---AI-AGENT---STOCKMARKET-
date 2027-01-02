@@ -55,6 +55,7 @@ from ..services import (
 from ..sharks_intel import fetch_sharks_intel
 from ..technicals import compute_technicals
 from ..tradingview_fiscal import build_fiscal_scorecard, fetch_tradingview_technicals_sync
+from ..world_indices import build_world_indices_summary
 
 router = APIRouter()
 
@@ -71,6 +72,15 @@ def _validate_symbol(symbol: str) -> str:
 @router.get("/api/market/overview")
 async def market_overview(force: bool = False) -> Dict[str, Any]:
     return await build_market_overview_data(force=force)
+
+
+@router.get("/api/market/world-indices")
+async def market_world_indices(
+    region: Optional[str] = Query(default=None),
+    force: bool = False,
+) -> Dict[str, Any]:
+    """Global country indices, index funds/ETFs, and NSE/BSE/S&P/NASDAQ/DOW company counts."""
+    return await asyncio.to_thread(build_world_indices_summary, force, region)
 
 
 @router.get("/api/sectors")

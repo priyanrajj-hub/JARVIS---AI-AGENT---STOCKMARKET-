@@ -1,6 +1,7 @@
 import React from "react";
 import { Activity, Bell, Brain, RefreshCw, Sparkles, TrendingDown, TrendingUp, Zap } from "lucide-react";
 import LiveHomePulse from "../components/LiveHomePulse";
+import WorldIndicesPanel from "../components/WorldIndicesPanel";
 import EarlyWarningBanner from "../components/EarlyWarningBanner";
 import SymbolLogo from "../components/SymbolLogo";
 import SectorImage from "../components/SectorImage";
@@ -72,6 +73,8 @@ export default function TerminalPage({
         onRefresh={onRefreshOverview}
         onOpenUsScreener={onOpenUsScreener}
       />
+
+      <WorldIndicesPanel compact onSelectSymbol={onSelectSymbol} />
 
       <EarlyWarningBanner />
 

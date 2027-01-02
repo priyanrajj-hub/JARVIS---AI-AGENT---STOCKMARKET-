@@ -23,9 +23,9 @@ export default function LiveHomePulse({
   const banknifty = benchmarks.find((b) => b.symbol === "^NSEBANK");
 
   const indexCards = [
-    nifty && { ...nifty, accent: "#22d3ee", subtitle: "NSE 50" },
-    sensex && { ...sensex, accent: "#3b82f6", subtitle: "BSE 30" },
-    banknifty && { ...banknifty, accent: "#a78bfa", subtitle: "NSE Bank" },
+    nifty && { ...nifty, accent: "#22d3ee", subtitle: "NSE 50 · ~2,850+ cos" },
+    sensex && { ...sensex, accent: "#3b82f6", subtitle: "BSE 30 · ~5,400+ cos" },
+    banknifty && { ...banknifty, accent: "#a78bfa", subtitle: "NSE Bank · 12 cos" },
   ].filter(Boolean);
 
   // Reserve exact vertical height before overview arrives to keep CLS near 0.
@@ -69,13 +69,13 @@ export default function LiveHomePulse({
             >
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 7, minWidth: 0 }}>
-                  <SymbolLogo symbol={idx.symbol} size={22} radius={6} />
+                  <SymbolLogo symbol={idx.symbol} size={28} radius={7} />
                   <div style={{ minWidth: 0 }}>
                     <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
                       <span style={{ fontWeight: 700, fontSize: 12, color: "var(--text-primary)", whiteSpace: "nowrap" }}>{idx.short}</span>
                       <Radio size={9} className="cyan" />
                     </div>
-                    <div style={{ fontSize: 10, color: "var(--text-muted)" }}>{idx.subtitle}</div>
+                    <div style={{ fontSize: 9.5, color: "var(--text-muted)", whiteSpace: "nowrap" }}>{idx.subtitle}</div>
                   </div>
                 </div>
                 <Sparkline data={idx.sparkline} positive={isPos} width={44} height={18} />
@@ -111,7 +111,7 @@ export default function LiveHomePulse({
           >
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
               <div style={{ display: "flex", alignItems: "center", gap: 7, minWidth: 0 }}>
-                <img src="/images/gold-bullion.webp" alt="24K Gold" width={22} height={22} style={{ borderRadius: 6, objectFit: "cover", border: "1px solid rgba(251,191,36,0.4)" }} />
+                <img src="/images/gold-bullion.webp" alt="24K Gold" width={28} height={28} style={{ borderRadius: 7, objectFit: "cover", border: "1px solid rgba(251,191,36,0.4)" }} />
                 <div style={{ minWidth: 0 }}>
                   <div style={{ fontWeight: 700, fontSize: 12, color: "#fbbf24", whiteSpace: "nowrap" }}>GOLD / g</div>
                   <div style={{ fontSize: 10, color: "var(--text-muted)", whiteSpace: "nowrap" }}>24K · 22K ₹{goldLive.inr_22k_1g.toLocaleString("en-IN")}</div>
@@ -149,7 +149,7 @@ export default function LiveHomePulse({
           >
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
               <div style={{ display: "flex", alignItems: "center", gap: 7, minWidth: 0 }}>
-                <img src="/images/silver-bullion.webp" alt="Silver" width={22} height={22} style={{ borderRadius: 6, objectFit: "cover", border: "1px solid rgba(203,213,225,0.4)" }} />
+                <img src="/images/silver-bullion.webp" alt="Silver" width={28} height={28} style={{ borderRadius: 7, objectFit: "cover", border: "1px solid rgba(203,213,225,0.4)" }} />
                 <div style={{ minWidth: 0 }}>
                   <div style={{ fontWeight: 700, fontSize: 12, color: "#e2e8f0", whiteSpace: "nowrap" }}>SILVER / g</div>
                   <div style={{ fontSize: 10, color: "var(--text-muted)", whiteSpace: "nowrap" }}>1kg ₹{silverLive.inr_1kg.toLocaleString("en-IN", { maximumFractionDigits: 0 })}</div>
@@ -182,15 +182,24 @@ export default function LiveHomePulse({
           )}
           {usIndices.map((u) => {
             const isPos = u.pct_change >= 0;
+            const countHint =
+              u.symbol === "^GSPC"
+                ? "500 companies (503 stock lines)"
+                : u.symbol === "^IXIC"
+                ? "~3,350+ listed companies"
+                : u.symbol === "^DJI"
+                ? "30 blue-chip companies"
+                : "";
             return (
               <button
                 key={u.symbol}
                 type="button"
                 className={`chip ${activeSymbol === u.symbol ? "active" : ""}`}
                 onClick={() => onSelectSymbol(u.symbol)}
+                title={countHint ? `${u.short} — ${countHint}` : u.short}
                 style={{ display: "inline-flex", alignItems: "center", gap: 4, padding: "2px 7px", fontSize: 10.5, flexShrink: 0 }}
               >
-                <SymbolLogo symbol={u.symbol} size={13} radius={3} />
+                <SymbolLogo symbol={u.symbol} size={16} radius={4} />
                 <strong style={{ color: "var(--text-primary)" }}>{u.short}</strong>
                 <span className="mono">{u.price.toLocaleString("en-US")}</span>
                 <span className={`mono ${isPos ? "pos" : "neg"}`}>{isPos ? "+" : ""}{u.pct_change.toFixed(2)}%</span>
