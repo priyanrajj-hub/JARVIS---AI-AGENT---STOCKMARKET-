@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from "react";
 import { Plug, GitBranch, Webhook, Send, Save, Coins, Globe, TrendingUp, Zap, ExternalLink } from "lucide-react";
 import SymbolLogo from "./SymbolLogo";
+import NseBseMcpPanel from "./NseBseMcpPanel";
 import { apiJson } from "../hooks/useApi";
 
 const CONNECTOR_DOMAINS = {
+  nse_bse_mcp: "nseindia.com",
   yahoo_live_feed: "finance.yahoo.com",
   screener_in: "screener.in",
   coingecko_crypto: "coingecko.com",
@@ -120,6 +122,9 @@ export default function ConnectorsHub({ connectorsData, onSaveSettings, onTestAl
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      {/* Built-in NSE & BSE MCP Server & Interactive Tool Runner */}
+      <NseBseMcpPanel initialStatus={connectorsData.nse_bse_mcp} />
+
       {/* GitHub + CodeRabbit Status */}
       <div className="card">
         <div className="card-header">
@@ -381,7 +386,13 @@ export default function ConnectorsHub({ connectorsData, onSaveSettings, onTestAl
                   <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
                     <SymbolLogo
                       domain={CONNECTOR_DOMAINS[c.id] || ""}
-                      localSrc={c.id === "rag_verifier" ? "/images/jarvis-emblem.webp" : ""}
+                      localSrc={
+                        c.id === "rag_verifier"
+                          ? "/images/jarvis-emblem.webp"
+                          : c.id === "nse_bse_mcp"
+                          ? "/logos/nsei.svg"
+                          : ""
+                      }
                       name={c.name}
                       size={20}
                       radius={5}
@@ -422,6 +433,7 @@ export default function ConnectorsHub({ connectorsData, onSaveSettings, onTestAl
               ["DELTA_API_KEY", connectorsData.settings?.has_delta_key],
               ["ZERODHA_API_KEY", connectorsData.settings?.has_kite_key],
               ["ALPACA_API_KEY", connectorsData.settings?.has_alpaca_key],
+              ["NSE_BSE_MCP_URL", connectorsData.settings?.has_external_mcp_url],
             ].map(([label, ok]) => (
               <span key={label} className={`badge ${ok ? "badge-green" : "badge-amber"}`} style={{ fontSize: 9 }}>
                 {label}: {ok ? "ENV SET" : "UNSET"}

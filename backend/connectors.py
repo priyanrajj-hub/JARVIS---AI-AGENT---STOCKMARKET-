@@ -481,6 +481,9 @@ def get_connectors_overview() -> Dict[str, Any]:
     broker_mode = get_setting("broker_mode", "PAPER_LIVE")
 
     from concurrent.futures import ThreadPoolExecutor
+    from .nse_bse_mcp import get_mcp_status
+
+    mcp_stat = get_mcp_status()
 
     with ThreadPoolExecutor(max_workers=7) as pool:
         f_crypto = pool.submit(fetch_live_crypto_sync)
@@ -508,7 +511,18 @@ def get_connectors_overview() -> Dict[str, Any]:
         "crypto_global": crypto_global,
         "treasury_rates": treasury_rates,
         "ecb_fx": ecb_fx,
+        "nse_bse_mcp": mcp_stat,
         "connectors": [
+            {
+                "id": "nse_bse_mcp",
+                "name": "NSE & BSE MCP Server (Live Tools)",
+                "category": "MCP Server · India Exchanges",
+                "status": "CONNECTED",
+                "detail": (
+                    f"{mcp_stat['tools_count']} MCP tools ({mcp_stat['nse_tools_count']} NSE + {mcp_stat['bse_tools_count']} BSE) "
+                    "live at /api/mcp (GIFT Nifty, Option Chain PCR/Max Pain, Filings, Actions, Deals, .BO)"
+                ),
+            },
             {
                 "id": "yahoo_live_feed",
                 "name": "Live NSE, US Markets & Metals Feed",
@@ -759,6 +773,7 @@ def get_connectors_overview() -> Dict[str, Any]:
             "fyers_app_id": fyers_id,
             "broker_mode": broker_mode,
             "has_delta_key": bool(delta_key),
+            "has_external_mcp_url": bool(mcp_stat["external_mcp_bridge"]["configured"]),
         },
         "recent_webhooks": get_webhook_events(15),
     }

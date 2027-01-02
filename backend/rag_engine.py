@@ -15,6 +15,7 @@ risk rather than guaranteeing zero errors).
 
 from __future__ import annotations
 
+import json
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -189,6 +190,7 @@ def _build_live_chunks(
     screener_data: Optional[Dict[str, Any]] = None,
     quotes: Optional[Dict[str, Dict[str, Any]]] = None,
     autobot_status: Optional[Dict[str, Any]] = None,
+    mcp_context: Optional[Dict[str, Any]] = None,
 ) -> List[Dict[str, str]]:
     chunks: List[Dict[str, str]] = []
 
@@ -532,6 +534,18 @@ def _build_live_chunks(
     })
 
     # Include persistent DB RAG documents (deduplicated against live IDs)
+    if mcp_context:
+        for key, payload in mcp_context.items():
+            if not isinstance(payload, dict) or not payload.get("available"):
+                continue
+            cid = f"LIVE-{key.upper().replace('_', '-')}"
+            chunks.append({
+                "id": cid,
+                "title": f"Live NSE/BSE MCP Tool Output ({key})",
+                "category": "NSE/BSE MCP",
+                "content": json.dumps(payload, ensure_ascii=False, default=str)[:1800],
+            })
+
     try:
         active_sym = stock_detail["symbol"] if stock_detail else None
         db_docs = load_rag_documents(symbol=active_sym, limit=12)
@@ -558,6 +572,8 @@ def _expand_query(query: str) -> str:
         expansions.append("09:30 anchor predicted close day high day low backtest audit")
     if any(w in q_low for w in ("trade", "bot", "autobot", "buy", "sell", "order", "portfolio", "database")):
         expansions.append("portfolio paper trading autobot open positions margin")
+    if any(w in q_low for w in ("option chain", "pcr", "max pain", "oi", "gift nifty", "dividend", "bonus", "split", "corporate action", "board meeting", "announcement", "bulk deal", "block deal", "ipo", "bse", "scrip", "mcp")):
+        expansions.append("nse bse mcp option chain pcr max pain gift nifty corporate action announcement board meeting bulk block deal ipo scrip code")
     return " ".join(expansions)
 
 

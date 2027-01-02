@@ -21,7 +21,7 @@ if os.environ.get("VERCEL"):
 from .auth import extract_client_ip
 from .market_data import fetch_all_quotes, fetch_chart, get_nse_market_status
 from .paper_trader import get_portfolio
-from .routers import ai, alerts, connectors, market, paper, system, webhooks
+from .routers import ai, alerts, connectors, market, mcp, paper, system, webhooks
 from .routers.market import websocket_live
 from .services import (
     build_gold_live as _build_gold_live,
@@ -64,7 +64,7 @@ app.add_middleware(
     allow_origins=_CORS_ORIGINS,
     allow_credentials=True,
     allow_methods=["GET", "HEAD", "POST", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Content-Type", "X-Admin-Token", "X-Session-Token", "X-Request-ID"],
+    allow_headers=["Content-Type", "X-Admin-Token", "X-Session-Token", "X-Request-ID", "Mcp-Session-Id", "MCP-Protocol-Version"],
 )
 
 _CSP_POLICY = (
@@ -178,6 +178,7 @@ app.include_router(market.router)
 app.include_router(alerts.router)
 app.include_router(paper.router)
 app.include_router(connectors.router)
+app.include_router(mcp.router)
 app.include_router(webhooks.router)
 app.include_router(ai.router)
 

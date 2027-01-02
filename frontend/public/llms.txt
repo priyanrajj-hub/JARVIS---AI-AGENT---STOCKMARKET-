@@ -6,6 +6,7 @@
 - [GitHub Repository](https://github.com/priyanrajj-hub/JARVIS---AI-AGENT---STOCKMARKET-)
 - [Sitemap](https://jarvis-ai-stockmarket.vercel.app/sitemap.xml)
 - [ARD Catalog](https://jarvis-ai-stockmarket.vercel.app/.well-known/ard.json)
+- [NSE & BSE MCP Server](https://jarvis-ai-stockmarket.vercel.app/api/mcp) — Streamable HTTP JSON-RPC 2.0 MCP server exposing 14 live NSE & BSE tools.
 
 ## Public Read-Only API Endpoints
 

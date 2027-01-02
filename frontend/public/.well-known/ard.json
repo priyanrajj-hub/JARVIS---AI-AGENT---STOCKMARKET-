@@ -34,6 +34,13 @@
       "description": "Live NSE stock screener with P/E, P/B, ROE, EPS growth, and MCap filters."
     },
     {
+      "identifier": "urn:jarvis:nse-bse-mcp",
+      "name": "NSE & BSE MCP Server",
+      "url": "https://jarvis-ai-stockmarket.vercel.app/api/mcp",
+      "type": "mcp",
+      "description": "Streamable HTTP JSON-RPC 2.0 MCP server with 14 live NSE & BSE tools (GIFT Nifty, Option Chain PCR/Max Pain, Corporate Actions, Filings, Board Meetings, Bulk/Block Deals, IPOs, BSE Scrip Lookup & .BO Quotes)."
+    },
+    {
       "identifier": "urn:jarvis:health",
       "name": "Service Health",
       "url": "https://jarvis-ai-stockmarket.vercel.app/api/health",

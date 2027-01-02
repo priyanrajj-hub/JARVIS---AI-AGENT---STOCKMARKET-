@@ -94,6 +94,38 @@ async def answer_jarvis_query(
                 "retrieved_chunks": [],
             }
 
+    # Stage 1b: Optional Live NSE & BSE MCP Tool Fetch when query needs exchange filings/OI/GIFT/BSE
+    mcp_context: Dict[str, Any] = {}
+    mcp_triggers = (
+        "option chain", "pcr", "max pain", "gift nifty", "corporate action",
+        "dividend", "bonus", "split", "announcement", "filing", "board meeting",
+        "bulk deal", "block deal", "large deal", "ipo", "bse", "scrip code", "nse mcp", "mcp",
+    )
+    if any(k in q for k in mcp_triggers):
+        try:
+            from .nse_bse_mcp import call_mcp_tool
+            base_sym = target_sym.replace(".NS", "").replace(".BO", "").replace("^", "")
+            if any(k in q for k in ("option chain", "pcr", "max pain")):
+                oc_sym = "BANKNIFTY" if "banknifty" in q or "bank nifty" in q else ("NIFTY" if "nifty" in q or base_sym in ("NSEI", "BSESN") else base_sym)
+                mcp_context["nse_mcp_option_chain"] = call_mcp_tool("nse_option_chain_summary", {"symbol": oc_sym})
+            if any(k in q for k in ("gift nifty", "nse status", "market status", "mcp")):
+                mcp_context["nse_mcp_status"] = call_mcp_tool("nse_market_status", {})
+            if any(k in q for k in ("corporate action", "dividend", "bonus", "split")):
+                mcp_context["nse_mcp_actions"] = call_mcp_tool("nse_corporate_actions", {"symbol": "" if base_sym in ("NSEI", "BSESN") else base_sym, "limit": 6})
+            if any(k in q for k in ("announcement", "filing")):
+                mcp_context["nse_mcp_announcements"] = call_mcp_tool("nse_corporate_announcements", {"symbol": "" if base_sym in ("NSEI", "BSESN") else base_sym, "days": 60, "limit": 5})
+            if "board meeting" in q:
+                mcp_context["nse_mcp_board_meetings"] = call_mcp_tool("nse_board_meetings", {"symbol": "" if base_sym in ("NSEI", "BSESN") else base_sym, "limit": 5})
+            if any(k in q for k in ("bulk deal", "block deal", "large deal")):
+                mcp_context["nse_mcp_deals"] = call_mcp_tool("nse_bulk_block_deals", {"limit": 6})
+            if "ipo" in q:
+                mcp_context["nse_mcp_ipos"] = call_mcp_tool("nse_upcoming_ipos", {})
+            if any(k in q for k in ("bse", "scrip code")):
+                mcp_context["bse_mcp_lookup"] = call_mcp_tool("bse_scrip_lookup", {"query": base_sym if base_sym not in ("NSEI", "BSESN") else "RELIANCE"})
+                mcp_context["bse_mcp_quote"] = call_mcp_tool("bse_stock_quote", {"symbol": base_sym if base_sym not in ("NSEI", "BSESN") else "RELIANCE"})
+        except Exception:
+            pass
+
     # Stage 2: Build Live Snapshot Chunks + Hybrid Sparse/Dense RAG Retrieval (RRF)
     live_chunks = _build_live_chunks(
         market_overview=market_overview,
@@ -106,6 +138,7 @@ async def answer_jarvis_query(
         screener_data=screener_data,
         quotes=quotes,
         autobot_status=autobot_status,
+        mcp_context=mcp_context or None,
     )
     retrieved = retrieve_rag_chunks(message, live_chunks, top_k=6)
     pipeline_trace.append({
@@ -316,6 +349,68 @@ async def answer_jarvis_query(
                     f"- `{p['symbol']}` ({p['sector_name']}) — ₹{p['price']:,.2f} ({p['pct_change']:+.2f}%) | Score `{p['score']}` | {p['tag']}"
                 )
             suggested_sym = picks[0]["symbol"] if picks else active_symbol
+            reply_text = "\n".join(lines)
+
+        elif mcp_context:
+            lines = ["**NSE & BSE MCP Live Exchange Intelligence**"]
+            if "nse_mcp_status" in mcp_context and mcp_context["nse_mcp_status"].get("available"):
+                st = mcp_context["nse_mcp_status"]
+                gn = st.get("gift_nifty") or {}
+                mc = st.get("india_market_cap") or {}
+                lines.append("`[LIVE-NSE-MCP-STATUS]`")
+                if gn.get("price") is not None:
+                    lines.append(f"- **GIFT Nifty:** `{gn['price']}` ({gn.get('pct_change', 0):+.2f}%, Expiry `{gn.get('expiry', '—')}`)")
+                if mc.get("lakh_cr_inr") is not None:
+                    lines.append(f"- **India Total Market Cap:** `₹{mc['lakh_cr_inr']}` Lakh Cr (`${mc.get('trillion_usd', '—')}T`)")
+                for ms in (st.get("states") or [])[:3]:
+                    lines.append(f"- **{ms.get('market')}:** `{ms.get('status')}` ({ms.get('trade_date', '')})")
+            if "nse_mcp_option_chain" in mcp_context and mcp_context["nse_mcp_option_chain"].get("available"):
+                oc = mcp_context["nse_mcp_option_chain"]
+                lines.append("")
+                lines.append(f"**Option Chain — `{oc.get('symbol')}` (Expiry `{oc.get('expiry')}`)** `[LIVE-NSE-MCP-OPTION-CHAIN]`")
+                lines.append(f"- **Spot:** `{oc.get('spot_price')}` | **PCR (OI):** `{oc.get('pcr_oi')}` ({oc.get('oi_bias')}) | **Max Pain:** `{oc.get('max_pain_strike')}` | **ATM IV:** `{oc.get('atm_iv_pct')}%`")
+                cw = ", ".join(f"`{w['strike']}` ({w['oi']})" for w in (oc.get("resistance_call_walls") or [])[:3])
+                pw = ", ".join(f"`{w['strike']}` ({w['oi']})" for w in (oc.get("support_put_walls") or [])[:3])
+                if cw:
+                    lines.append(f"- **Call OI Walls (Resistance):** {cw}")
+                if pw:
+                    lines.append(f"- **Put OI Walls (Support):** {pw}")
+            if "nse_mcp_actions" in mcp_context and mcp_context["nse_mcp_actions"].get("available"):
+                acts = (mcp_context["nse_mcp_actions"].get("actions") or [])[:5]
+                lines.append("")
+                lines.append(f"**NSE Corporate Actions (`{mcp_context['nse_mcp_actions'].get('symbol')}`)** `[LIVE-NSE-MCP-ACTIONS]`")
+                for a in acts:
+                    lines.append(f"- `{a.get('ex_date')}` **{a.get('symbol')}** — {a.get('subject')}")
+            if "nse_mcp_announcements" in mcp_context and mcp_context["nse_mcp_announcements"].get("available"):
+                anns = (mcp_context["nse_mcp_announcements"].get("announcements") or [])[:4]
+                lines.append("")
+                lines.append(f"**NSE Official Filings (`{mcp_context['nse_mcp_announcements'].get('symbol')}`)** `[LIVE-NSE-MCP-ANNOUNCEMENTS]`")
+                for a in anns:
+                    lines.append(f"- `{a.get('date')}` **{a.get('category')}** — {a.get('summary', '')[:120]}")
+            if "nse_mcp_board_meetings" in mcp_context and mcp_context["nse_mcp_board_meetings"].get("available"):
+                bms = (mcp_context["nse_mcp_board_meetings"].get("meetings") or [])[:4]
+                lines.append("")
+                lines.append("**NSE Board Meetings** `[LIVE-NSE-MCP-BOARD-MEETINGS]`")
+                for m in bms:
+                    lines.append(f"- `{m.get('date')}` **{m.get('symbol')}** — {m.get('purpose')}")
+            if "nse_mcp_deals" in mcp_context and mcp_context["nse_mcp_deals"].get("available"):
+                dl = mcp_context["nse_mcp_deals"]
+                lines.append("")
+                lines.append(f"**NSE Bulk & Block Deals (`{dl.get('as_on_date')}`)** `[LIVE-NSE-MCP-DEALS]`")
+                lines.append(f"- Counts: Bulk `{dl.get('bulk_deals_total')}` · Block `{dl.get('block_deals_total')}` · Short `{dl.get('short_deals_total')}`")
+                for row in (dl.get("bulk_deals") or [])[:4]:
+                    lines.append(f"- **{row.get('side')}** `{row.get('symbol')}` qty `{row.get('qty')}` @ `{row.get('price')}` ({row.get('client')})")
+            if "bse_mcp_lookup" in mcp_context or "bse_mcp_quote" in mcp_context:
+                lk = mcp_context.get("bse_mcp_lookup") or {}
+                bq = mcp_context.get("bse_mcp_quote") or {}
+                lines.append("")
+                lines.append("**BSE Scrip & Exchange Quote** `[LIVE-BSE-MCP-QUOTE]`")
+                if lk.get("scrip_code"):
+                    lines.append(f"- **BSE Scrip Code:** `{lk.get('scrip_code')}` (`{lk.get('symbol')}` · `{lk.get('yahoo_bse_symbol')}`)")
+                if bq.get("available"):
+                    lines.append(f"- **BSE LTP:** `{bq.get('price')}` ({bq.get('pct_change', 0):+.2f}%) via `{bq.get('source')}`")
+            if len(lines) == 1:
+                lines.append("- Live NSE/BSE MCP endpoints returned no records for this query.")
             reply_text = "\n".join(lines)
 
         elif any(k in q for k in ("screener", "fundamental", "roe", "roce", "market cap", "promoter", "book value", "p/e", "pe ratio")):
