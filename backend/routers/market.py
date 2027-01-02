@@ -8,6 +8,7 @@ from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, HTTPException, Query, WebSocket, WebSocketDisconnect
 
+from ..accumulation_radar import build_accumulation_radar
 from ..backtest import run_vectorized_backtest
 from ..connectors import fetch_fear_greed_sync
 from ..db import get_recent_prediction_calibration
@@ -140,6 +141,12 @@ async def scanner_opportunities(force: bool = False) -> Dict[str, Any]:
     if res.get("items"):
         return res
     return await fetch_52w_and_opportunities(quotes)
+
+
+@router.get("/api/screener/accumulation")
+async def screener_accumulation(force: bool = False) -> Dict[str, Any]:
+    """52-Week Low Accumulation (IN + US + ETFs) & 2-5D Capitulation Bounce Radar."""
+    return await build_accumulation_radar(force=force)
 
 
 @router.get("/api/us/stocks")

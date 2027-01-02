@@ -3,6 +3,7 @@ import { Award, Bell, Flame, Globe, Radar, RefreshCw, Search, SlidersHorizontal,
 import { apiJson, safeExternalUrl } from "../hooks/useApi";
 import Sparkline from "./Sparkline";
 import SymbolLogo from "./SymbolLogo";
+import AccumulationRadarPanel from "./AccumulationRadarPanel";
 
 const REGIONS = [
   { id: "ALL", label: "All Markets" },
@@ -80,7 +81,7 @@ export default function ScannerView({
   loading,
   initialRegion = "ALL",
 }) {
-  const [viewMode, setViewMode] = useState("opportunities"); // "opportunities" | "tickertape" | "intraday"
+  const [viewMode, setViewMode] = useState("accumulation"); // "accumulation" | "opportunities" | "tickertape" | "intraday"
   const [ttRes, setTtRes] = useState(null);
   const [ttLoading, setTtLoading] = useState(false);
   const [ttSort, setTtSort] = useState("mrktCapf");
@@ -237,6 +238,12 @@ export default function ScannerView({
       <div className="card" style={{ padding: "10px 14px", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
           <button
+            className={`btn btn-sm ${viewMode === "accumulation" ? "btn-primary" : ""}`}
+            onClick={() => setViewMode("accumulation")}
+          >
+            <TrendingDown size={13} /> 52W Low &amp; Bounce (IN + US + ETFs)
+          </button>
+          <button
             className={`btn btn-sm ${viewMode === "opportunities" ? "btn-primary" : ""}`}
             onClick={() => setViewMode("opportunities")}
           >
@@ -255,24 +262,28 @@ export default function ScannerView({
             <Radar size={13} /> NSE Intraday Technical Scanner ({items.length})
           </button>
         </div>
-        <button
-          className="btn btn-sm"
-          onClick={() =>
-            viewMode === "opportunities"
-              ? loadFullScreener(region, true)
-              : viewMode === "tickertape"
-              ? (ttRegion === "US"
-                ? loadUsRatioScreener(usScrSort, usScrMinMcapB, usScrMaxPe, usScrMaxFwdPe)
-                : loadTickertapeScreener(ttSort, ttMaxPe, ttMinRoe, ttMinMcap))
-              : onRefresh?.()
-          }
-          disabled={loading || loadingOpp || ttLoading}
-        >
-          <RefreshCw size={13} /> {loadingOpp || ttLoading ? "Scanning..." : "Rescan Live"}
-        </button>
+        {viewMode !== "accumulation" && (
+          <button
+            className="btn btn-sm"
+            onClick={() =>
+              viewMode === "opportunities"
+                ? loadFullScreener(region, true)
+                : viewMode === "tickertape"
+                ? (ttRegion === "US"
+                  ? loadUsRatioScreener(usScrSort, usScrMinMcapB, usScrMaxPe, usScrMaxFwdPe)
+                  : loadTickertapeScreener(ttSort, ttMaxPe, ttMinRoe, ttMinMcap))
+                : onRefresh?.()
+            }
+            disabled={loading || loadingOpp || ttLoading}
+          >
+            <RefreshCw size={13} /> {loadingOpp || ttLoading ? "Scanning..." : "Rescan Live"}
+          </button>
+        )}
       </div>
 
-      {viewMode === "opportunities" ? (
+      {viewMode === "accumulation" ? (
+        <AccumulationRadarPanel onSelectStock={onSelectStock} onQuickAlert={onQuickAlert} />
+      ) : viewMode === "opportunities" ? (
         <>
           {/* 4 Recommendation Spotlight Cards */}
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 10 }}>
