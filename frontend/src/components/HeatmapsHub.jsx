@@ -1,21 +1,88 @@
-import React, { Suspense, lazy, useMemo, useState } from "react";
-import { Flame, RefreshCw, TrendingUp } from "lucide-react";
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeft, ChevronRight, Flame, Maximize2, Minimize2, RefreshCw, Search, TrendingUp } from "lucide-react";
+import LOGO_MANIFEST from "../data/logoManifest.json";
 import SectorImage from "./SectorImage";
 
 const Market3DUniverse = lazy(() => import("./Market3DUniverse"));
 
+/**
+ * Rich, desaturated TradingView-grade matte heatmap color ramp.
+ */
 function heatColor(pct) {
-  if (pct >= 1.5) return "#047857";
-  if (pct >= 0.4) return "#059669";
-  if (pct >= 0.1) return "rgba(16, 185, 129, 0.48)";
-  if (pct > -0.1) return "#1e293b";
-  if (pct > -0.4) return "rgba(239, 68, 68, 0.48)";
-  if (pct > -1.5) return "#dc2626";
-  return "#991b1b";
+  if (pct >= 3.0) return "#087f47";
+  if (pct >= 1.75) return "#0e6d41";
+  if (pct >= 0.75) return "#16573b";
+  if (pct >= 0.12) return "#1e4234";
+  if (pct > -0.12) return "#2b313a";
+  if (pct > -0.75) return "#532229";
+  if (pct > -1.75) return "#791f28";
+  if (pct > -3.0) return "#991d26";
+  return "#b41f2a";
+}
+
+function getLogoSrc(symbol = "") {
+  const up = String(symbol || "").toUpperCase();
+  return LOGO_MANIFEST[up] || LOGO_MANIFEST[symbol] || "";
 }
 
 /**
- * Squarified Treemap layout returning [{ ...item, x, y, w, h }] in pixel space.
+ * Ultra-light circular brand logo badge for dense treemap tiles (131 IN / 205 US).
+ * Zero external requests — reads directly from local bundled logoManifest.json.
+ */
+function TileLogo({ symbol, size, borderColor = "rgba(255,255,255,0.22)" }) {
+  const src = getLogoSrc(symbol);
+  if (!src) {
+    const clean = String(symbol || "").replace(/^\^/, "").replace(/\.(NS|BO)$/i, "").slice(0, 2);
+    return (
+      <span
+        style={{
+          width: size,
+          height: size,
+          minWidth: size,
+          borderRadius: "50%",
+          background: "rgba(15,23,42,0.72)",
+          border: `1px solid ${borderColor}`,
+          color: "#f8fafc",
+          display: "inline-flex",
+          alignItems: "center",
+          justifyContent: "center",
+          fontSize: Math.max(7, Math.round(size * 0.42)),
+          fontWeight: 800,
+          lineHeight: 1,
+          flexShrink: 0,
+        }}
+      >
+        {clean}
+      </span>
+    );
+  }
+  return (
+    <img
+      src={src}
+      alt=""
+      aria-hidden="true"
+      width={size}
+      height={size}
+      draggable={false}
+      style={{
+        width: size,
+        height: size,
+        minWidth: size,
+        borderRadius: "50%",
+        objectFit: "cover",
+        border: `1px solid ${borderColor}`,
+        boxShadow: size >= 24 ? "0 3px 10px rgba(0,0,0,0.42)" : "0 1px 3px rgba(0,0,0,0.4)",
+        background: "#f8fafc",
+        display: "block",
+        flexShrink: 0,
+        pointerEvents: "none",
+      }}
+    />
+  );
+}
+
+/**
+ * Squarified Treemap layout returning [{ ...item, x, y, w, h }] in pixel coordinates.
  */
 function squarify(items, x, y, w, h) {
   const valid = items.filter((d) => d._weight > 0);
@@ -52,16 +119,15 @@ function squarify(items, x, y, w, h) {
         cy += ih;
       }
       return [rx + colW, ry, rw - colW, rh];
-    } else {
-      const rowH = rw > 0 ? rowArea / rw : 0;
-      let cx = rx;
-      for (const item of row) {
-        const iw = rowH > 0 ? item._area / rowH : 0;
-        out.push({ ...item, x: cx, y: ry, w: iw, h: rowH });
-        cx += iw;
-      }
-      return [rx, ry + rowH, rw, rh - rowH];
     }
+    const rowH = rw > 0 ? rowArea / rw : 0;
+    let cx = rx;
+    for (const item of row) {
+      const iw = rowH > 0 ? item._area / rowH : 0;
+      out.push({ ...item, x: cx, y: ry, w: iw, h: rowH });
+      cx += iw;
+    }
+    return [rx, ry + rowH, rw, rh - rowH];
   }
 
   let rx = x;
@@ -85,49 +151,107 @@ function squarify(items, x, y, w, h) {
   return out;
 }
 
-const HEATMAP_MODES = [
-  { id: "nifty50", label: "Nifty 50 Weightage (Video Map)" },
-  { id: "heavyweights", label: "Video Top-3 Core Heavyweights" },
-  { id: "equal", label: "Equal Weight (2% / Stock)" },
-  { id: "3d", label: "3D Market Galaxy" },
+const SCALE_STOPS = [
+  { label: "≤-3%", bg: "#b41f2a" },
+  { label: "-2%", bg: "#991d26" },
+  { label: "-1%", bg: "#791f28" },
+  { label: "0%", bg: "#2b313a" },
+  { label: "+1%", bg: "#16573b" },
+  { label: "+2%", bg: "#0e6d41" },
+  { label: "≥+3%", bg: "#087f47" },
 ];
 
 export default function HeatmapsHub({ heatmapData, niftyBenchmark, onSelectStock, onRefresh, region = "IN" }) {
   const isUs = region === "US";
   const currSym = isUs ? "$" : "₹";
   const idxLabel = isUs ? "US Market" : "Nifty 50";
+
   const modeOptions = isUs
     ? [
-        { id: "nifty50", label: "US Market-Cap Weightage" },
-        { id: "heavyweights", label: "Top-3 Core GICS Leaders" },
-        { id: "equal", label: "Equal Weight (GICS)" },
-        { id: "3d", label: "3D US Market Galaxy" },
+        { id: "nifty50", label: "Market Cap" },
+        { id: "heavyweights", label: "Top-3 Leaders" },
+        { id: "equal", label: "Equal Weight" },
+        { id: "3d", label: "3D Galaxy" },
       ]
-    : HEATMAP_MODES;
+    : [
+        { id: "nifty50", label: "Nifty Weight" },
+        { id: "heavyweights", label: "Top-3 Heavyweights" },
+        { id: "equal", label: "Equal Weight" },
+        { id: "3d", label: "3D Galaxy" },
+      ];
+
   const [mode, setMode] = useState("nifty50");
   const [sectorFilter, setSectorFilter] = useState("all");
+  const [zoomSectorId, setZoomSectorId] = useState(null);
+  const [showLogos, setShowLogos] = useState(true);
+  const [highlightQ, setHighlightQ] = useState("");
+  const [tallMap, setTallMap] = useState(false);
   const [hovered, setHovered] = useState(null);
+  const [tooltipPos, setTooltipPos] = useState({ x: 0, y: 0 });
+
+  const containerRef = useRef(null);
+  const [mapDims, setMapDims] = useState({ w: 1080, h: 600 });
+
+  const targetH = tallMap ? 720 : 600;
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return undefined;
+    const measure = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 100) {
+        setMapDims({ w: Math.round(rect.width), h: targetH });
+      }
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [targetH, mode]);
 
   const treemap = heatmapData?.treemap || [];
   const videoHeavyweights = heatmapData?.video_heavyweights || [];
   const scatter = heatmapData?.scatter_points || [];
+  const totalStocks = useMemo(
+    () => treemap.reduce((acc, s) => acc + (s.stocks?.length || 0), 0),
+    [treemap]
+  );
 
-  const MAP_W = 1000;
-  const MAP_H = 540;
+  const zoomedSector = useMemo(
+    () => (zoomSectorId ? treemap.find((s) => s.id === zoomSectorId) || null : null),
+    [treemap, zoomSectorId]
+  );
 
-  // Compute squarified rectangles in 1000x540 normalized coordinates (rendered via % CSS)
+  const qNorm = highlightQ.trim().toLowerCase();
+  const isMatch = useCallback(
+    (st) => {
+      if (!qNorm) return true;
+      return (
+        String(st.short || "").toLowerCase().includes(qNorm) ||
+        String(st.name || "").toLowerCase().includes(qNorm) ||
+        String(st.symbol || "").toLowerCase().includes(qNorm)
+      );
+    },
+    [qNorm]
+  );
+
+  const MAP_W = Math.max(320, mapDims.w);
+  const MAP_H = targetH;
+
+  // Main proportional treemap layout in ACTUAL pixel dimensions so logo sizes are razor-accurate!
   const sectorLayout = useMemo(() => {
-    if (mode === "heavyweights") return [];
-    const weightedSectors = treemap.map((s) => ({
+    if (mode === "heavyweights" || mode === "3d") return [];
+    const sourceSectors = zoomedSector ? [zoomedSector] : treemap;
+    const weightedSectors = sourceSectors.map((s) => ({
       ...s,
       _weight: mode === "equal" ? s.equal_weight : s.nifty50_weight,
     }));
     const boxes = squarify(weightedSectors, 0, 0, MAP_W, MAP_H);
     return boxes.map((sb) => {
-      const headerH = sb.h >= 75 ? 20 : 14;
-      const innerH = Math.max(10, sb.h - headerH);
+      const headerH = sb.h >= 64 ? 20 : sb.h >= 40 ? 15 : 0;
+      const innerH = Math.max(8, sb.h - headerH);
       const innerStocks = squarify(
-        (sb.stocks || []).map((st) => ({ ...st, _weight: Math.max(st.sector_share || 1, 0.8) })),
+        (sb.stocks || []).map((st) => ({ ...st, _weight: Math.max(st.sector_share || 1, 0.7) })),
         0,
         0,
         sb.w,
@@ -135,7 +259,7 @@ export default function HeatmapsHub({ heatmapData, niftyBenchmark, onSelectStock
       );
       return { ...sb, headerH, innerH, innerStocks };
     });
-  }, [treemap, mode]);
+  }, [treemap, zoomedSector, mode, MAP_W, MAP_H]);
 
   const heavyweightLayout = useMemo(() => {
     if (mode !== "heavyweights") return [];
@@ -146,10 +270,10 @@ export default function HeatmapsHub({ heatmapData, niftyBenchmark, onSelectStock
       MAP_W,
       MAP_H
     );
-  }, [videoHeavyweights, mode]);
+  }, [videoHeavyweights, mode, MAP_W, MAP_H]);
 
-  const SEC_W = 400;
-  const SEC_H = 210;
+  const SEC_W = 360;
+  const SEC_H = 220;
   const perSectorLayouts = useMemo(() => {
     const filtered = treemap.filter((s) => {
       if (sectorFilter === "core") return s.is_core_sector;
@@ -160,7 +284,7 @@ export default function HeatmapsHub({ heatmapData, niftyBenchmark, onSelectStock
     return filtered.map((sec) => ({
       ...sec,
       tiles: squarify(
-        (sec.stocks || []).map((st) => ({ ...st, _weight: Math.max(st.sector_share || 1, 0.8) })),
+        (sec.stocks || []).map((st) => ({ ...st, _weight: Math.max(st.sector_share || 1, 0.7) })),
         0,
         0,
         SEC_W,
@@ -170,59 +294,225 @@ export default function HeatmapsHub({ heatmapData, niftyBenchmark, onSelectStock
   }, [treemap, sectorFilter]);
 
   const maxImpact = Math.max(0.05, ...treemap.map((s) => Math.abs(s.nifty_contribution_pct || 0)));
-
   const minX = Math.min(-3.5, ...scatter.map((p) => p.pct_change));
   const maxX = Math.max(3.5, ...scatter.map((p) => p.pct_change));
   const maxY = Math.max(4.0, ...scatter.map((p) => p.volatility));
   const svgW = 520;
   const svgH = 260;
 
+  const handleTileHover = (e, item) => {
+    setHovered(item);
+    setTooltipPos({ x: e.clientX, y: e.clientY });
+  };
+
+  const renderTileContent = (st, wPx, hPx, isBigMode = false) => {
+    const minSide = Math.min(wPx, hPx);
+    const pctStr = `${st.pct_change >= 0 ? "+" : ""}${Number(st.pct_change).toFixed(2)}%`;
+    const tickerLen = String(st.short || "").length;
+    const fitTickerSz = (cap, floor) => {
+      const byWidth = (wPx - 8) / Math.max(tickerLen * 0.68, 2.5);
+      return Math.round(Math.max(floor, Math.min(cap, byWidth)));
+    };
+    const canFitTicker = (minPx = 7.5) => (wPx - 8) / Math.max(tickerLen * 0.66, 2.5) >= minPx;
+
+    if (showLogos) {
+      // Hero / Large tiles: centered logo + crisp fitted ticker + %
+      if (wPx >= 90 && hPx >= 86) {
+        const logoSz = Math.round(Math.min(isBigMode ? 58 : 48, minSide * 0.36));
+        const tickerSz = fitTickerSz(Math.min(18, minSide * 0.115), 9);
+        const pctSz = Math.round(Math.max(10, Math.min(13.5, minSide * 0.088)));
+        return (
+          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 4, maxWidth: "100%" }}>
+            <TileLogo symbol={st.symbol} size={logoSz} />
+            <span style={{ fontSize: tickerSz, fontWeight: 800, letterSpacing: "0.01em", lineHeight: 1.05, whiteSpace: "nowrap", maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", textShadow: "0 1px 2px rgba(0,0,0,0.45)" }}>
+              {st.short}
+            </span>
+            <span className="mono" style={{ fontSize: pctSz, fontWeight: 600, opacity: 0.94, lineHeight: 1 }}>
+              {pctStr}
+            </span>
+          </div>
+        );
+      }
+      // Medium tiles: compact logo + ticker (only if it cleanly fits!) + %
+      if (wPx >= 58 && hPx >= 56) {
+        const showTicker = canFitTicker(7.6);
+        const logoSz = Math.round(Math.min(showTicker ? 30 : 34, minSide * (showTicker ? 0.42 : 0.48)));
+        const tickerSz = fitTickerSz(wPx >= 76 ? 10.5 : 9, 7.6);
+        return (
+          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 2, maxWidth: "100%" }}>
+            <TileLogo symbol={st.symbol} size={logoSz} />
+            {showTicker && (
+              <span style={{ fontSize: tickerSz, fontWeight: 800, lineHeight: 1.05, whiteSpace: "nowrap", maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis" }}>
+                {st.short}
+              </span>
+            )}
+            <span className="mono" style={{ fontSize: 8.5, opacity: 0.92, lineHeight: 1 }}>
+              {pctStr}
+            </span>
+          </div>
+        );
+      }
+      // Small square tiles: clean circular logo (+ % if tall enough)
+      if (wPx >= 28 && hPx >= 28) {
+        const showTinyPct = hPx >= 44 && wPx >= 42;
+        const logoSz = Math.round(Math.max(16, Math.min(26, showTinyPct ? minSide * 0.46 : minSide * 0.62)));
+        return (
+          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 2 }}>
+            <TileLogo symbol={st.symbol} size={logoSz} />
+            {showTinyPct && (
+              <span className="mono" style={{ fontSize: 8, opacity: 0.9, lineHeight: 1 }}>
+                {pctStr}
+              </span>
+            )}
+          </div>
+        );
+      }
+      // Tiny icon-only tiles (TradingView mosaic density)
+      if (wPx >= 17 && hPx >= 17) {
+        const logoSz = Math.round(Math.max(12, Math.min(18, minSide - 5)));
+        return <TileLogo symbol={st.symbol} size={logoSz} borderColor="rgba(255,255,255,0.16)" />;
+      }
+      return null;
+    }
+
+    // Text-only mode
+    if (wPx >= 42 && hPx >= 24 && canFitTicker(7.5)) {
+      return (
+        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", maxWidth: "100%" }}>
+          <span style={{ fontSize: fitTickerSz(wPx > 95 ? 13 : 9.5, 7.5), fontWeight: 800, lineHeight: 1.1, whiteSpace: "nowrap" }}>{st.short}</span>
+          {hPx >= 36 && wPx >= 50 && (
+            <span className="mono" style={{ fontSize: wPx > 95 ? 11 : 8.5, opacity: 0.9 }}>{pctStr}</span>
+          )}
+        </div>
+      );
+    }
+    return null;
+  };
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-      {/* 1. True Proportional Weightage Treemap (YouTube Video Logic) */}
-      <div className="card">
-        <div className="card-header" style={{ flexWrap: "wrap" }}>
-          <div>
-            <div className="card-title">
+      {/* Primary TradingView-Style Heatmap Shell */}
+      <div
+        className="card"
+        style={{
+          padding: "10px 12px",
+          background: "#0b0f14",
+          borderColor: "rgba(255,255,255,0.09)",
+        }}
+      >
+        {/* Crisp Minimal Controls Toolbar */}
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: 8,
+            marginBottom: 10,
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 6, marginRight: 4 }}>
               <Flame size={15} className="cyan" />
-              {isUs
-                ? `US Market Heatmap — 11 GICS Sectors ($${heatmapData?.total_mcap_t ?? "—"}T Market Cap)`
-                : "India NSE Weightage-Wise Market Heatmap (Nifty 50 → 15 Sectors)"}
+              <span style={{ fontSize: 13, fontWeight: 800, letterSpacing: "0.01em", color: "#f8fafc" }}>
+                {isUs ? "US Market Heatmap" : "India NSE Heatmap"}
+              </span>
+              <span className="mono" style={{ fontSize: 10.5, color: "#94a3b8" }}>
+                {isUs ? `$${heatmapData?.total_mcap_t ?? "—"}T · ${totalStocks} cos` : `15 Sectors · ${totalStocks} cos`}
+              </span>
             </div>
-            <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 2 }}>
-              {isUs
-                ? "Tile areas are proportional to live US market capitalization across all 11 GICS equity sectors. Click any stock to open Chart & AI."
-                : "Box areas are strictly proportional to Nifty 50 sector weight (Financial Services 37.13%, IT 8.80%, Oil & Gas 8.20%) and stock share inside each sector."}
+
+            {zoomedSector && (
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => setZoomSectorId(null)}
+                style={{ padding: "3px 8px", fontSize: 11 }}
+              >
+                <ArrowLeft size={12} /> All Sectors
+              </button>
+            )}
+
+            <div className="hm-seg-group">
+              {modeOptions.map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  className={`hm-seg-btn ${mode === m.id ? "active" : ""}`}
+                  onClick={() => {
+                    setMode(m.id);
+                    if (m.id === "heavyweights" || m.id === "3d") setZoomSectorId(null);
+                  }}
+                >
+                  {m.label}
+                </button>
+              ))}
             </div>
           </div>
 
           <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 3, fontSize: 10 }}>
-              <span style={{ background: "#991b1b", padding: "2px 6px", borderRadius: 3 }}>≤-1.5%</span>
-              <span style={{ background: "#1e293b", padding: "2px 6px", borderRadius: 3 }}>0%</span>
-              <span style={{ background: "#047857", padding: "2px 6px", borderRadius: 3 }}>≥+1.5%</span>
+            <div style={{ position: "relative" }}>
+              <Search size={12} style={{ position: "absolute", left: 8, top: 7, color: "#64748b" }} />
+              <input
+                className="input-field"
+                style={{
+                  width: 145,
+                  paddingLeft: 25,
+                  paddingTop: 4,
+                  paddingBottom: 4,
+                  fontSize: 11,
+                  borderRadius: 999,
+                  background: "#06090d",
+                  borderColor: "rgba(255,255,255,0.12)",
+                }}
+                placeholder="Find ticker..."
+                aria-label="Highlight ticker on heatmap"
+                value={highlightQ}
+                onChange={(e) => setHighlightQ(e.target.value)}
+              />
             </div>
-            <button className="btn btn-sm" onClick={onRefresh}>
-              <RefreshCw size={12} /> Sync Heatmap
+
+            <button
+              type="button"
+              className={`chip ${showLogos ? "active" : ""}`}
+              style={{ borderRadius: 999, padding: "4px 10px", fontSize: 10.5 }}
+              onClick={() => setShowLogos((v) => !v)}
+            >
+              Logos {showLogos ? "ON" : "OFF"}
+            </button>
+
+            <button
+              type="button"
+              className="btn btn-sm"
+              style={{ borderRadius: 999, padding: "4px 8px" }}
+              onClick={() => setTallMap((v) => !v)}
+              title={tallMap ? "Standard height" : "Expand map height"}
+              aria-label={tallMap ? "Shrink heatmap height" : "Expand heatmap height"}
+            >
+              {tallMap ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
+            </button>
+
+            <button
+              type="button"
+              className="btn btn-sm"
+              style={{ borderRadius: 999, padding: "4px 9px" }}
+              onClick={onRefresh}
+              title="Sync live quotes"
+            >
+              <RefreshCw size={12} /> Sync
             </button>
           </div>
         </div>
 
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 10 }}>
-          {modeOptions.map((m) => (
-            <button
-              key={m.id}
-              className={`chip ${mode === m.id ? "active" : ""}`}
-              onClick={() => setMode(m.id)}
-            >
-              {m.label}
-            </button>
-          ))}
-        </div>
-
-        {/* Squarified Treemap Canvas or 3D Market Galaxy */}
+        {/* Treemap Canvas or 3D Galaxy */}
         {mode === "3d" ? (
-          <Suspense fallback={<div className="skeleton-box" style={{ height: 420, display: "flex", alignItems: "center", justifyContent: "center" }}>Loading 3D Market Universe…</div>}>
+          <Suspense
+            fallback={
+              <div className="skeleton-box" style={{ height: 480, display: "flex", alignItems: "center", justifyContent: "center" }}>
+                Loading 3D Market Universe…
+              </div>
+            }
+          >
             <Market3DUniverse
               sectors={treemap}
               heavyweights={videoHeavyweights}
@@ -232,203 +522,246 @@ export default function HeatmapsHub({ heatmapData, niftyBenchmark, onSelectStock
             />
           </Suspense>
         ) : (
-        <div
-          style={{
-            position: "relative",
-            width: "100%",
-            height: 540,
-            background: "#05080f",
-            borderRadius: 8,
-            overflow: "hidden",
-            border: "1px solid var(--border-accent)",
-          }}
-        >
-          {mode !== "heavyweights"
-            ? sectorLayout.map((sec) => {
-                const isPos = sec.weighted_pct_change >= 0;
-                const wLabel = mode === "equal" ? `${sec.equal_weight}% EW` : `${sec.nifty50_weight}%`;
-                return (
-                  <div
-                    key={sec.id}
-                    style={{
-                      position: "absolute",
-                      left: `${(sec.x / MAP_W) * 100}%`,
-                      top: `${(sec.y / MAP_H) * 100}%`,
-                      width: `${(sec.w / MAP_W) * 100}%`,
-                      height: `${(sec.h / MAP_H) * 100}%`,
-                      border: "1.5px solid #070b12",
-                      background: "#0b111e",
-                      overflow: "hidden",
-                    }}
-                  >
-                    {/* Sector Header Bar */}
+          <div
+            ref={containerRef}
+            className="hm-canvas"
+            style={{ height: MAP_H }}
+            onMouseLeave={() => setHovered(null)}
+          >
+            {mode !== "heavyweights"
+              ? sectorLayout.map((sec) => {
+                  const isPos = sec.weighted_pct_change >= 0;
+                  const wLabel = mode === "equal" ? `${sec.equal_weight}%` : `${sec.nifty50_weight}%`;
+                  return (
                     <div
+                      key={sec.id}
+                      className="hm-sector-box"
                       style={{
-                        height: `${(sec.headerH / sec.h) * 100}%`,
-                        padding: "0 5px",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        background: "#0f172a",
-                        borderBottom: "1px solid #1e293b",
-                        fontSize: sec.w > 130 ? 10 : 8.5,
-                        fontWeight: 700,
-                        whiteSpace: "nowrap",
-                        overflow: "hidden",
+                        left: `${(sec.x / MAP_W) * 100}%`,
+                        top: `${(sec.y / MAP_H) * 100}%`,
+                        width: `${(sec.w / MAP_W) * 100}%`,
+                        height: `${(sec.h / MAP_H) * 100}%`,
                       }}
-                      title={`${sec.name} | ${isUs ? "US Wt" : "Nifty Wt"}: ${sec.nifty50_weight}% | EW: ${sec.equal_weight}% | ${sec.weighted_pct_change >= 0 ? "+" : ""}${sec.weighted_pct_change}%`}
                     >
-                      <span style={{ overflow: "hidden", textOverflow: "ellipsis", color: "#e2e8f0" }}>
-                        {sec.name} ({wLabel})
-                      </span>
-                      {sec.w > 110 && (
-                        <span className={`mono ${isPos ? "pos" : "neg"}`} style={{ marginLeft: 4 }}>
-                          {isPos ? "+" : ""}{sec.weighted_pct_change.toFixed(2)}%
-                        </span>
+                      {sec.headerH > 0 && (
+                        <button
+                          type="button"
+                          className="hm-sector-hdr"
+                          style={{ height: sec.headerH, gap: 6 }}
+                          onClick={() => setZoomSectorId((cur) => (cur === sec.id ? null : sec.id))}
+                          title={`Click to ${zoomedSector ? "zoom out to all sectors" : `zoom into ${sec.name}`} · ${wLabel} weight`}
+                        >
+                          <span style={{ flex: 1, minWidth: 0, display: "inline-flex", alignItems: "center", gap: 2, overflow: "hidden" }}>
+                            <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{sec.name}</span>
+                            {sec.w > 96 && <ChevronRight size={10} style={{ opacity: 0.55, flexShrink: 0 }} />}
+                          </span>
+                          {sec.w > 132 && (
+                            <span className={`mono ${isPos ? "pos" : "neg"}`} style={{ fontSize: 9.5, fontWeight: 700, flexShrink: 0 }}>
+                              {isPos ? "+" : ""}{sec.weighted_pct_change.toFixed(2)}%
+                            </span>
+                          )}
+                        </button>
                       )}
-                    </div>
 
-                    {/* Inner Proportional Stock Tiles */}
-                    <div
+                      <div
+                        style={{
+                          position: "relative",
+                          width: "100%",
+                          height: `calc(100% - ${sec.headerH}px)`,
+                        }}
+                      >
+                        {sec.innerStocks.map((st) => {
+                          const matched = isMatch(st);
+                          const isHov = hovered?.symbol === st.symbol;
+                          return (
+                            <button
+                              key={st.symbol}
+                              type="button"
+                              className="hm-tile"
+                              onClick={() => onSelectStock(st.symbol)}
+                              onMouseMove={(e) =>
+                                handleTileHover(e, {
+                                  ...st,
+                                  sector_name: sec.name,
+                                  sector_weight: sec.nifty50_weight,
+                                })
+                              }
+                              onMouseLeave={() => setHovered(null)}
+                              aria-label={`${st.name} ${st.pct_change >= 0 ? "+" : ""}${st.pct_change}%`}
+                              style={{
+                                left: `${(st.x / sec.w) * 100}%`,
+                                top: `${(st.y / sec.innerH) * 100}%`,
+                                width: `${(st.w / sec.w) * 100}%`,
+                                height: `${(st.h / sec.innerH) * 100}%`,
+                                background: heatColor(st.pct_change),
+                                opacity: matched ? 1 : 0.18,
+                                zIndex: isHov ? 5 : 1,
+                                boxShadow: isHov ? "inset 0 0 0 2px #f8fafc" : undefined,
+                              }}
+                            >
+                              {renderTileContent(st, st.w, st.h, Boolean(zoomedSector))}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })
+              : heavyweightLayout.map((hw) => {
+                  const matched = isMatch(hw);
+                  const isHov = hovered?.symbol === hw.symbol;
+                  return (
+                    <button
+                      key={hw.symbol}
+                      type="button"
+                      className="hm-tile"
+                      onClick={() => onSelectStock(hw.symbol)}
+                      onMouseMove={(e) => handleTileHover(e, hw)}
+                      onMouseLeave={() => setHovered(null)}
+                      aria-label={`${hw.name} ${hw.pct_change >= 0 ? "+" : ""}${hw.pct_change}%`}
                       style={{
-                        position: "relative",
-                        width: "100%",
-                        height: `${(sec.innerH / sec.h) * 100}%`,
+                        left: `${(hw.x / MAP_W) * 100}%`,
+                        top: `${(hw.y / MAP_H) * 100}%`,
+                        width: `${(hw.w / MAP_W) * 100}%`,
+                        height: `${(hw.h / MAP_H) * 100}%`,
+                        background: heatColor(hw.pct_change),
+                        opacity: matched ? 1 : 0.18,
+                        zIndex: isHov ? 5 : 1,
+                        boxShadow: isHov ? "inset 0 0 0 2px #f8fafc" : undefined,
                       }}
                     >
-                      {sec.innerStocks.map((st) => {
-                        const showTicker = st.w >= 34 && st.h >= 22;
-                        const showPct = st.w >= 46 && st.h >= 34;
-                        const showShare = st.w >= 72 && st.h >= 48;
-                        return (
-                          <button
-                            key={st.symbol}
-                            onClick={() => onSelectStock(st.symbol)}
-                            onMouseEnter={() => setHovered({ ...st, sector_name: sec.name, sector_weight: sec.nifty50_weight })}
-                            onMouseLeave={() => setHovered(null)}
-                            style={{
-                              position: "absolute",
-                              left: `${(st.x / sec.w) * 100}%`,
-                              top: `${(st.y / sec.innerH) * 100}%`,
-                              width: `${(st.w / sec.w) * 100}%`,
-                              height: `${(st.h / sec.innerH) * 100}%`,
-                              background: heatColor(st.pct_change),
-                              border: st.is_top3 ? "1px solid rgba(255,255,255,0.22)" : "1px solid rgba(7,11,18,0.8)",
-                              color: "#f8fafc",
-                              cursor: "pointer",
-                              display: "flex",
-                              flexDirection: "column",
-                              alignItems: "center",
-                              justifyContent: "center",
-                              padding: 2,
-                              overflow: "hidden",
-                            }}
-                            title={`${st.name} (${st.symbol}) | Sector Share: ${st.sector_share}% | ${idxLabel} Wt: ${st.nifty_effective_weight}% | LTP: ${currSym}${st.price} (${st.pct_change >= 0 ? "+" : ""}${st.pct_change}%)`}
-                          >
-                            {showTicker && (
-                              <span style={{ fontSize: st.w > 95 ? 11 : 9, fontWeight: 800, lineHeight: 1.1 }}>
-                                {st.short}
-                              </span>
-                            )}
-                            {showPct && (
-                              <span className="mono" style={{ fontSize: st.w > 95 ? 10 : 8.5, opacity: 0.95 }}>
-                                {st.pct_change >= 0 ? "+" : ""}{st.pct_change.toFixed(2)}%
-                              </span>
-                            )}
-                            {showShare && (
-                              <span style={{ fontSize: 8, opacity: 0.78 }}>
-                                #{st.heavyweight_rank} · {st.sector_share}%
-                              </span>
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                );
-              })
-            : heavyweightLayout.map((hw) => {
-                const showTicker = hw.w >= 40 && hw.h >= 28;
-                const showDetails = hw.w >= 85 && hw.h >= 52;
-                return (
-                  <button
-                    key={hw.symbol}
-                    onClick={() => onSelectStock(hw.symbol)}
-                    onMouseEnter={() => setHovered(hw)}
-                    onMouseLeave={() => setHovered(null)}
-                    style={{
-                      position: "absolute",
-                      left: `${(hw.x / MAP_W) * 100}%`,
-                      top: `${(hw.y / MAP_H) * 100}%`,
-                      width: `${(hw.w / MAP_W) * 100}%`,
-                      height: `${(hw.h / MAP_H) * 100}%`,
-                      background: heatColor(hw.pct_change),
-                      border: "1.5px solid #070b12",
-                      color: "#f8fafc",
-                      cursor: "pointer",
-                      display: "flex",
-                      flexDirection: "column",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      padding: 4,
-                      overflow: "hidden",
-                    }}
-                    title={`${hw.name} (${hw.sector_name}) | ${idxLabel} Wt: ${hw.nifty_effective_weight}% | LTP: ${currSym}${hw.price} (${hw.pct_change >= 0 ? "+" : ""}${hw.pct_change}%)`}
-                  >
-                    {showTicker && (
-                      <>
-                        <span style={{ fontSize: hw.w > 110 ? 13 : 10, fontWeight: 800 }}>
-                          {hw.short}
-                        </span>
-                        <span className="mono" style={{ fontSize: hw.w > 110 ? 12 : 9.5, fontWeight: 700 }}>
-                          {hw.pct_change >= 0 ? "+" : ""}{hw.pct_change.toFixed(2)}%
-                        </span>
-                      </>
-                    )}
-                    {showDetails && (
-                      <span style={{ fontSize: 9, opacity: 0.82, marginTop: 2 }}>
-                        {hw.sector_name} · Eff Wt {hw.nifty_effective_weight}%
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-        </div>
+                      {renderTileContent(hw, hw.w, hw.h, true)}
+                    </button>
+                  );
+                })}
+          </div>
         )}
 
-        <div style={{ marginTop: 8, minHeight: 18, fontSize: 11, color: hovered ? "var(--cyan)" : "var(--text-muted)" }}>
-          {hovered ? (
-            <>
-              <strong>{hovered.name} ({hovered.symbol})</strong> — {hovered.sector_name} ({hovered.sector_weight}%) · Sector Share <strong>{hovered.sector_share}%</strong> · {idxLabel} Wt <strong>{hovered.nifty_effective_weight}%</strong> · LTP {currSym}{hovered.price} (<strong>{hovered.pct_change >= 0 ? "+" : ""}{hovered.pct_change}%</strong>)
-            </>
-          ) : (
-            `Hover any block to inspect exact Sector Share %, ${idxLabel} Weight %, and Live LTP; click to open in AI Terminal.`
-          )}
+        {/* Bottom Scale Legend Bar (TradingView style) */}
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: 10,
+            marginTop: 9,
+          }}
+        >
+          <div style={{ display: "inline-flex", borderRadius: 4, overflow: "hidden", border: "1px solid rgba(255,255,255,0.08)" }}>
+            {SCALE_STOPS.map((st) => (
+              <span
+                key={st.label}
+                className="mono"
+                style={{
+                  background: st.bg,
+                  color: "#f8fafc",
+                  fontSize: 9.5,
+                  fontWeight: 700,
+                  padding: "3px 10px",
+                  minWidth: 44,
+                  textAlign: "center",
+                }}
+              >
+                {st.label}
+              </span>
+            ))}
+          </div>
+
+          <span style={{ fontSize: 10.5, color: "#94a3b8" }}>
+            Click sector header to zoom in · Hover any tile for live details · Click tile to open AI Chart
+          </span>
         </div>
       </div>
 
-      {/* 1B. Separate Per-Sector Weightage Heatmaps (All 15 Sectors Individually) */}
-      <div className="card">
-        <div className="card-header" style={{ flexWrap: "wrap" }}>
-          <div>
-            <div className="card-title">
-              <Flame size={15} className="cyan" />
-              Separate Sector-by-Sector Weightage Heatmaps ({perSectorLayouts.length} Sectors)
-            </div>
-            <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 2 }}>
-              Dedicated proportional treemap for each sector individually — tile size shows exact constituent share % inside that sector.
+      {/* Floating Edge-Clamped Hover Card */}
+      {hovered && (
+        <div
+          role="tooltip"
+          style={{
+            position: "fixed",
+            left: Math.min(window.innerWidth - 260, Math.max(12, tooltipPos.x + 16)),
+            top: Math.min(window.innerHeight - 148, Math.max(12, tooltipPos.y + 14)),
+            width: 244,
+            background: "rgba(10, 14, 20, 0.96)",
+            backdropFilter: "blur(12px)",
+            border: "1px solid rgba(255,255,255,0.16)",
+            borderRadius: 10,
+            padding: "10px 12px",
+            boxShadow: "0 14px 36px rgba(0,0,0,0.65)",
+            pointerEvents: "none",
+            zIndex: 1300,
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 9, marginBottom: 7 }}>
+            <TileLogo symbol={hovered.symbol} size={32} />
+            <div style={{ minWidth: 0, flex: 1 }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 4 }}>
+                <strong style={{ fontSize: 13.5, color: "#f8fafc" }}>{hovered.short}</strong>
+                <span
+                  className="mono"
+                  style={{
+                    fontSize: 11,
+                    fontWeight: 800,
+                    padding: "1px 6px",
+                    borderRadius: 4,
+                    background: heatColor(hovered.pct_change),
+                    color: "#fff",
+                  }}
+                >
+                  {hovered.pct_change >= 0 ? "+" : ""}{Number(hovered.pct_change).toFixed(2)}%
+                </span>
+              </div>
+              <div style={{ fontSize: 10, color: "#94a3b8", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                {hovered.name}
+              </div>
             </div>
           </div>
-          <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
+
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "4px 10px", fontSize: 10.5, borderTop: "1px solid rgba(255,255,255,0.08)", paddingTop: 6 }}>
+            <span style={{ color: "#64748b" }}>Live LTP</span>
+            <span className="mono" style={{ textAlign: "right", color: "#f8fafc", fontWeight: 700 }}>
+              {currSym}{Number(hovered.price).toLocaleString(isUs ? "en-US" : "en-IN", { minimumFractionDigits: 2 })}
+            </span>
+            <span style={{ color: "#64748b" }}>Sector</span>
+            <span style={{ textAlign: "right", color: "#cbd5e1", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+              {hovered.sector_name}
+            </span>
+            <span style={{ color: "#64748b" }}>Sector Share</span>
+            <span className="mono" style={{ textAlign: "right", color: "#cbd5e1" }}>
+              #{hovered.heavyweight_rank} · {hovered.sector_share}%
+            </span>
+            <span style={{ color: "#64748b" }}>{idxLabel} Wt</span>
+            <span className="mono" style={{ textAlign: "right", color: "#22d3ee", fontWeight: 700 }}>
+              {hovered.nifty_effective_weight}%
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* Separate Sector-by-Sector Mini-Heatmaps (with logos) */}
+      <div className="card" style={{ background: "#0b0f14", borderColor: "rgba(255,255,255,0.09)" }}>
+        <div className="card-header" style={{ flexWrap: "wrap" }}>
+          <div>
+            <div className="card-title" style={{ color: "#f1f5f9", textTransform: "none", fontSize: 13 }}>
+              <Flame size={14} className="cyan" />
+              Sector-by-Sector Heatmaps ({perSectorLayouts.length} Sectors)
+            </div>
+            <div style={{ fontSize: 10.5, color: "#94a3b8", marginTop: 2 }}>
+              Individual proportional treemaps per sector with constituent brand icons.
+            </div>
+          </div>
+          <div className="hm-seg-group">
             {[
-              ["all", isUs ? "All 11 Sectors" : "All 15 Sectors"],
-              ["core", isUs ? "Core 6 GICS Sectors" : "Core 8 Video Sectors"],
-              ["bullish", "Bullish Sectors"],
-              ["bearish", "Bearish Sectors"],
+              ["all", isUs ? "All 11" : "All 15"],
+              ["core", isUs ? "Core 6" : "Core 8"],
+              ["bullish", "Green"],
+              ["bearish", "Red"],
             ].map(([id, label]) => (
               <button
                 key={id}
-                className={`chip ${sectorFilter === id ? "active" : ""}`}
+                type="button"
+                className={`hm-seg-btn ${sectorFilter === id ? "active" : ""}`}
                 onClick={() => setSectorFilter(id)}
               >
                 {label}
@@ -437,15 +770,15 @@ export default function HeatmapsHub({ heatmapData, niftyBenchmark, onSelectStock
           </div>
         </div>
 
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(340px, 1fr))", gap: 10 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(310px, 1fr))", gap: 10 }}>
           {perSectorLayouts.map((sec, sIdx) => {
             const isPos = sec.weighted_pct_change >= 0;
             return (
               <div
                 key={sec.id}
                 style={{
-                  background: "var(--bg-root)",
-                  border: "1px solid var(--border-accent)",
+                  background: "#06090d",
+                  border: "1px solid rgba(255,255,255,0.09)",
                   borderRadius: 8,
                   padding: 8,
                   display: "flex",
@@ -454,21 +787,23 @@ export default function HeatmapsHub({ heatmapData, niftyBenchmark, onSelectStock
                 }}
               >
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                    {!isUs && <SectorImage sectorId={sec.id} sectorName={sec.name} size={28} radius={7} />}
-                    <div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+                    {!isUs && <SectorImage sectorId={sec.id} sectorName={sec.name} size={24} radius={6} />}
+                    <div style={{ minWidth: 0 }}>
                       <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
-                        <strong style={{ fontSize: 12.5 }}>{sIdx + 1}. {sec.name}</strong>
+                        <strong style={{ fontSize: 12, color: "#f1f5f9", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                          {sIdx + 1}. {sec.name}
+                        </strong>
                         {sec.is_core_sector && (
-                          <span className="badge badge-cyan" style={{ fontSize: 9 }}>CORE</span>
-                      )}
-                    </div>
-                      <div style={{ fontSize: 10, color: "var(--text-muted)" }}>
-                        {isUs ? "US Wt" : "Nifty Wt"}: <strong>{sec.nifty50_weight}%</strong> · Equal Wt: {sec.equal_weight}%
+                          <span className="badge badge-muted" style={{ fontSize: 8, padding: "1px 4px" }}>CORE</span>
+                        )}
+                      </div>
+                      <div style={{ fontSize: 9.5, color: "#94a3b8" }}>
+                        Wt <strong>{sec.nifty50_weight}%</strong> · EW {sec.equal_weight}%
                       </div>
                     </div>
                   </div>
-                  <span className={`mono ${isPos ? "pos" : "neg"}`} style={{ fontSize: 14, fontWeight: 800 }}>
+                  <span className={`mono ${isPos ? "pos" : "neg"}`} style={{ fontSize: 12.5, fontWeight: 800, flexShrink: 0 }}>
                     {isPos ? "+" : ""}{sec.weighted_pct_change.toFixed(2)}%
                   </span>
                 </div>
@@ -477,57 +812,39 @@ export default function HeatmapsHub({ heatmapData, niftyBenchmark, onSelectStock
                   style={{
                     position: "relative",
                     width: "100%",
-                    height: 210,
-                    background: "#05080f",
+                    height: SEC_H,
+                    background: "#000",
                     borderRadius: 6,
                     overflow: "hidden",
-                    border: "1px solid var(--border)",
+                    border: "1px solid rgba(255,255,255,0.06)",
                   }}
                 >
                   {sec.tiles.map((st) => {
-                    const showTicker = st.w >= 38 && st.h >= 24;
-                    const showPct = st.w >= 48 && st.h >= 34;
-                    const showShare = st.w >= 72 && st.h >= 50;
+                    const matched = isMatch(st);
                     return (
                       <button
                         key={st.symbol}
+                        type="button"
+                        className="hm-tile"
                         onClick={() => onSelectStock(st.symbol)}
-                        onMouseEnter={() => setHovered({ ...st, sector_name: sec.name, sector_weight: sec.nifty50_weight })}
+                        onMouseMove={(e) =>
+                          handleTileHover(e, {
+                            ...st,
+                            sector_name: sec.name,
+                            sector_weight: sec.nifty50_weight,
+                          })
+                        }
                         onMouseLeave={() => setHovered(null)}
                         style={{
-                          position: "absolute",
                           left: `${(st.x / SEC_W) * 100}%`,
                           top: `${(st.y / SEC_H) * 100}%`,
                           width: `${(st.w / SEC_W) * 100}%`,
                           height: `${(st.h / SEC_H) * 100}%`,
                           background: heatColor(st.pct_change),
-                          border: st.is_top3 ? "1px solid rgba(255,255,255,0.24)" : "1px solid rgba(7,11,18,0.85)",
-                          color: "#f8fafc",
-                          cursor: "pointer",
-                          display: "flex",
-                          flexDirection: "column",
-                          alignItems: "center",
-                          justifyContent: "center",
-                          padding: 2,
-                          overflow: "hidden",
+                          opacity: matched ? 1 : 0.18,
                         }}
-                        title={`${st.name} (${st.symbol}) | #${st.heavyweight_rank} in ${sec.name} (${st.sector_share}%) | LTP ${currSym}${st.price} (${st.pct_change >= 0 ? "+" : ""}${st.pct_change}%)`}
                       >
-                        {showTicker && (
-                          <span style={{ fontSize: st.w > 95 ? 11 : 9.5, fontWeight: 800, lineHeight: 1.1 }}>
-                            {st.short}
-                          </span>
-                        )}
-                        {showPct && (
-                          <span className="mono" style={{ fontSize: st.w > 95 ? 10 : 8.5, opacity: 0.95 }}>
-                            {st.pct_change >= 0 ? "+" : ""}{st.pct_change.toFixed(2)}%
-                          </span>
-                        )}
-                        {showShare && (
-                          <span style={{ fontSize: 8.5, opacity: 0.82 }}>
-                            #{st.heavyweight_rank} · {st.sector_share}%
-                          </span>
-                        )}
+                        {renderTileContent(st, st.w, st.h, false)}
                       </button>
                     );
                   })}
@@ -538,12 +855,12 @@ export default function HeatmapsHub({ heatmapData, niftyBenchmark, onSelectStock
         </div>
       </div>
 
-      {/* 2. Index Impact Waterfall + Momentum vs Volatility Bubble Matrix */}
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1.15fr", gap: 12 }}>
-        <div className="card">
+      {/* Index Impact Attribution & Scatter Matrix */}
+      <div className="two-col-responsive">
+        <div className="card" style={{ background: "#0b0f14", borderColor: "rgba(255,255,255,0.09)" }}>
           <div className="card-header">
             <div className="card-title">
-              <TrendingUp size={14} className="cyan" /> {idxLabel} Index Impact Attribution (Weight × Move)
+              <TrendingUp size={14} className="cyan" /> {idxLabel} Impact Attribution (Weight × Move)
             </div>
           </div>
           <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
@@ -556,12 +873,12 @@ export default function HeatmapsHub({ heatmapData, niftyBenchmark, onSelectStock
                   <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                     {sec.name} <span style={{ color: "var(--text-muted)", fontSize: 10 }}>({sec.nifty50_weight}%)</span>
                   </span>
-                  <div style={{ background: "var(--bg-root)", height: 10, borderRadius: 4, overflow: "hidden" }}>
+                  <div style={{ background: "#141a22", height: 9, borderRadius: 4, overflow: "hidden" }}>
                     <div
                       style={{
                         width: `${widthPct}%`,
                         height: "100%",
-                        background: isPos ? "var(--green)" : "var(--red)",
+                        background: isPos ? "#12854d" : "#b41f2a",
                         borderRadius: 4,
                       }}
                     />
@@ -575,21 +892,21 @@ export default function HeatmapsHub({ heatmapData, niftyBenchmark, onSelectStock
           </div>
         </div>
 
-        <div className="card">
+        <div className="card" style={{ background: "#0b0f14", borderColor: "rgba(255,255,255,0.09)" }}>
           <div className="card-header">
-            <div className="card-title">{isUs ? "1D Move (%) vs % Off 52W High Scatter Matrix" : "Momentum (%) vs Intraday Volatility (%) Scatter Matrix"}</div>
+            <div className="card-title">{isUs ? "1D Move (%) vs % Off 52W High Scatter" : "Momentum (%) vs Intraday Volatility (%) Scatter"}</div>
           </div>
-          <svg viewBox={`0 0 ${svgW} ${svgH}`} style={{ width: "100%", height: 270, background: "var(--bg-root)", borderRadius: 8, border: "1px solid var(--border)" }}>
+          <svg viewBox={`0 0 ${svgW} ${svgH}`} style={{ width: "100%", height: 270, background: "#06090d", borderRadius: 8, border: "1px solid rgba(255,255,255,0.08)" }}>
             {(() => {
               const zeroX = ((0 - minX) / (maxX - minX)) * (svgW - 64) + 32;
-              return <line x1={zeroX} y1={14} x2={zeroX} y2={svgH - 24} stroke="#334155" strokeDasharray="3 3" />;
+              return <line x1={zeroX} y1={14} x2={zeroX} y2={svgH - 24} stroke="#2a3441" strokeDasharray="3 3" />;
             })()}
             {(() => {
               const y2 = svgH - 24 - (2.0 / maxY) * (svgH - 42);
               return (
                 <>
-                  <line x1={32} y1={y2} x2={svgW - 18} y2={y2} stroke="rgba(6,182,212,0.4)" strokeDasharray="4 3" />
-                  <text x={36} y={y2 - 4} fill="#06b6d4" fontSize="9">{isUs ? "2% Near 52W High" : "2% Volatility Sweet Spot"}</text>
+                  <line x1={32} y1={y2} x2={svgW - 18} y2={y2} stroke="rgba(34,211,238,0.35)" strokeDasharray="4 3" />
+                  <text x={36} y={y2 - 4} fill="#22d3ee" fontSize="9">{isUs ? "2% Near 52W High" : "2% Volatility Sweet Spot"}</text>
                 </>
               );
             })()}

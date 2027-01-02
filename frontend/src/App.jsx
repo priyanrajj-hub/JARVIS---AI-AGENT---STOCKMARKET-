@@ -509,16 +509,16 @@ export default function App() {
         role="note"
         aria-label="Regulatory Disclaimer"
         style={{
-          background: "rgba(245, 158, 11, 0.1)",
-          borderBottom: "1px solid rgba(245, 158, 11, 0.32)",
-          color: "#fde68a",
-          fontSize: 11,
-          padding: "5px 14px",
+          background: "#090c11",
+          borderBottom: "1px solid rgba(255, 255, 255, 0.06)",
+          color: "#64748b",
+          fontSize: 9.5,
+          padding: "2px 12px",
           textAlign: "center",
-          lineHeight: 1.4,
+          lineHeight: 1.3,
         }}
       >
-        <strong>Disclaimer:</strong> Educational and paper-trading tool. Not investment advice. Not SEBI-registered. Data may be delayed or inaccurate.
+        Educational &amp; paper-trading terminal · Not investment advice or SEBI-registered · Data may be delayed.
       </div>
 
       <header className="top-bar">
@@ -526,12 +526,12 @@ export default function App() {
           <img
             src="/images/jarvis-emblem.webp"
             alt="J.A.R.V.I.S."
-            width={26}
-            height={26}
-            style={{ borderRadius: 7, objectFit: "cover", border: "1px solid rgba(6, 182, 212, 0.55)" }}
+            width={22}
+            height={22}
+            style={{ borderRadius: 6, objectFit: "cover", border: "1px solid rgba(34, 211, 238, 0.4)" }}
           />
-          <span className="brand-badge">J.A.R.V.I.S.</span>
-          <span>LIVE TRADING &amp; AI PREDICTOR</span>
+          <span className="brand-badge">JARVIS</span>
+          <span style={{ color: "#94a3b8", fontSize: 11, fontWeight: 700, letterSpacing: "0.04em" }}>AI TERMINAL</span>
         </div>
 
         <div className="ticker-strip">
@@ -545,17 +545,17 @@ export default function App() {
                 onClick={() => handleSelectSymbol(b.symbol)}
                 title={`Open ${b.display_name} live chart`}
               >
-                <span style={{ fontWeight: 700, fontSize: 11, color: "var(--text-secondary)" }}>{b.short}</span>
+                <span style={{ fontWeight: 700, fontSize: 10.5, color: "#94a3b8" }}>{b.short}</span>
                 <span className="mono" style={{ fontWeight: 700 }}>{b.price.toLocaleString("en-IN")}</span>
-                <span className={`mono ${isPos ? "pos" : "neg"}`} style={{ fontSize: 11, fontWeight: 700 }}>
-                  {isPos ? "▲ +" : "▼ "}{b.pct_change.toFixed(2)}%
+                <span className={`mono ${isPos ? "pos" : "neg"}`} style={{ fontSize: 10.5, fontWeight: 700 }}>
+                  {isPos ? "+" : ""}{b.pct_change.toFixed(2)}%
                 </span>
               </button>
             );
           })}
           {overview?.breadth && (
             <div className="ticker-pill" style={{ cursor: "default" }}>
-              <span style={{ fontSize: 11, color: "var(--text-muted)" }}>Breadth</span>
+              <span style={{ fontSize: 10, color: "#64748b" }}>A/D</span>
               <span className="mono pos" style={{ fontWeight: 700 }}>{overview.breadth.advances}↑</span>
               <span className="mono neg" style={{ fontWeight: 700 }}>{overview.breadth.declines}↓</span>
             </div>
@@ -563,37 +563,36 @@ export default function App() {
         </div>
 
         <div className="top-bar-status">
-          <span className={`market-badge ${market?.is_open ? "live" : "closed"}`}>
+          <span
+            className={`market-badge ${market?.is_open ? "live" : "closed"}`}
+            style={{ padding: "2px 8px", fontSize: 9.5 }}
+            title={market?.label || "Feed status"}
+          >
             <span className="pulse-dot" />
-            {market?.label || "CONNECTING LIVE FEED..."}
+            {market?.is_open ? "LIVE" : "CLOSED"}
           </span>
           {feedDegraded && (
-            <span className="badge badge-amber" style={{ fontSize: 9.5 }} title={overviewError || "Using fallback/delayed data source"}>
-              Data delayed / fallback
+            <span className="badge badge-amber" style={{ fontSize: 9 }} title={overviewError || "Using fallback/delayed data source"}>
+              Delayed
             </span>
           )}
-          {lastUpdatedIst && (
-            <span className="mono" style={{ fontSize: 10, color: "var(--text-muted)" }} title="Last successful live refresh">
-              Updated: {lastUpdatedIst}
-            </span>
-          )}
-          <span className="mono" style={{ fontSize: 11, color: "var(--text-secondary)" }}>{istClock}</span>
+          <span className="mono" style={{ fontSize: 10.5, color: "#64748b" }} title={lastUpdatedIst ? `Updated ${lastUpdatedIst}` : "IST Clock"}>
+            {istClock}
+          </span>
           {portfolio && (
-            <button type="button" className="btn btn-sm" onClick={() => setActiveTab("paper")}>
-              <Briefcase size={12} className="cyan" />
+            <button type="button" className="btn btn-sm" style={{ padding: "3px 8px", fontSize: 10.5, borderRadius: 6 }} onClick={() => setActiveTab("paper")}>
+              <Briefcase size={11} className="cyan" />
               <span className="mono">₹{portfolio.total_equity.toLocaleString("en-IN")}</span>
-              <span className={`mono ${portfolio.total_pnl >= 0 ? "pos" : "neg"}`}>
-                ({portfolio.total_pnl >= 0 ? "+" : ""}₹{portfolio.total_pnl.toLocaleString("en-IN")})
-              </span>
             </button>
           )}
           <button
             type="button"
             className="btn btn-sm"
+            style={{ padding: "3px 8px", fontSize: 10.5, borderRadius: 6 }}
             onClick={() => setActiveTab("connectors")}
             title="Configure non-secret settings & view env var status"
           >
-            <Plug size={12} className="cyan" /> API &amp; Keys
+            <Plug size={11} className="cyan" /> Keys
           </button>
         </div>
       </header>
