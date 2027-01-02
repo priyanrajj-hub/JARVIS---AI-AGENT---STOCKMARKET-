@@ -25,14 +25,58 @@ function project3D(x, y, z, yaw, pitch, zoom, cx, cy) {
   };
 }
 
+const SECTOR_SHORT_MAP = {
+  "consumer discretionary": "CONS DISC",
+  "consumer disc.": "CONS DISC",
+  "consumer disc": "CONS DISC",
+  "consumer staples": "CONS STPL",
+  "consumer goods": "FMCG",
+  "real estate": "REAL EST",
+  "communication services": "COMM",
+  "communication": "COMM",
+  "information technology": "IT",
+  "technology": "TECH",
+  "financial services": "FIN",
+  "financials": "FIN",
+  "healthcare": "HEALTH",
+  "health care": "HEALTH",
+  "industrials": "IND",
+  "materials": "MATL",
+  "utilities": "UTIL",
+  "energy": "ENERGY",
+  "oil & gas": "OIL & GAS",
+  "metals & mining": "METALS",
+  "automobile": "AUTO",
+  "telecom": "TELECOM",
+  "capital goods": "CAP GDS",
+  "construction": "CONSTR",
+  "power": "POWER",
+};
+
+function shortSectorLabel(name = "") {
+  const key = String(name || "").trim().toLowerCase();
+  if (SECTOR_SHORT_MAP[key]) return SECTOR_SHORT_MAP[key];
+  const words = key.replace(/[^a-z0-9& ]/g, "").split(/\s+/).filter(Boolean);
+  if (words.length >= 2) {
+    return `${words[0].slice(0, 4)} ${words[1].slice(0, 4)}`.toUpperCase();
+  }
+  return (words[0] || "SEC").slice(0, 9).toUpperCase();
+}
+
 export default function Market3DUniverse({
   sectors = [],
   heavyweights = [],
+  region = "IN",
+  coreSymbol,
+  coreLabel,
   niftyPrice = 0,
   niftyPct = 0,
   onSelectStock,
   onSelectSector,
 }) {
+  const isUs = region === "US";
+  const resolvedCoreSym = coreSymbol || (isUs ? "^GSPC" : "^NSEI");
+  const resolvedCoreLabel = coreLabel || (isUs ? "S&P 500" : "NIFTY 50");
   const canvasRef = useRef(null);
   const [mode, setMode] = useState("galaxy"); // "galaxy" | "cube"
   const [reducedMotion, setReducedMotion] = useState(() => {
@@ -70,9 +114,9 @@ export default function Market3DUniverse({
       return {
         id: sec.id,
         label: sec.name,
-        short: sec.name.split(" ")[0].toUpperCase(),
+        short: shortSectorLabel(sec.name),
         pct: Number(sec.weighted_pct_change ?? sec.avg_pct_change ?? 0),
-        weight: Number(sec.nifty50_weight ?? 3),
+        weight: Number(sec.nifty50_weight ?? sec.weight_pct ?? 3),
         topMover: sec.top_mover,
         x: Math.cos(theta) * radiusAtY * r,
         y: y * r * 0.78,
@@ -86,7 +130,7 @@ export default function Market3DUniverse({
   const cubeNodes = useMemo(() => {
     return (heavyweights || []).slice(0, 24).map((hw, idx) => {
       const pct = Number(hw.pct_change || 0);
-      const wt = Number(hw.nifty_weight || 1.5);
+      const wt = Number(hw.nifty_effective_weight ?? hw.nifty_weight ?? 1.5);
       const share = Number(hw.sector_share || 15);
       // Map onto [-140, +140] 3D space
       const x = Math.max(-140, Math.min(140, pct * 42));
@@ -188,9 +232,9 @@ export default function Market3DUniverse({
 
       if (mode === "galaxy") {
         projected.push({
-          id: "^NSEI",
-          label: "NIFTY 50 CORE",
-          short: "NIFTY 50",
+          id: resolvedCoreSym,
+          label: `${resolvedCoreLabel} CORE`,
+          short: resolvedCoreLabel,
           pct: niftyPct,
           weight: 100,
           price: niftyPrice,
@@ -258,12 +302,22 @@ export default function Market3DUniverse({
           ctx.stroke();
         }
 
-        // Crisp label
-        const alpha = Math.max(0.35, Math.min(1, 0.95 - nd.depth / 450));
-        ctx.fillStyle = `rgba(241, 245, 249, ${alpha})`;
-        ctx.font = `${isCore || isHov ? "700" : "600"} ${Math.max(9, Math.round(10 * nd.scale + 1))}px Inter, sans-serif`;
+        // Crisp label with dark translucent backing pill (drawn in depth order so foreground beats background)
+        const alpha = Math.max(0.45, Math.min(1, 0.96 - nd.depth / 460));
+        const fontPx = Math.max(9, Math.round(9.5 * nd.scale + 1));
+        const labelTxt = `${nd.short} ${isPos ? "+" : ""}${nd.pct.toFixed(2)}%`;
+        ctx.font = `${isCore || isHov ? "700" : "600"} ${fontPx}px Inter, sans-serif`;
         ctx.textAlign = "center";
-        ctx.fillText(`${nd.short} ${isPos ? "+" : ""}${nd.pct.toFixed(2)}%`, nd.sx, nd.sy + nd.r + 12);
+        const tw = ctx.measureText(labelTxt).width;
+        const padX = 5;
+        const pillH = fontPx + 5;
+        const pillY = nd.sy + nd.r + 3;
+        ctx.fillStyle = `rgba(6, 13, 24, ${Math.min(0.88, alpha * 0.9)})`;
+        ctx.beginPath();
+        ctx.roundRect(nd.sx - tw / 2 - padX, pillY, tw + padX * 2, pillH, 4);
+        ctx.fill();
+        ctx.fillStyle = `rgba(241, 245, 249, ${alpha})`;
+        ctx.fillText(labelTxt, nd.sx, pillY + fontPx + 0.5);
       });
 
       ctx.restore();
@@ -275,7 +329,7 @@ export default function Market3DUniverse({
     return () => {
       if (rafId) cancelAnimationFrame(rafId);
     };
-  }, [mode, autoRotate, reducedMotion, zoom, galaxyNodes, cubeNodes, niftyPrice, niftyPct, hovered]);
+  }, [mode, autoRotate, reducedMotion, zoom, galaxyNodes, cubeNodes, niftyPrice, niftyPct, hovered, resolvedCoreSym, resolvedCoreLabel]);
 
   const pickNode = (clientX, clientY) => {
     const canvas = canvasRef.current;
@@ -300,7 +354,9 @@ export default function Market3DUniverse({
       <div className="card-header" style={{ flexWrap: "wrap", gap: 8 }}>
         <div className="card-title">
           <Box size={15} className="cyan" />
-          3D Market Universe — Interactive Sector Galaxy &amp; Heavyweight Alpha Cube
+          {isUs
+            ? "3D US Market Universe — S&P 500 Sector Galaxy & Alpha Cube"
+            : "3D Market Universe — Interactive Sector Galaxy & Heavyweight Alpha Cube"}
         </div>
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
           <button
@@ -366,7 +422,7 @@ export default function Market3DUniverse({
         <canvas
           ref={canvasRef}
           role="img"
-          aria-label={mode === "galaxy" ? `Interactive 3D Sector Galaxy across ${sectors.length} NSE sectors` : `Interactive 3D Heavyweight Alpha Cube across ${cubeNodes.length} stocks`}
+          aria-label={mode === "galaxy" ? `Interactive 3D Sector Galaxy across ${sectors.length} ${isUs ? "US GICS" : "NSE"} sectors` : `Interactive 3D Heavyweight Alpha Cube across ${cubeNodes.length} ${isUs ? "US" : "NSE"} stocks`}
           style={{ width: "100%", height: 420, display: "block", cursor: dragRef.current.active ? "grabbing" : "grab", touchAction: "none" }}
           onPointerDown={(e) => {
             dragRef.current = { active: true, x: e.clientX, y: e.clientY };
@@ -391,7 +447,7 @@ export default function Market3DUniverse({
               const hit = pickNode(e.clientX, e.clientY);
               if (hit) {
                 if (hit.kind === "stock" && onSelectStock) onSelectStock(hit.id);
-                else if (hit.kind === "core" && onSelectStock) onSelectStock("^NSEI");
+                else if (hit.kind === "core" && onSelectStock) onSelectStock(resolvedCoreSym);
                 else if (hit.kind === "sector" && hit.topMover?.symbol && onSelectStock) {
                   onSelectStock(hit.topMover.symbol);
                 }

@@ -111,6 +111,12 @@ export default function JarvisCopilot({
   }, [portfolio?.starting_capital]);
 
   const ltp = stockData?.price || 0;
+  const activeSymU = String(activeSymbol || "").toUpperCase();
+  const isInrStock = stockData?.currency
+    ? stockData.currency === "INR"
+    : (activeSymU.endsWith(".NS") || activeSymU.endsWith(".BO") || activeSymU.startsWith("^NSE") || activeSymU.startsWith("^BSE") || activeSymU === "^INDIAVIX");
+  const stockCurrSym = isInrStock ? "₹" : "$";
+  const stockLocale = isInrStock ? "en-IN" : "en-US";
   const slNum = parseFloat(slInput) || 0;
   const tgtNum = parseFloat(targetInput) || 0;
   const riskRupees = (capital * riskPct) / 100;
@@ -473,7 +479,7 @@ export default function JarvisCopilot({
               <SymbolLogo symbol={activeSymbol} size={26} />
               <div>
                 <div style={{ fontWeight: 800, fontSize: 14 }}>{activeSymbol}</div>
-                <div style={{ fontSize: 11, color: "var(--text-muted)" }}>Live LTP: ₹{ltp.toLocaleString("en-IN")}</div>
+                <div style={{ fontSize: 11, color: "var(--text-muted)" }}>Live LTP: {stockCurrSym}{ltp.toLocaleString(stockLocale)}</div>
               </div>
             </div>
             <div style={{ display: "flex", gap: 4 }}>
@@ -507,7 +513,7 @@ export default function JarvisCopilot({
             </div>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
               <div>
-                <div className="metric-label">Capital (₹)</div>
+                <div className="metric-label">Capital ({stockCurrSym})</div>
                 <input
                   type="number"
                   className="input-field mono"
@@ -523,7 +529,7 @@ export default function JarvisCopilot({
                       style={{ padding: "1px 5px", fontSize: 9.5 }}
                       onClick={() => setCapital(amt)}
                     >
-                      ₹{lbl}
+                      {stockCurrSym}{lbl}
                     </button>
                   ))}
                 </div>
@@ -539,7 +545,7 @@ export default function JarvisCopilot({
                 />
               </div>
               <div>
-                <div className="metric-label">Stop Loss (₹)</div>
+                <div className="metric-label">Stop Loss ({stockCurrSym})</div>
                 <input
                   type="number"
                   step="0.05"
@@ -549,7 +555,7 @@ export default function JarvisCopilot({
                 />
               </div>
               <div>
-                <div className="metric-label">Target (₹)</div>
+                <div className="metric-label">Target ({stockCurrSym})</div>
                 <input
                   type="number"
                   step="0.05"
@@ -584,29 +590,35 @@ export default function JarvisCopilot({
 
           <div className="metrics-grid">
             <div className="metric-box">
-              <div className="metric-label">Margin Needed</div>
-              <div className="metric-val mono">₹{marginRequired.toLocaleString("en-IN", { maximumFractionDigits: 0 })}</div>
+              <div className="metric-label">Margin Needed ({stockCurrSym})</div>
+              <div className="metric-val mono">{stockCurrSym}{marginRequired.toLocaleString(stockLocale, { maximumFractionDigits: 0 })}</div>
             </div>
             <div className="metric-box">
-              <div className="metric-label">Max Risk</div>
-              <div className="metric-val mono neg">-₹{maxLoss.toLocaleString("en-IN", { maximumFractionDigits: 0 })}</div>
+              <div className="metric-label">Max Risk ({stockCurrSym})</div>
+              <div className="metric-val mono neg">-{stockCurrSym}{maxLoss.toLocaleString(stockLocale, { maximumFractionDigits: 0 })}</div>
             </div>
             <div className="metric-box">
-              <div className="metric-label">Target Profit</div>
-              <div className="metric-val mono pos">+₹{estProfit.toLocaleString("en-IN", { maximumFractionDigits: 0 })}</div>
+              <div className="metric-label">Target Profit ({stockCurrSym})</div>
+              <div className="metric-val mono pos">+{stockCurrSym}{estProfit.toLocaleString(stockLocale, { maximumFractionDigits: 0 })}</div>
             </div>
             <div className="metric-box">
-              <div className="metric-label">Avail. Cash</div>
+              <div className="metric-label">Avail. Cash (₹)</div>
               <div className="metric-val mono">₹{(portfolio?.available_cash || 0).toLocaleString("en-IN", { maximumFractionDigits: 0 })}</div>
             </div>
           </div>
+
+          {!isInrStock && (
+            <div style={{ fontSize: 10.5, color: "#fde68a", background: "rgba(245,158,11,0.08)", border: "1px solid rgba(245,158,11,0.28)", borderRadius: 6, padding: "5px 8px" }}>
+              Stock quote &amp; SL/Target are in USD ($); paper wallet balance settles in INR (₹).
+            </div>
+          )}
 
           <button
             className={`btn ${side === "LONG" ? "btn-buy" : "btn-sell"}`}
             style={{ padding: "10px 14px", fontSize: 13 }}
             onClick={handleExecute}
           >
-            Execute Paper {side} ({qty} Qty @ Live ₹{ltp})
+            Execute Paper {side} ({qty} Qty @ Live {stockCurrSym}{ltp})
           </button>
 
           {orderStatus && (

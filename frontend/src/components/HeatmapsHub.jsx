@@ -516,6 +516,13 @@ export default function HeatmapsHub({ heatmapData, niftyBenchmark, onSelectStock
             <Market3DUniverse
               sectors={treemap}
               heavyweights={videoHeavyweights}
+              region={region}
+              coreSymbol={niftyBenchmark?.symbol || (isUs ? "^GSPC" : "^NSEI")}
+              coreLabel={
+                isUs
+                  ? (niftyBenchmark?.name && !niftyBenchmark.name.startsWith("^") ? niftyBenchmark.name : "S&P 500")
+                  : "NIFTY 50"
+              }
               niftyPrice={niftyBenchmark?.price || 0}
               niftyPct={niftyBenchmark?.pct_change || 0}
               onSelectStock={onSelectStock}
@@ -731,7 +738,7 @@ export default function HeatmapsHub({ heatmapData, niftyBenchmark, onSelectStock
             <span className="mono" style={{ textAlign: "right", color: "#cbd5e1" }}>
               #{hovered.heavyweight_rank} · {hovered.sector_share}%
             </span>
-            <span style={{ color: "#64748b" }}>{idxLabel} Wt</span>
+            <span style={{ color: "#64748b" }}>{isUs ? "US Cap Wt" : "Nifty 50 Wt"}</span>
             <span className="mono" style={{ textAlign: "right", color: "#22d3ee", fontWeight: 700 }}>
               {hovered.nifty_effective_weight}%
             </span>
