@@ -10,6 +10,8 @@ from fastapi import APIRouter, HTTPException, Query, WebSocket, WebSocketDisconn
 
 from ..accumulation_radar import build_accumulation_radar
 from ..backtest import run_vectorized_backtest
+from ..bounce_ai import build_circuit_bounce_ai
+from ..fast_kernel import get_kernel_status, self_benchmark
 from ..connectors import fetch_fear_greed_sync
 from ..db import get_recent_prediction_calibration
 from ..early_warning import compute_early_warning
@@ -147,6 +149,18 @@ async def scanner_opportunities(force: bool = False) -> Dict[str, Any]:
 async def screener_accumulation(force: bool = False) -> Dict[str, Any]:
     """52-Week Low Accumulation (IN + US + ETFs) & 2-5D Capitulation Bounce Radar."""
     return await build_accumulation_radar(force=force)
+
+
+@router.get("/api/ai/circuit-bounce")
+async def ai_circuit_bounce(force: bool = False) -> Dict[str, Any]:
+    """Trained 5D Washout Reversal AI with live NSE quote, filings, Screener ratios & 21D news."""
+    return await build_circuit_bounce_ai(force=force)
+
+
+@router.get("/api/ai/kernel-status")
+async def ai_kernel_status() -> Dict[str, Any]:
+    """Native Rust/C ABI accelerator status and live micro-benchmark."""
+    return {**get_kernel_status(), "benchmark": self_benchmark(252)}
 
 
 @router.get("/api/us/stocks")

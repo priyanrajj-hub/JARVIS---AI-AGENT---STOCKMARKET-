@@ -39,6 +39,7 @@ function lazyWithRetry(importer) {
 }
 
 const SectorHeatmap = lazyWithRetry(() => import("./components/SectorHeatmap"));
+const CircuitBounceAiPanel = lazyWithRetry(() => import("./components/CircuitBounceAiPanel"));
 const ScannerView = lazyWithRetry(() => import("./components/ScannerView"));
 const PaperDesk = lazyWithRetry(() => import("./components/PaperDesk"));
 const HeatmapsHub = lazyWithRetry(() => import("./components/HeatmapsHub"));
@@ -601,6 +602,7 @@ export default function App() {
         <div className="nav-tabs" role="tablist">
           {[
             ["terminal", BarChart3, "Terminal"],
+            ["bounce_ai", Sparkles, "Bounce AI"],
             ["sectors_in", Layers, "IN Sectors"],
             ["sectors_us", Layers, "US Sectors"],
             ["heatmaps_in", Flame, "IN Heatmap"],
@@ -794,7 +796,18 @@ export default function App() {
                   setActiveTab("scanner");
                 }}
                 onOpenRadar={() => setActiveTab("scanner")}
+                onOpenBounceAi={() => setActiveTab("bounce_ai")}
               />
+            )}
+
+            {activeTab === "bounce_ai" && (
+              <Suspense fallback={<div className="skeleton-box card" style={{ padding: 20 }}>Loading Early Bounce &amp; Circuit-Watch AI…</div>}>
+                <CircuitBounceAiPanel
+                  onSelectStock={handleSelectSymbol}
+                  onQuickAlert={openQuickAlert}
+                  onPlaceOrder={handlePlaceOrder}
+                />
+              </Suspense>
             )}
 
             {activeTab === "sectors_in" && (

@@ -59,6 +59,7 @@ export default function TerminalPage({
   onCreateAlert,
   onOpenUsScreener,
   onOpenRadar,
+  onOpenBounceAi,
 }) {
   return (
     <>
@@ -82,7 +83,7 @@ export default function TerminalPage({
         compact
         onSelectStock={onSelectSymbol}
         onQuickAlert={onQuickAlert}
-        onOpenFull={onOpenRadar}
+        onOpenFull={onOpenBounceAi || onOpenRadar}
       />
 
       <EarlyWarningBanner />
