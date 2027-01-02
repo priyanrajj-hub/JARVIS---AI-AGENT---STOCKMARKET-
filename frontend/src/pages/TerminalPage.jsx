@@ -399,7 +399,9 @@ export default function TerminalPage({
                         <div className="mono pos" style={{ fontWeight: 700, fontSize: 12 }}>{pred.predicted_day_high}</div>
                       </div>
                       <div style={{ background: "var(--bg-panel)", padding: "6px 8px", borderRadius: 6, border: "1px solid rgba(56,189,248,0.4)" }}>
-                        <div style={{ fontSize: 9.5, color: "var(--cyan)", fontWeight: 700 }}>Where Market Ends</div>
+                        <div style={{ fontSize: 9.5, color: "var(--cyan)", fontWeight: 700 }}>
+                          {pred.session_closed ? "Next 60m Target" : "Where Market Ends"}
+                        </div>
                         <div className="mono" style={{ fontWeight: 800, fontSize: 12.5 }}>
                           {pred.predicted_close}{" "}
                           <span className={pred.predicted_close_pct >= 0 ? "pos" : "neg"} style={{ fontSize: 10 }}>
@@ -427,8 +429,150 @@ export default function TerminalPage({
                         </div>
                         <div style={{ display: "flex", justifyContent: "space-between", fontSize: 9.5, color: "var(--text-muted)", marginTop: 3 }}>
                           <span>Model Agreement: <strong className="mono">{pred.movement_summary.model_agreement_pct}%</strong> ({pred.movement_summary.sub_models_count} models)</span>
-                          <span>MAE: <strong className="mono">{pred.walk_forward_mae_pct}%</strong></span>
+                          <span>WF MAE: <strong className="mono">{pred.validation?.mean_mae_pct ?? pred.walk_forward_mae_pct}%</strong> vs 0%: <strong className="mono">{pred.zero_drift_mae_pct ?? pred.validation?.baselines?.zero_drift_mae_pct ?? "—"}%</strong></span>
                         </div>
+                      </div>
+                    )}
+
+                    {(pred.verdict_alignment || pred.feature_drivers?.length > 0 || pred.model_votes?.length > 0) && (
+                      <div
+                        style={{
+                          background: "var(--bg-panel)",
+                          border: "1px solid rgba(148,163,184,0.22)",
+                          borderRadius: 7,
+                          padding: "8px 9px",
+                          display: "flex",
+                          flexDirection: "column",
+                          gap: 7,
+                          fontSize: 10.5,
+                        }}
+                      >
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                          <span style={{ fontWeight: 800, color: "var(--text-primary)", fontSize: 10.5, letterSpacing: "0.02em" }}>
+                            WHY AI PREDICTS {pred.predicted_close} ({pred.predicted_close_pct >= 0 ? "+" : ""}{pred.predicted_close_pct}%)
+                          </span>
+                          <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+                            <span className="badge badge-cyan" style={{ fontSize: 8.5 }}>
+                              {pred.session_closed ? "NEXT 60M" : "LIVE EOD"}
+                            </span>
+                            {pred.shrink_factor != null && pred.shrink_factor < 0.99 && (
+                              <span
+                                className="badge badge-amber"
+                                style={{ fontSize: 8.5 }}
+                                title="Empirical-Bayes damping toward 0% when out-of-sample MAE is near/above zero-drift"
+                              >
+                                Damped {Math.round(pred.shrink_factor * 100)}%
+                              </span>
+                            )}
+                            {pred.verdict_alignment?.status && (
+                              <span
+                                className={`badge ${pred.verdict_alignment.status === "ALIGNED" ? "badge-green" : pred.verdict_alignment.status === "CONFLICT" ? "badge-amber" : "badge-muted"}`}
+                                style={{ fontSize: 8.5 }}
+                              >
+                                {pred.verdict_alignment.status}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        {pred.verdict_alignment?.message && (
+                          <div
+                            style={{
+                              fontSize: 10,
+                              lineHeight: 1.4,
+                              color: "var(--text-secondary)",
+                              padding: "5px 7px",
+                              borderRadius: 5,
+                              background: pred.verdict_alignment.status === "CONFLICT" ? "rgba(245,158,11,0.08)" : pred.verdict_alignment.status === "ALIGNED" ? "rgba(16,185,129,0.07)" : "var(--bg-root)",
+                              border: `1px solid ${pred.verdict_alignment.status === "CONFLICT" ? "rgba(245,158,11,0.3)" : pred.verdict_alignment.status === "ALIGNED" ? "rgba(16,185,129,0.28)" : "var(--border)"}`,
+                            }}
+                          >
+                            {pred.verdict_alignment.message}
+                          </div>
+                        )}
+
+                        {pred.feature_drivers?.length > 0 && (() => {
+                          const maxAbs = Math.max(0.02, ...pred.feature_drivers.map((d) => Math.abs(d.impact_pct || 0)));
+                          return (
+                            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                              <div style={{ display: "flex", justifyContent: "space-between", fontSize: 9.5, color: "var(--text-muted)", fontWeight: 700 }}>
+                                <span>TOP LIVE FEATURE DRIVERS (EXACT MODEL ATTRIBUTION)</span>
+                                <span>% Impact</span>
+                              </div>
+                              {pred.feature_drivers.slice(0, 6).map((d) => {
+                                const isPos = d.impact_pct >= 0;
+                                const wPct = Math.max(6, Math.min(100, Math.round((Math.abs(d.impact_pct) / maxAbs) * 100)));
+                                return (
+                                  <div key={d.feature} style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.55fr) 74px 48px", gap: 6, alignItems: "center", fontSize: 9.5 }}>
+                                    <div style={{ minWidth: 0 }}>
+                                      <div style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", color: "var(--text-primary)", fontWeight: 600 }}>
+                                        {d.label} <span className="mono" style={{ color: "var(--text-muted)", fontWeight: 400 }}>({d.reading})</span>
+                                      </div>
+                                    </div>
+                                    <div style={{ height: 5, background: "rgba(148,163,184,0.14)", borderRadius: 99, overflow: "hidden" }}>
+                                      <div
+                                        style={{
+                                          width: `${wPct}%`,
+                                          height: "100%",
+                                          borderRadius: 99,
+                                          background: isPos ? "#34d399" : "#f87171",
+                                        }}
+                                      />
+                                    </div>
+                                    <span className={`mono ${isPos ? "pos" : "neg"}`} style={{ textAlign: "right", fontWeight: 700 }}>
+                                      {isPos ? "+" : ""}{d.impact_pct.toFixed(2)}%
+                                    </span>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          );
+                        })()}
+
+                        {pred.model_votes?.length > 0 && (
+                          <div style={{ borderTop: "1px solid var(--border)", paddingTop: 5 }}>
+                            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 9.5, color: "var(--text-muted)", fontWeight: 700, marginBottom: 4 }}>
+                              <span>{pred.model_votes.length}-MODEL VOTE BREAKDOWN</span>
+                              <span className="mono">
+                                Skill vs 0%: <strong className={pred.skill_vs_zero_pct >= 0 ? "pos" : "neg"}>{pred.skill_vs_zero_pct >= 0 ? "+" : ""}{pred.skill_vs_zero_pct}%</strong>
+                              </span>
+                            </div>
+                            <div style={{ overflowX: "auto" }}>
+                              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 9.5 }}>
+                                <thead>
+                                  <tr style={{ color: "var(--text-muted)", textAlign: "left", borderBottom: "1px solid var(--border)" }}>
+                                    <th style={{ padding: "2px 4px 3px 0" }}>Model</th>
+                                    <th style={{ padding: "2px 4px 3px 0", textAlign: "right" }}>Target</th>
+                                    <th style={{ padding: "2px 4px 3px 0", textAlign: "right" }}>Move</th>
+                                    <th style={{ padding: "2px 4px 3px 0", textAlign: "right" }}>Wt</th>
+                                    <th style={{ padding: "2px 4px 3px 0", textAlign: "right" }}>MAE</th>
+                                    <th style={{ padding: "2px 0 3px 0", textAlign: "right" }}>Dir%</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {pred.model_votes.map((mv) => (
+                                    <tr key={mv.id} style={{ borderBottom: "1px solid rgba(30,41,59,0.45)", opacity: mv.weight_pct < 1 ? 0.52 : 1 }}>
+                                      <td style={{ padding: "2px 4px 2px 0", fontWeight: 600, whiteSpace: "nowrap" }}>
+                                        {mv.label}
+                                      </td>
+                                      <td className="mono" style={{ padding: "2px 4px 2px 0", textAlign: "right" }}>{mv.target_price}</td>
+                                      <td className={`mono ${mv.pred_pct > 0.05 ? "pos" : mv.pred_pct < -0.05 ? "neg" : ""}`} style={{ padding: "2px 4px 2px 0", textAlign: "right", fontWeight: 700 }}>
+                                        {mv.pred_pct >= 0 ? "+" : ""}{mv.pred_pct.toFixed(2)}%
+                                      </td>
+                                      <td className="mono" style={{ padding: "2px 4px 2px 0", textAlign: "right", color: "var(--text-muted)" }}>{mv.weight_pct.toFixed(0)}%</td>
+                                      <td className="mono" style={{ padding: "2px 4px 2px 0", textAlign: "right", color: mv.beats_zero_drift ? "var(--green)" : "var(--text-secondary)" }}>
+                                        {mv.val_mae_pct.toFixed(2)}%
+                                      </td>
+                                      <td className="mono" style={{ padding: "2px 0 2px 0", textAlign: "right", color: mv.dir_acc_pct >= 55 ? "var(--green)" : "var(--text-muted)" }}>
+                                        {mv.dir_acc_pct.toFixed(0)}%
+                                      </td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          </div>
+                        )}
                       </div>
                     )}
 

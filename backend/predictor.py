@@ -199,6 +199,18 @@ def _build_session_features(
     rng = (high - low).replace(0.0, np.nan)
     feat["body_ratio"] = ((close - open_p) / rng).clip(-1.0, 1.0).fillna(0.0)
 
+    # Structural S/R proximity, VWAP slope, wick rejection, exhaustion & volume-backed trend
+    upper_wick = high - np.maximum(close, open_p)
+    lower_wick = np.minimum(close, open_p) - low
+    feat["wick_rejection"] = (((upper_wick - lower_wick) / rng).rolling(3, min_periods=1).mean()).clip(-1.0, 1.0).fillna(0.0)
+    feat["vwap_slope_6"] = ((vwap - vwap.shift(6)) / atr).clip(-4.0, 4.0).fillna(0.0)
+    roll_sw_h = high.rolling(24, min_periods=4).max()
+    roll_sw_l = low.rolling(24, min_periods=4).min()
+    feat["dist_swing_high_atr"] = ((roll_sw_h - close) / atr).clip(0.0, 8.0).fillna(0.0)
+    feat["dist_swing_low_atr"] = ((close - roll_sw_l) / atr).clip(0.0, 8.0).fillna(0.0)
+    feat["rsi_x_range"] = (feat["rsi_norm"] * (feat["pos_in_day_range"] - 0.5) * 2.0).clip(-1.0, 1.0).fillna(0.0)
+    feat["trend_vol_confirm"] = (np.sign(feat["ema_spread"]) * feat["vol_z"]).clip(-3.0, 3.0).fillna(0.0)
+
     # Session progress (crucial for remaining-to-close scaling)
     t_elapsed, t_rem = _compute_session_progress(df["dt_ist"], symbol)
     feat["t_elapsed"] = t_elapsed
@@ -206,6 +218,96 @@ def _build_session_features(
     feat["sqrt_t_rem"] = np.sqrt(t_rem)
 
     return feat.replace([np.inf, -np.inf], 0.0).fillna(0.0)
+
+
+_FEATURE_LABELS: Dict[str, str] = {
+    "ret_1": "Last Bar Momentum",
+    "ret_3": "3-Bar Momentum",
+    "ret_6": "30m Return",
+    "ret_12": "60m Return",
+    "ret_24": "2h Return",
+    "gap_pct": "Opening Gap vs Prev Close",
+    "ret_from_open": "Move From Session Open",
+    "open_to_high_atr": "Upside Extension (ATR)",
+    "open_to_low_atr": "Downside Extension (ATR)",
+    "pos_in_day_range": "Position in Day Range",
+    "range_vs_atr": "Day Range / ATR",
+    "vwap_dist_atr": "Distance vs VWAP (ATR)",
+    "vwap_slope_6": "VWAP Slope (6-Bar)",
+    "pdh_dist_atr": "Distance vs Prev High (ATR)",
+    "pdl_dist_atr": "Distance vs Prev Low (ATR)",
+    "pivot_dist_atr": "Distance vs CPR Pivot (ATR)",
+    "cpr_width_pct": "CPR Width",
+    "ema_spread": "EMA 9 vs 21 Spread",
+    "ema21_dist": "Distance vs EMA 21",
+    "ema50_dist": "Distance vs EMA 50",
+    "rsi_norm": "RSI (14) Stretch",
+    "macd_hist_norm": "MACD Histogram (ATR)",
+    "adx_norm": "ADX Trend Strength",
+    "mfi_norm": "Money Flow (MFI 14)",
+    "bb_pos": "Bollinger Band Position",
+    "bb_width": "Bollinger Width (Squeeze)",
+    "gk_vol_ratio": "Volatility Surge Ratio",
+    "atr_pct": "ATR Volatility %",
+    "vol_z": "Volume Z-Score",
+    "body_ratio": "Candle Body Pressure",
+    "wick_rejection": "Wick Rejection (3-Bar)",
+    "dist_swing_high_atr": "Room to 24-Bar High (ATR)",
+    "dist_swing_low_atr": "Cushion to 24-Bar Low (ATR)",
+    "rsi_x_range": "RSI × Range Exhaustion",
+    "trend_vol_confirm": "Trend × Volume Confirm",
+    "t_elapsed": "Session Elapsed",
+    "t_rem": "Session Time Left",
+    "sqrt_t_rem": "Sqrt Time Left",
+}
+
+
+def _format_feature_reading(name: str, raw: float) -> str:
+    if name in ("ret_1", "ret_3", "ret_6", "ret_12", "ret_24", "gap_pct", "ret_from_open", "ema_spread", "ema21_dist", "ema50_dist", "atr_pct", "bb_width", "cpr_width_pct"):
+        return f"{raw * 100.0:+.2f}%" if name not in ("atr_pct", "bb_width", "cpr_width_pct") else f"{raw * 100.0:.2f}%"
+    if name in ("pos_in_day_range", "bb_pos", "t_elapsed", "t_rem"):
+        return f"{raw * 100.0:.0f}%"
+    if name == "rsi_norm":
+        return f"RSI {50.0 + raw * 50.0:.1f}"
+    if name == "mfi_norm":
+        return f"MFI {50.0 + raw * 50.0:.1f}"
+    if name == "adx_norm":
+        return f"ADX {raw * 50.0:.1f}"
+    if "atr" in name or name in ("vwap_slope_6", "macd_hist_norm"):
+        return f"{raw:+.2f} ATR" if "dist_swing" not in name and "open_to_" not in name else f"{raw:.2f} ATR"
+    if name in ("vol_z", "trend_vol_confirm"):
+        return f"{raw:+.2f}σ"
+    if name in ("gk_vol_ratio", "range_vs_atr"):
+        return f"{raw:.2f}x"
+    return f"{raw:+.2f}"
+
+
+def _build_forward_horizon_targets(df: pd.DataFrame, horizon: int = 12) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """
+    Strictly causal H-bar forward return & excursion targets (used post-market /
+    when the session is already closed so we forecast next-session drive rather
+    than pretending today's close hasn't happened yet).
+    """
+    n = len(df)
+    close = df["close"].to_numpy(dtype=float)
+    high = df["high"].to_numpy(dtype=float)
+    low = df["low"].to_numpy(dtype=float)
+    y_close = np.zeros(n, dtype=float)
+    y_up = np.zeros(n, dtype=float)
+    y_dn = np.zeros(n, dtype=float)
+    valid = np.zeros(n, dtype=bool)
+    if n <= horizon + 2:
+        return y_close, y_up, y_dn, valid
+    for t in range(n - horizon):
+        c0 = max(float(close[t]), 1e-6)
+        c_end = max(float(close[t + horizon]), 1e-6)
+        win_h = max(c0, float(np.max(high[t + 1:t + horizon + 1])))
+        win_l = min(c0, float(np.min(low[t + 1:t + horizon + 1])))
+        y_close[t] = float(np.clip(np.log(c_end / c0), -0.06, 0.06))
+        y_up[t] = float(np.clip(np.log(win_h / c0), 0.0, 0.06))
+        y_dn[t] = float(np.clip(np.log(c0 / max(win_l, 1e-6)), 0.0, 0.06))
+        valid[t] = True
+    return y_close, y_up, y_dn, valid
 
 
 def _compute_session_targets(df: pd.DataFrame) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
@@ -605,6 +707,17 @@ def run_ml_prediction(
     atr_val = float(session_df["atr14"].iloc[-1]) if "atr14" in session_df.columns else last_price * 0.006
 
     t_rem_now = float(feats["t_rem"].iloc[-1])
+    is_daily_bar = interval in DAILY_CHART_INTERVALS
+    is_hourly_range = interval in HOURLY_RANGE_INTERVALS
+    session_closed = t_rem_now <= 0.02
+    forecast_horizon_bars = 12  # 60m forward on 5m canonical bars
+
+    if session_closed or is_daily_bar:
+        # Session already closed (post-market / weekend): forecast NEXT 60m opening drive
+        y_close, y_up, y_dn, valid = _build_forward_horizon_targets(session_df, horizon=forecast_horizon_bars)
+        forecast_mode = "NEXT_SESSION_60M"
+    else:
+        forecast_mode = "LIVE_SESSION_EOD"
     anchor_idx = _find_anchor_0930_idx(session_df, symbol)
     anchor_price = float(session_df["close"].iloc[anchor_idx])
     anchor_time_ist = session_df["dt_ist"].iloc[anchor_idx].strftime("%H:%M IST")
@@ -658,7 +771,10 @@ def run_ml_prediction(
             q_indices.append(len(session_df) - 1)
         X_query = feats.iloc[q_indices].to_numpy(dtype=float)
 
-        res_close = fit_and_evaluate_ensemble(X_tr, y_c_tr, X_query, non_negative=False, clip_bound=0.06)
+        feat_names = list(feats.columns)
+        res_close = fit_and_evaluate_ensemble(
+            X_tr, y_c_tr, X_query, non_negative=False, clip_bound=0.06, feature_names=feat_names
+        )
         res_up = fit_and_evaluate_ensemble(X_tr, y_u_tr, X_query, non_negative=True, clip_bound=0.06)
         res_dn = fit_and_evaluate_ensemble(X_tr, y_d_tr, X_query, non_negative=True, clip_bound=0.06)
 
@@ -752,9 +868,14 @@ def run_ml_prediction(
         mae_pct = float(audit_summary.get("close_mae_pct") or (res_close["val_mae"] * 100.0))
         q_low_ret = float(res_close["q_low"][-1])
         q_high_ret = float(res_close["q_high"][-1])
-        model_used = "Deep TemporalResNet + MLP + HistGBR + ExtraTrees"
+        model_used = "RidgeCV + Huber + HistGBR + ExtraTrees + ResNet + MLP"
         ensemble_weights = res_close["weights"]
         model_breakdown = res_close["model_preds"]
+        raw_model_stats = res_close.get("model_stats") or {}
+        raw_feature_contribs = res_close.get("feature_contribs") or []
+        ens_zero_mae_pct = round(float(res_close.get("zero_mae", 0.0)) * 100.0, 3)
+        ens_skill_pct = float(res_close.get("skill_pct", 0.0))
+        shrink_factor = float(res_close.get("shrink_factor", 1.0))
     else:
         # Short synthetic/test series fallback (<40 prior-day bars): still deterministic & calibrated
         ret_3 = float(feats["ret_3"].iloc[-1]) if len(feats) else 0.0
@@ -775,16 +896,17 @@ def run_ml_prediction(
         model_used = "Quantile Drift + Volatility Envelope"
         ensemble_weights = {"quantile_drift": 1.0}
         model_breakdown = {"quantile_drift": round(pred_ret, 6)}
+        raw_model_stats = {}
+        raw_feature_contribs = []
+        ens_zero_mae_pct = mae_pct
+        ens_skill_pct = 0.0
+        shrink_factor = 1.0
 
-    # Deterministic, jitter-free Quantile Projection Cone along chart bars
-    # Smoothly bridges last_price -> proj_close over steps_ahead bars
+    # Tighten quantile cone to calibrated residual spread (avoid double-counting volatility)
     bar_vol = max(float(np.std(feats["ret_1"].tail(40))), 0.0008)
     total_target_ret = float(np.log(max(proj_close, 1e-6) / max(last_price, 1e-6)))
-    spread_low = min(q_low_ret - total_target_ret, -bar_vol * 1.1)
-    spread_high = max(q_high_ret - total_target_ret, bar_vol * 1.1)
-
-    is_daily_bar = interval in DAILY_CHART_INTERVALS
-    is_hourly_range = interval in HOURLY_RANGE_INTERVALS
+    spread_low = max(-0.025, min(q_low_ret - total_target_ret, -bar_vol * 0.8))
+    spread_high = min(0.025, max(q_high_ret - total_target_ret, bar_vol * 0.8))
 
     # Cap projection span cleanly at remaining session bars when intraday
     if not is_daily_bar and not is_hourly_range and t_rem_now > 0.02:
@@ -809,11 +931,10 @@ def run_ml_prediction(
     for step in range(steps_ahead):
         t_step = last_time_chart + (step + 1) * step_sec
         frac = min(1.0, (step + 1) / denom_bars)
-        # Concave sqrt diffusion envelope + smooth drift toward predicted close
         med_p = last_price * float(np.exp(total_target_ret * frac))
         band_scale = np.sqrt(frac)
-        hi_p = max(med_p, min(proj_high * 1.008, med_p * float(np.exp(abs(spread_high) * band_scale + bar_vol * np.sqrt(step + 1) * 0.45))))
-        lo_p = min(med_p, max(proj_low * 0.992, med_p * float(np.exp(-abs(spread_low) * band_scale - bar_vol * np.sqrt(step + 1) * 0.45))))
+        hi_p = max(med_p, min(proj_high * 1.003, med_p * float(np.exp(abs(spread_high) * band_scale))))
+        lo_p = min(med_p, max(proj_low * 0.997, med_p * float(np.exp(-abs(spread_low) * band_scale))))
         # Guarantee strict ordering lower <= median <= upper
         lo_p = min(lo_p, med_p)
         hi_p = max(hi_p, med_p)
@@ -878,9 +999,103 @@ def run_ml_prediction(
         "note": "Directional probability estimated from model residual spread — not a guarantee.",
     }
 
+    # Build human-readable, mathematically grounded feature reasons & per-model votes
+    feature_drivers: List[Dict[str, Any]] = []
+    for fc in raw_feature_contribs:
+        fname = fc["feature"]
+        feature_drivers.append({
+            "feature": fname,
+            "label": _FEATURE_LABELS.get(fname, fname.replace("_", " ").title()),
+            "reading": _format_feature_reading(fname, float(fc["raw_value"])),
+            "impact_pct": fc["impact_pct"],
+            "direction": fc["direction"],
+        })
+
+    model_votes: List[Dict[str, Any]] = []
+    for m_id, st in raw_model_stats.items():
+        m_ret = float(st.get("raw_pred", 0.0))
+        m_pct = round((float(np.exp(m_ret)) - 1.0) * 100.0, 2)
+        m_target = round(session_price * float(np.exp(m_ret)), 2)
+        model_votes.append({
+            "id": m_id,
+            "label": st.get("label", m_id),
+            "weight_pct": st.get("weight_pct", 0.0),
+            "pred_pct": m_pct,
+            "target_price": m_target,
+            "direction": "UP" if m_pct > 0.05 else ("DOWN" if m_pct < -0.05 else "FLAT"),
+            "val_mae_pct": st.get("val_mae_pct", 0.0),
+            "zero_mae_pct": st.get("zero_mae_pct", 0.0),
+            "skill_pct": st.get("skill_pct", 0.0),
+            "dir_acc_pct": st.get("dir_acc_pct", 50.0),
+            "beats_zero_drift": bool(st.get("beats_zero_drift", False)),
+        })
+    model_votes.sort(key=lambda x: x["weight_pct"], reverse=True)
+
+    # Honest structure vs ML verdict alignment note
+    last_vwap = float(session_df["vwap"].iloc[-1]) if "vwap" in session_df.columns else session_price
+    last_ema9 = float(session_df["ema9"].iloc[-1]) if "ema9" in session_df.columns else session_price
+    last_ema21 = float(session_df["ema21"].iloc[-1]) if "ema21" in session_df.columns else session_price
+    tech_bull = (session_price > last_vwap) and (last_ema9 >= last_ema21)
+    tech_bear = (session_price < last_vwap) and (last_ema9 <= last_ema21)
+    ml_dir = "BULLISH" if close_move_pct > 0.12 else ("BEARISH" if close_move_pct < -0.12 else "NEUTRAL")
+    horizon_desc = "next-session opening 60m drive" if forecast_mode == "NEXT_SESSION_60M" else "remaining live session close"
+    top_bear = [d for d in feature_drivers if d["direction"] == "BEARISH"][:2]
+    top_bull = [d for d in feature_drivers if d["direction"] == "BULLISH"][:2]
+    lead_str = ""
+    if ml_dir == "BEARISH" and top_bear:
+        lead_str = " Driven down by " + " & ".join(f"{d['label']} ({d['reading']}: {d['impact_pct']:+.2f}%)" for d in top_bear) + "."
+    elif ml_dir == "BULLISH" and top_bull:
+        lead_str = " Driven up by " + " & ".join(f"{d['label']} ({d['reading']}: {d['impact_pct']:+.2f}%)" for d in top_bull) + "."
+    elif feature_drivers:
+        lead_str = f" Key counter-forces: {feature_drivers[0]['label']} ({feature_drivers[0]['impact_pct']:+.2f}%)."
+
+    if tech_bull and ml_dir == "BEARISH":
+        align_status = "CONFLICT"
+        align_msg = (
+            f"CONFLICT ({'Session Closed · ' if session_closed else ''}Forecasting {horizon_desc}): "
+            f"Chart structure is bullish (above VWAP {last_vwap:.2f}, EMA9 ≥ EMA21), "
+            f"but ML expects pullback ({close_move_pct:+.2f}%).{lead_str} Wait for breakout or retest."
+        )
+    elif tech_bear and ml_dir == "BULLISH":
+        align_status = "CONFLICT"
+        align_msg = (
+            f"CONFLICT ({'Session Closed · ' if session_closed else ''}Forecasting {horizon_desc}): "
+            f"Chart structure is bearish (below VWAP {last_vwap:.2f}, EMA9 ≤ EMA21), "
+            f"but ML expects bounce ({close_move_pct:+.2f}%).{lead_str} Do not chase."
+        )
+    elif (tech_bull and ml_dir == "BULLISH") or (tech_bear and ml_dir == "BEARISH"):
+        align_status = "ALIGNED"
+        side = "bullish" if tech_bull else "bearish"
+        align_msg = (
+            f"ALIGNED ({'Session Closed · ' if session_closed else ''}Forecasting {horizon_desc}): "
+            f"Both price structure and ML point {side} ({close_move_pct:+.2f}%).{lead_str}"
+        )
+    else:
+        align_status = "NEUTRAL"
+        align_msg = (
+            f"RANGE / LOW CONVICTION ({'Session Closed · ' if session_closed else ''}Forecasting {horizon_desc}): "
+            f"Expected move {close_move_pct:+.2f}% is small.{lead_str}"
+        )
+
+    if shrink_factor < 0.99:
+        align_msg += f" Forecast shrunk to {int(round(shrink_factor * 100))}% due to weak OOS edge vs zero-drift."
+
     result = {
         "model": model_used,
+        "forecast_mode": forecast_mode,
+        "session_closed": session_closed,
         "movement_summary": movement_summary,
+        "feature_drivers": feature_drivers,
+        "model_votes": model_votes,
+        "skill_vs_zero_pct": round(ens_skill_pct, 1),
+        "zero_drift_mae_pct": ens_zero_mae_pct,
+        "shrink_factor": shrink_factor,
+        "verdict_alignment": {
+            "status": align_status,
+            "tech_bias": "BULLISH" if tech_bull else ("BEARISH" if tech_bear else "MIXED"),
+            "ml_bias": ml_dir,
+            "message": align_msg,
+        },
         "walk_forward_accuracy_pct": round(dir_accuracy, 1),
         "walk_forward_mae_pct": round(mae_pct, 3),
         "expected_move_pct": round(close_move_pct, 2),

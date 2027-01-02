@@ -157,11 +157,13 @@ export default function TradingChart({ stockData, overlays, liveCandle }) {
       });
       medS.setData(cone.map((c) => ({ time: c.time, value: c.median })));
       if (cone.length >= 2) {
+        const endVal = cone[cone.length - 1].median;
+        const endArrow = bias === "BEARISH" ? "↓" : bias === "BULLISH" ? "↑" : "→";
         try {
           medS.setMarkers([
             {
               time: cone[0].time,
-              position: "inBar",
+              position: "aboveBar",
               color: "#fbbf24",
               shape: "circle",
               text: "NOW",
@@ -171,7 +173,7 @@ export default function TradingChart({ stockData, overlays, liveCandle }) {
               position: bias === "BEARISH" ? "belowBar" : "aboveBar",
               color: projColor,
               shape: bias === "BEARISH" ? "arrowDown" : "arrowUp",
-              text: `PROJ ${cone[cone.length - 1].median}`,
+              text: `${endArrow} ${endVal}`,
             },
           ]);
         } catch {
@@ -203,10 +205,10 @@ export default function TradingChart({ stockData, overlays, liveCandle }) {
         candleSeries.createPriceLine({
           price: stockData.prediction.predicted_close,
           color: "#22d3ee",
-          lineWidth: 2,
-          lineStyle: 1,
-          axisLabelVisible: true,
-          title: "AI End Target",
+          lineWidth: 1,
+          lineStyle: 2,
+          axisLabelVisible: false,
+          title: stockData.prediction?.session_closed ? "AI Next 60m" : "AI End",
         });
       }
       if (stockData.prediction?.predicted_day_low) {
