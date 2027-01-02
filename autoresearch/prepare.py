@@ -16,7 +16,6 @@ Provides:
 
 from __future__ import annotations
 
-import os
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -32,9 +31,9 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-from backend.bounce_ai import _PRIORITY_SYMBOLS
-from backend.fast_kernel import FEATURE_NAMES, extract_washout_features, get_kernel_status
-from backend.sectors import ALL_STOCK_SYMBOLS
+from backend.bounce_ai import _PRIORITY_SYMBOLS  # noqa: E402
+from backend.fast_kernel import FEATURE_NAMES, extract_washout_features, get_kernel_status  # noqa: E402
+from backend.sectors import ALL_STOCK_SYMBOLS  # noqa: E402
 
 IST = timezone(timedelta(hours=5, minutes=30))
 CACHE_DIR = Path(__file__).resolve().parent / "cache"
