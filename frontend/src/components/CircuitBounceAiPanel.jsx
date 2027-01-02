@@ -6,10 +6,12 @@ import {
   ExternalLink,
   FileText,
   Newspaper,
+  Play,
   RefreshCw,
   ShieldAlert,
   Sparkles,
   TrendingUp,
+  Trophy,
   Zap,
 } from "lucide-react";
 import { apiJson, safeExternalUrl } from "../hooks/useApi";
@@ -31,11 +33,45 @@ function peBadgeClass(flag = "") {
 
 export default function CircuitBounceAiPanel({ onSelectStock, onQuickAlert, onPlaceOrder }) {
   const [data, setData] = useState(null);
+  const [automl, setAutoml] = useState(null);
+  const [automlRunning, setAutomlRunning] = useState(false);
+  const [automlErr, setAutomlErr] = useState("");
+  const [showAllModels, setShowAllModels] = useState(true);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState("");
   const [filterMode, setFilterMode] = useState("ALL"); // ALL | LOW52 | UPCOMING | VALUE_PE | HIGH_PROB
   const [sortBy, setSortBy] = useState("final"); // final | ml | dist_low | pe_low
   const [expandedSym, setExpandedSym] = useState(null);
+
+  const loadAutoml = useCallback(async () => {
+    try {
+      const res = await apiJson("/api/ai/automl/status");
+      if (res) setAutoml(res);
+    } catch {
+      // Non-fatal: Bounce AI still renders even if arena registry hasn't been generated yet
+    }
+  }, []);
+
+  const runAutomlNow = useCallback(async () => {
+    setAutomlRunning(true);
+    setAutomlErr("");
+    try {
+      const res = await apiJson("/api/ai/automl/run?force=true", {
+        method: "POST",
+        timeoutMs: 180000,
+      });
+      if (res) {
+        setAutoml(res);
+        // Refresh Bounce AI scan so the newly promoted champion scores live setups
+        const refreshed = await apiJson("/api/ai/circuit-bounce?force=true", { timeoutMs: 60000 });
+        if (refreshed) setData(refreshed);
+      }
+    } catch (e) {
+      setAutomlErr(e?.message || "AutoML tournament failed");
+    } finally {
+      setAutomlRunning(false);
+    }
+  }, []);
 
   const load = useCallback(async (force = false) => {
     setLoading(true);
@@ -57,6 +93,7 @@ export default function CircuitBounceAiPanel({ onSelectStock, onQuickAlert, onPl
 
   useEffect(() => {
     load(false);
+    loadAutoml();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -78,9 +115,15 @@ export default function CircuitBounceAiPanel({ onSelectStock, onQuickAlert, onPl
   }, [data, filterMode, sortBy]);
 
   const model = data?.model || {};
+  const activeChamp = model.active_champion || {};
   const kernel = data?.kernel || {};
   const nse = data?.nse_status || {};
   const replays = data?.zero_peek_replays || [];
+  const arenaChamp = automl?.champion || null;
+  const arenaBoard = automl?.leaderboard || [];
+  const arenaHistory = automl?.history || [];
+  const arenaSched = automl?.scheduler || {};
+  const visibleBoard = showAllModels ? arenaBoard : arenaBoard.slice(0, 5);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -107,60 +150,229 @@ export default function CircuitBounceAiPanel({ onSelectStock, onQuickAlert, onPl
               )}
             </div>
             <div style={{ fontSize: 10.5, color: "#94a3b8", marginTop: 3 }}>
-              Trains walk-forward on <strong>{model.symbols_trained ?? "—"}</strong> NSE stocks ({model.total_bars_scanned?.toLocaleString("en-US") ?? "—"} daily bars) + enriches live with <strong>NSE Quote/Filings</strong>, <strong>Screener.in P/E</strong> &amp; <strong>21-Day News Catalysts</strong>.
+              Active Scorer: <strong style={{ color: "#e2e8f0" }}>{activeChamp.label || model.architecture || "AutoML Champion"}</strong>
+              {activeChamp.source === "automl_champion" && (
+                <span className="badge badge-green" style={{ fontSize: 8, marginLeft: 6 }}>CHAMPION</span>
+              )}
+              {" · "}<strong>{model.symbols_trained ?? "—"}</strong> NSE stocks ({model.total_bars_scanned?.toLocaleString("en-US") ?? "—"} daily bars) + <strong>NSE Quote/Filings</strong>, <strong>Screener.in P/E</strong> &amp; <strong>21-Day News</strong>.
             </div>
           </div>
 
-          <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
-            {data?.updated_ist && (
-              <span className="mono" style={{ fontSize: 9.5, color: "#64748b" }}>
-                {data.updated_ist} · {(data.scan_elapsed_ms / 1000).toFixed(1)}s
-              </span>
-            )}
-            <button type="button" className="btn btn-primary btn-sm" onClick={() => load(true)} disabled={loading}>
-              <RefreshCw size={12} /> {loading ? "Training & Scanning..." : "Retrain & Scan Live"}
-            </button>
+            <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0, flexWrap: "nowrap" }}>
+              {data?.updated_ist && (
+                <span className="mono" style={{ fontSize: 9.5, color: "#64748b", whiteSpace: "nowrap" }}>
+                  {data.updated_ist} · {(data.scan_elapsed_ms / 1000).toFixed(1)}s
+                </span>
+              )}
+              <button type="button" className="btn btn-primary btn-sm" onClick={() => load(true)} disabled={loading}>
+                <RefreshCw size={12} /> {loading ? "Scanning..." : "Retrain & Scan Live"}
+              </button>
+            </div>
           </div>
-        </div>
 
-        {/* Out-of-Sample Model Metrics */}
-        {model.train_samples > 0 && (
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(128px, 1fr))", gap: 6, marginTop: 9 }}>
-            <div className="metric-box" style={{ padding: "6px 9px" }}>
-              <div className="metric-label">OOS ROC-AUC</div>
-              <div className={`metric-val mono ${(model.roc_auc || 0) >= 0.57 ? "pos" : "amber"}`}>
-                {model.roc_auc ?? "—"}
+          {/* Active Scorer Out-of-Sample Metrics (matches active Champion when loaded) */}
+          {(activeChamp.roc_auc != null || model.train_samples > 0) && (() => {
+            const useChamp = activeChamp.source === "automl_champion" && activeChamp.roc_auc != null;
+            const showAuc = useChamp ? activeChamp.roc_auc : model.roc_auc;
+            const showHit = useChamp ? activeChamp.precision_top10_pct : model.precision_top_decile_pct;
+            const showLift = useChamp ? activeChamp.lift_x : model.lift_x;
+            const showBase = arenaChamp?.base_rate_pct ?? model.base_rate_pct;
+            const showHi = useChamp ? arenaChamp?.avg_5d_hi_top10_pct : model.avg_5d_high_ret_top_decile_pct;
+            const showTr = useChamp ? (automl?.dataset?.train_samples ?? model.train_samples) : model.train_samples;
+            const showTe = useChamp ? (automl?.dataset?.test_samples ?? model.test_samples) : model.test_samples;
+            return (
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(128px, 1fr))", gap: 6, marginTop: 9 }}>
+                <div className="metric-box" style={{ padding: "6px 9px" }}>
+                  <div className="metric-label">{useChamp ? "Champion OOS ROC-AUC" : "OOS ROC-AUC"}</div>
+                  <div className={`metric-val mono ${(showAuc || 0) >= 0.57 ? "pos" : "amber"}`}>
+                    {showAuc ?? "—"}
+                    {useChamp && model.roc_auc != null && (
+                      <span style={{ fontSize: 9, color: "#64748b", marginLeft: 5 }}>(base {model.roc_auc})</span>
+                    )}
+                  </div>
+                </div>
+                <div className="metric-box" style={{ padding: "6px 9px" }}>
+                  <div className="metric-label">Top-10% Hit Rate</div>
+                  <div className="metric-val mono pos">
+                    {showHit ?? "—"}%
+                    {useChamp && model.precision_top_decile_pct != null && (
+                      <span style={{ fontSize: 9, color: "#64748b", marginLeft: 5 }}>(base {model.precision_top_decile_pct}%)</span>
+                    )}
+                  </div>
+                </div>
+                <div className="metric-box" style={{ padding: "6px 9px" }}>
+                  <div className="metric-label">Base Rate / Lift</div>
+                  <div className="metric-val mono cyan">
+                    {showBase ?? "—"}% · {showLift ?? "—"}x
+                  </div>
+                </div>
+                <div className="metric-box" style={{ padding: "6px 9px" }}>
+                  <div className="metric-label">Top-10% Avg 5D Hi</div>
+                  <div className="metric-val mono pos">
+                    {showHi != null ? `+${showHi}%` : "—"}{" "}
+                    <span style={{ fontSize: 9.5, color: "#64748b" }}>(vs +{model.avg_5d_high_ret_all_pct}%)</span>
+                  </div>
+                </div>
+                <div className="metric-box" style={{ padding: "6px 9px" }}>
+                  <div className="metric-label">Train / Test Bars</div>
+                  <div className="metric-val mono" style={{ fontSize: 11.5 }}>
+                    {showTr?.toLocaleString("en-US") ?? "—"} / {showTe?.toLocaleString("en-US") ?? "—"}
+                  </div>
+                </div>
               </div>
-            </div>
-            <div className="metric-box" style={{ padding: "6px 9px" }}>
-              <div className="metric-label">Top-10% Hit Rate</div>
-              <div className="metric-val mono pos">{model.precision_top_decile_pct ?? "—"}%</div>
-            </div>
-            <div className="metric-box" style={{ padding: "6px 9px" }}>
-              <div className="metric-label">Base Rate / Lift</div>
-              <div className="metric-val mono cyan">
-                {model.base_rate_pct ?? "—"}% · {model.lift_x ?? "—"}x
-              </div>
-            </div>
-            <div className="metric-box" style={{ padding: "6px 9px" }}>
-              <div className="metric-label">Top-10% Avg 5D Hi</div>
-              <div className="metric-val mono pos">
-                +{model.avg_5d_high_ret_top_decile_pct ?? "—"}% <span style={{ fontSize: 9.5, color: "#64748b" }}>(vs +{model.avg_5d_high_ret_all_pct}%)</span>
-              </div>
-            </div>
-            <div className="metric-box" style={{ padding: "6px 9px" }}>
-              <div className="metric-label">Train / Test Bars</div>
-              <div className="metric-val mono" style={{ fontSize: 11.5 }}>
-                {model.train_samples.toLocaleString("en-US")} / {model.test_samples.toLocaleString("en-US")}
-              </div>
-            </div>
-          </div>
-        )}
+            );
+          })()}
       </div>
 
       {err && (
         <div role="alert" className="card" style={{ color: "var(--red)", fontSize: 11 }}>{err}</div>
       )}
+
+      {/* AutoML Algorithm Arena & Daily Self-Training Card */}
+      <div className="card" style={{ padding: "10px 14px", background: "#0b0f14", borderColor: "rgba(34,211,238,0.24)" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+          <div style={{ flex: "1 1 520px", minWidth: 0 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 7, flexWrap: "wrap" }}>
+              <Trophy size={14} className="amber" />
+              <span style={{ fontSize: 12.5, fontWeight: 800, color: "#f8fafc" }}>
+                AutoML Algorithm Arena &amp; Daily Self-Training
+              </span>
+              {arenaChamp && (
+                <span className="badge badge-green" style={{ fontSize: 8.8 }}>
+                  CHAMPION: {arenaChamp.label}
+                </span>
+              )}
+              <span className={`badge ${automl?.torch_available ? "badge-cyan" : "badge-muted"}`} style={{ fontSize: 8.5 }}>
+                {automl?.torch_available ? "PyTorch ResNet ON (9+1)" : "sklearn Arena (8+1)"}
+              </span>
+              <span className={`badge ${arenaSched.enabled ? "badge-green" : "badge-amber"}`} style={{ fontSize: 8.5 }}>
+                Auto: {arenaSched.enabled ? "Weekdays 16:15 IST" : (arenaSched.last_status || "Cron")}
+              </span>
+            </div>
+            <div style={{ fontSize: 10, color: "#94a3b8", marginTop: 2 }}>
+              Composite Gate: <span className="mono">0.45·ROC-AUC + 0.35·Top10%Hit + 0.20·(1 − Brier/0.30)</span> on strict 7-day purged chronological split.
+              {automl?.promotion_reason ? ` · ${automl.promotion_reason}` : ""}
+            </div>
+          </div>
+
+          <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+            {arenaBoard.length > 5 && (
+              <button type="button" className="btn btn-sm" onClick={() => setShowAllModels((v) => !v)}>
+                {showAllModels ? "Top 5" : `All ${arenaBoard.length}`}
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={runAutomlNow}
+              disabled={automlRunning}
+            >
+              <Play size={11} /> {automlRunning ? "Running..." : "Run Tournament Now"}
+            </button>
+          </div>
+        </div>
+
+        {automlErr && (
+          <div role="alert" style={{ color: "var(--red)", fontSize: 10.5, marginTop: 6 }}>{automlErr}</div>
+        )}
+
+        {arenaChamp && (
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(135px, 1fr))", gap: 6, marginTop: 8 }}>
+            <div className="metric-box" style={{ padding: "5px 9px" }}>
+              <div className="metric-label">Champion Score</div>
+              <div className="metric-val mono pos">{arenaChamp.selection_score}</div>
+            </div>
+            <div className="metric-box" style={{ padding: "5px 9px" }}>
+              <div className="metric-label">Champion ROC / PR AUC</div>
+              <div className="metric-val mono cyan">{arenaChamp.roc_auc} / {arenaChamp.pr_auc}</div>
+            </div>
+            <div className="metric-box" style={{ padding: "5px 9px" }}>
+              <div className="metric-label">Top-10% Hit / Lift</div>
+              <div className="metric-val mono pos">{arenaChamp.precision_top10_pct}% · {arenaChamp.lift_x}x</div>
+            </div>
+            <div className="metric-box" style={{ padding: "5px 9px" }}>
+              <div className="metric-label">Avg 5D Hi (Top-10%)</div>
+              <div className="metric-val mono pos">+{arenaChamp.avg_5d_hi_top10_pct}%</div>
+            </div>
+            <div className="metric-box" style={{ padding: "5px 9px" }}>
+              <div className="metric-label">Last Daily Run</div>
+              <div className="metric-val mono" style={{ fontSize: 10.5 }}>{automl?.updated_ist || "—"}</div>
+            </div>
+          </div>
+        )}
+
+        {visibleBoard.length > 0 ? (
+          <div style={{ overflowX: "auto", marginTop: 8 }}>
+            <table className="data-table" style={{ fontSize: 10.5 }}>
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Algorithm</th>
+                  <th>ROC-AUC</th>
+                  <th>PR-AUC</th>
+                  <th>Top-10% Hit</th>
+                  <th>Lift</th>
+                  <th>Avg 5D Hi</th>
+                  <th>Brier</th>
+                  <th>Fit ms</th>
+                  <th>Score</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visibleBoard.map((row) => {
+                  const st = row.status || "CHALLENGER";
+                  const badgeCls =
+                    st === "CHAMPION" ? "badge-green" :
+                    st === "CHALLENGER_HELD" ? "badge-amber" :
+                    st === "ERROR" ? "badge-red" : "badge-muted";
+                  return (
+                    <tr key={row.id} style={st === "CHAMPION" ? { background: "rgba(34,197,94,0.06)" } : undefined}>
+                      <td className="mono">{row.rank}</td>
+                      <td style={{ fontWeight: st === "CHAMPION" || row.is_ensemble ? 700 : 500, color: "#e2e8f0" }}>
+                        {row.label}
+                      </td>
+                      <td className="mono">{row.error ? "—" : row.roc_auc?.toFixed(4)}</td>
+                      <td className="mono">{row.error ? "—" : row.pr_auc?.toFixed(4)}</td>
+                      <td className="mono pos">{row.error ? "—" : `${row.precision_top10_pct}%`}</td>
+                      <td className="mono cyan">{row.error ? "—" : `${row.lift_x}x`}</td>
+                      <td className="mono pos">{row.error ? "—" : `+${row.avg_5d_hi_top10_pct}%`}</td>
+                      <td className="mono">{row.error ? "—" : row.brier?.toFixed(4)}</td>
+                      <td className="mono" style={{ color: "#94a3b8" }}>{row.fit_ms != null ? Math.round(row.fit_ms) : "—"}</td>
+                      <td className="mono" style={{ fontWeight: 700 }}>{row.error ? "ERR" : row.selection_score?.toFixed(4)}</td>
+                      <td>
+                        <span className={`badge ${badgeCls}`} style={{ fontSize: 8.2 }} title={row.error || ""}>
+                          {st.replace("_", " ")}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div style={{ fontSize: 10.5, color: "#64748b", marginTop: 8 }}>
+            No persisted tournament yet. Click <strong>Run Daily Tournament Now</strong> to benchmark all algorithms and crown the data-driven Champion.
+          </div>
+        )}
+
+        {arenaHistory.length > 0 && (
+          <div style={{ marginTop: 8, paddingTop: 7, borderTop: "1px solid rgba(255,255,255,0.06)", display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+            <span style={{ fontSize: 9.5, fontWeight: 700, color: "#94a3b8", textTransform: "uppercase" }}>Run History:</span>
+            {arenaHistory.slice(-6).reverse().map((h, i) => (
+              <span
+                key={`${h.date}-${h.timestamp_ist}-${i}`}
+                className={`badge ${h.promoted ? "badge-green" : "badge-muted"}`}
+                style={{ fontSize: 8.6 }}
+                title={`${h.timestamp_ist} · ${h.trigger} · ${h.symbols_trained} syms · ${h.train_samples}/${h.test_samples} bars`}
+              >
+                {h.date} · {h.winner_id} · AUC {h.roc_auc} · T10 {h.precision_top10_pct}% ({h.promoted ? "PROMOTED" : "HELD"})
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
 
       {!data && loading ? (
         <div className="skeleton-box card" style={{ height: 280, display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-muted)" }}>

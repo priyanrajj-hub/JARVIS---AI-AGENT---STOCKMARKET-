@@ -612,16 +612,47 @@ def build_circuit_bounce_ai_sync(force: bool = False) -> Dict[str, Any]:
             if rc:
                 replays.append(rc)
 
-        # Fit final live model on all labeled historical rows (strictly <= N - 6)
+        # Fit final live model on all labeled historical rows (or reuse persisted AutoML Champion)
+        from . import automl_arena
+
+        champ_art = automl_arena.load_champion_artifact()
+        champ_reg = (automl_arena.load_registry().get("champion") or {}) if champ_art else {}
+        using_automl_champ = champ_art is not None
+        active_champ_info: Dict[str, Any] = {
+            "source": "automl_champion" if using_automl_champ else "inline_blend",
+            "id": champ_art.get("id") if champ_art else "hist_gbr_lr_blend",
+            "label": champ_art.get("label") if champ_art else "HistGradientBoosting (65%) + LogisticRegression (35%)",
+            "trained_at_ist": champ_art.get("trained_at_ist") if champ_art else datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S IST"),
+            "roc_auc": champ_reg.get("roc_auc") if using_automl_champ else metrics.get("roc_auc"),
+            "precision_top10_pct": champ_reg.get("precision_top10_pct") if using_automl_champ else metrics.get("precision_top_decile_pct"),
+            "lift_x": champ_reg.get("lift_x") if using_automl_champ else metrics.get("lift_x"),
+            "selection_score": champ_reg.get("selection_score") if using_automl_champ else None,
+        }
+
         scored_rows: List[Dict[str, Any]] = []
         if len(y_all) >= 200 and len(np.unique(y_all)) == 2:
-            gb_full, lr_full, sc_full = _fit_blend(X_all, y_all)
+            gb_full: Optional[HistGradientBoostingClassifier] = None
+            lr_full: Optional[LogisticRegression] = None
+            sc_full: Optional[StandardScaler] = None
+            if not using_automl_champ:
+                gb_full, lr_full, sc_full = _fit_blend(X_all, y_all)
             for sym, arr in ohlcv_map.items():
                 feats = feat_cache.get(sym)
                 if feats is None or len(feats) < 10:
                     continue
                 last_f = feats[-1:]
-                prob = float(_predict_blend(gb_full, lr_full, sc_full, last_f)[0])
+                if using_automl_champ and champ_art is not None:
+                    try:
+                        prob = float(automl_arena.predict_with_champion(champ_art, last_f)[0])
+                    except Exception:
+                        if gb_full is None or lr_full is None or sc_full is None:
+                            gb_full, lr_full, sc_full = _fit_blend(X_all, y_all)
+                            using_automl_champ = False
+                            active_champ_info["source"] = "inline_blend_fallback"
+                        prob = float(_predict_blend(gb_full, lr_full, sc_full, last_f)[0])
+                else:
+                    assert gb_full is not None and lr_full is not None and sc_full is not None
+                    prob = float(_predict_blend(gb_full, lr_full, sc_full, last_f)[0])
                 c_now = float(arr["c"][-1])
                 c_prev = float(arr["c"][-2]) if len(arr["c"]) >= 2 else c_now
                 pct_1d = ((c_now / max(c_prev, 1e-6)) - 1.0) * 100.0
@@ -722,10 +753,12 @@ def build_circuit_bounce_ai_sync(force: bool = False) -> Dict[str, Any]:
             },
             "kernel": {**get_kernel_status(), **k_info},
             "model": {
-                "architecture": "HistGradientBoostingClassifier (65%) + LogisticRegression (35%)",
+                "architecture": active_champ_info["label"],
+                "active_champion": active_champ_info,
                 "target": "5-trading-day surge >= +8% intraday high OR >= +5% close after washout/52W dip",
                 "symbols_trained": len(ohlcv_map),
                 "total_bars_scanned": k_info.get("bars_processed", 0),
+                "replay_model_note": "Zero-peek replays use fast causal HistGBR+LogReg baseline trained strictly 7+ days before each crash.",
                 **metrics,
             },
             "zero_peek_replays": replays,

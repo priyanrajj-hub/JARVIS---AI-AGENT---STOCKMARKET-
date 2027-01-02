@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import re
+import secrets
 from typing import Any, Dict, Optional
 
-from fastapi import APIRouter, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Header, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 
 from ..accumulation_radar import build_accumulation_radar
+from ..automl_arena import get_automl_status, run_automl_tournament
 from ..backtest import run_vectorized_backtest
 from ..bounce_ai import build_circuit_bounce_ai
 from ..fast_kernel import get_kernel_status, self_benchmark
@@ -161,6 +164,34 @@ async def ai_circuit_bounce(force: bool = False) -> Dict[str, Any]:
 async def ai_kernel_status() -> Dict[str, Any]:
     """Native Rust/C ABI accelerator status and live micro-benchmark."""
     return {**get_kernel_status(), "benchmark": self_benchmark(252)}
+
+
+@router.get("/api/ai/automl/status")
+async def ai_automl_status() -> Dict[str, Any]:
+    """Persisted AutoML Algorithm Arena leaderboard, active Champion, history & daily scheduler status."""
+    return get_automl_status()
+
+
+@router.post("/api/ai/automl/run")
+async def ai_automl_run(
+    request: Request,
+    force: bool = True,
+    max_symbols: int = Query(default=110, ge=25, le=160),
+    x_admin_token: str = Header(default=""),
+) -> Dict[str, Any]:
+    """Trigger a live 9-algorithm + Top-3 Ensemble AutoML tournament.
+    Open on local loopback when not running on Vercel; requires `X-Admin-Token` remotely.
+    """
+    expected_admin = os.getenv("ADMIN_TOKEN", "")
+    client_host = (request.client.host if request.client else "").strip()
+    is_local = (not os.getenv("VERCEL")) and client_host in ("127.0.0.1", "::1", "localhost")
+    token_ok = bool(expected_admin and x_admin_token and secrets.compare_digest(x_admin_token, expected_admin))
+    if not (is_local or token_ok):
+        raise HTTPException(status_code=401, detail="Unauthorized: provide X-Admin-Token to trigger remote retraining")
+    try:
+        return await run_automl_tournament(max_symbols=max_symbols, force=force, trigger="ui_manual")
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"AutoML tournament failed: {exc}") from exc
 
 
 @router.get("/api/us/stocks")

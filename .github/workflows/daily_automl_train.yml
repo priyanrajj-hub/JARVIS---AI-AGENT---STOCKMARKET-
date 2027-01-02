@@ -1,0 +1,43 @@
+name: Daily AutoML Model Retrain & Evaluation
+
+on:
+  schedule:
+    # Weekday post-NSE close: 16:15 IST (10:45 UTC)
+    - cron: "45 10 * * 1-5"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  retrain-arena:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run 9-Algorithm AutoML Tournament
+        env:
+          DISABLE_AUTOML_SCHEDULER: "1"
+        run: python scripts/run_daily_automl.py --force --cron
+
+      - name: Upload Champion Registry & Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: jarvis-automl-champion-${{ github.run_number }}
+          path: |
+            data/automl_registry.json
+            data/automl_champion.joblib
+          retention-days: 30

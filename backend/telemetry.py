@@ -76,7 +76,7 @@ AI_RATE_LIMIT_PER_MIN = int(os.environ.get("JARVIS_AI_RATE_LIMIT_PER_MIN", "15")
 # Set ENABLE_REDIS_RATE_LIMIT=1 with UPSTASH_REDIS_REST_URL + UPSTASH_REDIS_REST_TOKEN
 # for shared cross-instance rate limiting across serverless workers.
 _RATE_BUCKETS: Dict[str, Deque[float]] = defaultdict(deque)
-_RATE_PROTECTED_PREFIXES = ("/api/jarvis/chat", "/api/paper/", "/api/connectors/", "/api/webhook/", "/api/mcp/tools/")
+_RATE_PROTECTED_PREFIXES = ("/api/jarvis/chat", "/api/paper/", "/api/connectors/", "/api/webhook/", "/api/mcp/tools/", "/api/ai/automl/")
 
 
 def _check_redis_rate_limit(key: str, limit: int) -> Optional[int]:

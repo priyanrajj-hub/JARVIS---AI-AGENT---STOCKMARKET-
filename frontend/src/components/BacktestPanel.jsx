@@ -149,14 +149,37 @@ export default function BacktestPanel({ symbol = "RELIANCE.NS" }) {
               </div>
             )}
 
-            {val && (
+            {val && (() => {
+              const bestDirBase = Math.max(
+                Number(val.baselines?.always_up_dir_acc_pct ?? 0),
+                Number(val.baselines?.prev_direction_dir_acc_pct ?? 0)
+              );
+              const beatsDir =
+                typeof val.beats_direction_baseline === "boolean"
+                  ? val.beats_direction_baseline
+                  : Number(val.mean_dir_acc_pct ?? 0) > bestDirBase;
+              const beatsMae =
+                typeof val.beats_mae_baseline === "boolean"
+                  ? val.beats_mae_baseline
+                  : Number(val.mean_mae_pct ?? 999) < Number(val.baselines?.zero_drift_mae_pct ?? 0);
+              const beatsBoth = beatsDir && beatsMae;
+              return (
               <div style={{ background: "var(--bg-root)", border: "1px solid var(--border)", borderRadius: 8, padding: 10, marginBottom: 10 }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 6, marginBottom: 8 }}>
                   <div style={{ fontWeight: 700, fontSize: 12 }}>{val.method}</div>
-                  <span className={`badge ${val.beats_baseline ? "badge-green" : "badge-amber"}`}>
-                    {val.beats_baseline ? <CheckCircle2 size={11} /> : <XCircle size={11} />}
-                    {" "}Beats Naive Baselines: {val.beats_baseline ? "YES" : "NO"}
-                  </span>
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                    <span className={`badge ${beatsDir ? "badge-green" : "badge-amber"}`}>
+                      {beatsDir ? <CheckCircle2 size={11} /> : <XCircle size={11} />}
+                      {" "}Dir Edge: {beatsDir ? "YES" : "NO"}
+                    </span>
+                    <span className={`badge ${beatsMae ? "badge-green" : "badge-red"}`}>
+                      {beatsMae ? <CheckCircle2 size={11} /> : <XCircle size={11} />}
+                      {" "}MAE Edge: {beatsMae ? "YES" : "NO"}
+                    </span>
+                    <span className={`badge ${beatsBoth ? "badge-green" : (beatsDir || beatsMae) ? "badge-amber" : "badge-red"}`}>
+                      {beatsBoth ? "Beats Both Baselines" : beatsDir ? "Dir Only (MAE Worse)" : beatsMae ? "MAE Only (Dir Worse)" : "No Edge vs Naive"}
+                    </span>
+                  </div>
                 </div>
                 <div className="metrics-grid" style={{ marginBottom: 8 }}>
                   <div className="metric-box">
@@ -165,13 +188,13 @@ export default function BacktestPanel({ symbol = "RELIANCE.NS" }) {
                   </div>
                   <div className="metric-box">
                     <div className="metric-label">Mean Dir Acc vs Baselines</div>
-                    <div className="metric-val mono" style={{ fontSize: 11.5 }}>
+                    <div className={`metric-val mono ${beatsDir ? "pos" : "amber"}`} style={{ fontSize: 11.5 }}>
                       {val.mean_dir_acc_pct}% (Up: {val.baselines?.always_up_dir_acc_pct}% / Prev: {val.baselines?.prev_direction_dir_acc_pct}%)
                     </div>
                   </div>
                   <div className="metric-box">
                     <div className="metric-label">Mean MAE vs Zero-Drift</div>
-                    <div className="metric-val mono" style={{ fontSize: 11.5 }}>
+                    <div className={`metric-val mono ${beatsMae ? "pos" : "neg"}`} style={{ fontSize: 11.5 }}>
                       {val.mean_mae_pct}% (Zero: {val.baselines?.zero_drift_mae_pct}%)
                     </div>
                   </div>
@@ -211,7 +234,8 @@ export default function BacktestPanel({ symbol = "RELIANCE.NS" }) {
                   </div>
                 )}
               </div>
-            )}
+              );
+            })()}
 
             <div
               role="note"

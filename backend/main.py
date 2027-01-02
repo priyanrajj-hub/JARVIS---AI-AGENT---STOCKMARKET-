@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import time
 import uuid
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -19,6 +20,7 @@ if os.environ.get("VERCEL"):
     os.environ.setdefault("JOBLIB_MULTIPROCESSING", "0")
 
 from .auth import extract_client_ip
+from .automl_arena import start_daily_scheduler
 from .market_data import fetch_all_quotes, fetch_chart, get_nse_market_status
 from .paper_trader import get_portfolio
 from .routers import ai, alerts, connectors, market, mcp, paper, system, webhooks
@@ -42,7 +44,13 @@ __all__ = [
     "_build_silver_live",
 ]
 
-app = FastAPI(title="J.A.R.V.I.S. Live Trading & AI Predictor", version="2.2.0")
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    start_daily_scheduler()
+    yield
+
+
+app = FastAPI(title="J.A.R.V.I.S. Live Trading & AI Predictor", version="2.2.0", lifespan=_lifespan)
 
 _DEFAULT_CORS_ORIGINS = (
     "https://jarvis-ai-stockmarket.vercel.app,"
