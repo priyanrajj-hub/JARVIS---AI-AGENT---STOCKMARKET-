@@ -61,6 +61,9 @@ _EXECUTOR = ThreadPoolExecutor(max_workers=16)
 _QUOTES_EXECUTOR = ThreadPoolExecutor(max_workers=16)
 _QUOTES_LOCK = threading.Lock()
 _YAHOO_CIRCUIT_UNTIL: float = 0.0
+_YAHOO_FAIL_STREAK: int = 0
+_STALE_CHART_CACHE: Dict[str, Dict[str, Any]] = {}
+_BREAKER_LOCK = threading.Lock()
 
 # Lightweight in-memory TTL cache + provider health state
 _CACHE: Dict[str, Tuple[float, Any]] = {}
@@ -77,9 +80,24 @@ def _is_yahoo_tripped() -> bool:
     return time.time() < _YAHOO_CIRCUIT_UNTIL
 
 
-def _trip_yahoo_circuit(seconds: float = 60.0) -> None:
-    global _YAHOO_CIRCUIT_UNTIL
-    _YAHOO_CIRCUIT_UNTIL = max(_YAHOO_CIRCUIT_UNTIL, time.time() + seconds)
+def _record_yahoo_success() -> None:
+    global _YAHOO_FAIL_STREAK, _YAHOO_CIRCUIT_UNTIL
+    with _BREAKER_LOCK:
+        _YAHOO_FAIL_STREAK = 0
+        _YAHOO_CIRCUIT_UNTIL = 0.0
+        _PROVIDER_HEALTH["active_source"] = "yahoo_finance"
+        _PROVIDER_HEALTH["degraded"] = False
+        _PROVIDER_HEALTH["last_error"] = ""
+
+
+def _trip_yahoo_circuit(seconds: float = 12.0, threshold: int = 3) -> None:
+    """Require `threshold` consecutive failures before tripping the global Yahoo breaker."""
+    global _YAHOO_FAIL_STREAK, _YAHOO_CIRCUIT_UNTIL
+    with _BREAKER_LOCK:
+        _YAHOO_FAIL_STREAK += 1
+        if _YAHOO_FAIL_STREAK >= threshold:
+            _YAHOO_CIRCUIT_UNTIL = max(_YAHOO_CIRCUIT_UNTIL, time.time() + seconds)
+            _PROVIDER_HEALTH["degraded"] = True
 
 
 def get_feed_health() -> Dict[str, Any]:
@@ -222,9 +240,11 @@ def _fetch_spark_batch(symbols: List[str], range_str: str = "5d", interval: str 
     encoded = quote(",".join(symbols), safe=",")
     url = f"https://query1.finance.yahoo.com/v8/finance/spark?symbols={encoded}&range={range_str}&interval={interval}"
     try:
-        return _http_get_json(url, timeout=4)
+        res = _http_get_json(url, timeout=6)
+        _record_yahoo_success()
+        return res
     except Exception:
-        _trip_yahoo_circuit(60.0)
+        _trip_yahoo_circuit(12.0, threshold=3)
         raise
 
 
@@ -452,27 +472,47 @@ def fetch_chart_sync(
     if not _is_yahoo_tripped():
         for url in urls:
             try:
-                candidate = _http_get_json(url, timeout=4)
+                candidate = _http_get_json(url, timeout=8)
                 if (candidate.get("chart") or {}).get("result"):
                     raw = candidate
+                    _record_yahoo_success()
                     break
             except Exception as exc:
                 last_exc = exc
-                _trip_yahoo_circuit(60.0)
-                break
-        if raw is None and range_str == "60d" and not _is_yahoo_tripped():
+                continue
+        if raw is None and prepost_flag:
+            # Retry once with includePrePost=false (some BSE/NSE smallcaps occasionally stall on extended flag)
             try:
                 candidate = _http_get_json(
-                    f"https://query1.finance.yahoo.com/v8/finance/chart/{encoded_sym}?interval={yahoo_interval}&range=1mo&includePrePost={pp_str}",
-                    timeout=4,
+                    f"https://query2.finance.yahoo.com/v8/finance/chart/{encoded_sym}?interval={yahoo_interval}&range={range_str}&includePrePost=false",
+                    timeout=8,
                 )
                 if (candidate.get("chart") or {}).get("result"):
                     raw = candidate
+                    _record_yahoo_success()
             except Exception as exc:
                 last_exc = exc
-                _trip_yahoo_circuit(60.0)
+        if raw is None and range_str == "60d":
+            try:
+                candidate = _http_get_json(
+                    f"https://query1.finance.yahoo.com/v8/finance/chart/{encoded_sym}?interval={yahoo_interval}&range=1mo&includePrePost=false",
+                    timeout=8,
+                )
+                if (candidate.get("chart") or {}).get("result"):
+                    raw = candidate
+                    _record_yahoo_success()
+            except Exception as exc:
+                last_exc = exc
+        if raw is None and last_exc is not None:
+            _trip_yahoo_circuit(12.0, threshold=3)
 
     if raw is None or not (raw.get("chart") or {}).get("result"):
+        # Serve last known good chart for this exact symbol+interval before cascading into slow fallbacks
+        stale = _STALE_CHART_CACHE.get(cache_key)
+        if stale is not None:
+            _mark_feed_status(stale.get("source", "yahoo_finance"), degraded=True, error="Served stale cache after upstream timeout")
+            return {**stale, "stale": True}
+
         from .fallback_feeds import (
             fetch_coingecko_ohlc_chart,
             fetch_delta_crypto_chart,
@@ -481,14 +521,29 @@ def fetch_chart_sync(
             fetch_nse_india_chart,
         )
 
+        # Only probe fallback feeds that apply to this asset class (avoid 30s timeouts on unrelated exchanges)
+        sym_u = symbol.upper()
+        is_crypto = sym_u.endswith("-USD")
+        is_in = sym_u.endswith((".NS", ".BO")) or sym_u.startswith("^NSE") or sym_u == "^BSESN"
+        fb_candidates = []
+        if is_crypto:
+            fb_candidates = [
+                lambda: fetch_delta_crypto_chart(symbol, interval=yahoo_interval),
+                lambda: fetch_coingecko_ohlc_chart(symbol, interval=yahoo_interval),
+            ]
+        elif is_in:
+            fb_candidates = [
+                lambda: fetch_moneycontrol_chart(symbol, interval=yahoo_interval),
+                lambda: fetch_nse_india_chart(symbol, interval=yahoo_interval),
+                lambda: fetch_google_finance_chart(symbol, interval=yahoo_interval),
+            ]
+        else:
+            fb_candidates = [
+                lambda: fetch_google_finance_chart(symbol, interval=yahoo_interval),
+            ]
+
         fb_payload: Optional[Dict[str, Any]] = None
-        for fb_fn in (
-            lambda: fetch_delta_crypto_chart(symbol, interval=yahoo_interval),
-            lambda: fetch_moneycontrol_chart(symbol, interval=yahoo_interval),
-            lambda: fetch_google_finance_chart(symbol, interval=yahoo_interval),
-            lambda: fetch_nse_india_chart(symbol, interval=yahoo_interval),
-            lambda: fetch_coingecko_ohlc_chart(symbol, interval=yahoo_interval),
-        ):
+        for fb_fn in fb_candidates:
             try:
                 fb_payload = fb_fn()
                 if fb_payload is not None:
@@ -497,6 +552,8 @@ def fetch_chart_sync(
                 last_exc = exc
         if fb_payload is not None:
             _mark_feed_status(fb_payload.get("source", "fallback_feed"), degraded=False)
+            if len(_STALE_CHART_CACHE) < 128:
+                _STALE_CHART_CACHE[cache_key] = fb_payload
             return _cache_set(cache_key, fb_payload)
         raise last_exc or ValueError(f"Failed to fetch chart for {symbol}")
 
@@ -659,6 +716,9 @@ def fetch_chart_sync(
         "last_trade_ist": datetime.fromtimestamp(reg_time, tz=IST).strftime("%Y-%m-%d %H:%M:%S IST"),
         "df": df,
     }
+    if len(_STALE_CHART_CACHE) >= 128 and cache_key not in _STALE_CHART_CACHE:
+        _STALE_CHART_CACHE.pop(next(iter(_STALE_CHART_CACHE)), None)
+    _STALE_CHART_CACHE[cache_key] = payload
     return _cache_set(cache_key, payload)
 
 

@@ -253,6 +253,57 @@ async def build_market_overview_data(force: bool = False) -> Dict[str, Any]:
     }
 
 
+_ANALYSIS_ML_CACHE: Dict[tuple[str, str, int, int, int], tuple[float, Dict[str, Any]]] = {}
+_TV_TA_CACHE: Dict[str, tuple[float, Dict[str, Any]]] = {}
+
+
+def _get_cached_ml_prediction(
+    symbol: str,
+    interval: str,
+    df: Any,
+    canon_df: Any,
+    quotes: Dict[str, Dict[str, Any]],
+    force: bool = False,
+) -> Dict[str, Any]:
+    """Reuse ML+DL 6-model ensemble forecast when canonical 5m bar timestamp hasn't moved."""
+    ref_df = canon_df if (canon_df is not None and len(canon_df) >= 20) else df
+    last_ts = int(ref_df["time"].iloc[-1]) if len(ref_df) > 0 else 0
+    last_view_ts = int(df["time"].iloc[-1]) if len(df) > 0 else 0
+    view_bucket = "daily" if interval in ("1d", "3mo", "6mo", "1y") else "intraday"
+    key = (symbol.upper(), view_bucket, last_ts, last_view_ts, len(ref_df))
+    now = time.time()
+    cached = None if force else _ANALYSIS_ML_CACHE.get(key)
+    if cached and (now - cached[0]) < 120.0:
+        return cached[1]
+    res = run_ml_prediction(
+        df,
+        interval=interval,
+        steps_ahead=24,
+        symbol=symbol,
+        canonical_df=canon_df,
+        quotes=quotes,
+    )
+    if len(_ANALYSIS_ML_CACHE) >= 128:
+        oldest = min(_ANALYSIS_ML_CACHE, key=lambda k: _ANALYSIS_ML_CACHE[k][0])
+        _ANALYSIS_ML_CACHE.pop(oldest, None)
+    _ANALYSIS_ML_CACHE[key] = (now, res)
+    return res
+
+
+def _get_cached_tv_ta(symbol: str, snapshot: Dict[str, Any]) -> Dict[str, Any]:
+    key = symbol.upper()
+    now = time.time()
+    cached = _TV_TA_CACHE.get(key)
+    if cached and (now - cached[0]) < 60.0:
+        return cached[1]
+    res = fetch_tradingview_technicals_sync(symbol, snapshot)
+    if len(_TV_TA_CACHE) >= 128:
+        oldest = min(_TV_TA_CACHE, key=lambda k: _TV_TA_CACHE[k][0])
+        _TV_TA_CACHE.pop(oldest, None)
+    _TV_TA_CACHE[key] = (now, res)
+    return res
+
+
 async def build_stock_analysis_data(symbol: str, interval: str = "5m", force: bool = False) -> Dict[str, Any]:
     chart_fn = resolve_hook("fetch_chart", fetch_chart)
     quotes_fn = resolve_hook("fetch_all_quotes", fetch_all_quotes)
@@ -281,15 +332,15 @@ async def build_stock_analysis_data(symbol: str, interval: str = "5m", force: bo
 
     ml_pred, tv_ta = await asyncio.gather(
         asyncio.to_thread(
-            run_ml_prediction,
+            _get_cached_ml_prediction,
+            chart_data["symbol"],
+            interval,
             tech["df"],
-            interval=interval,
-            steps_ahead=24,
-            symbol=chart_data["symbol"],
-            canonical_df=canon_df,
-            quotes=quotes,
+            canon_df,
+            quotes,
+            force,
         ),
-        asyncio.to_thread(fetch_tradingview_technicals_sync, chart_data["symbol"], tech["snapshot"]),
+        asyncio.to_thread(_get_cached_tv_ta, chart_data["symbol"], tech["snapshot"]),
     )
 
     sym_upper = chart_data["symbol"].upper()

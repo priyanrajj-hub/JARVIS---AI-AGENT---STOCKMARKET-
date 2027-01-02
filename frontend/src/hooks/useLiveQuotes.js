@@ -183,13 +183,14 @@ export function useLiveQuotes(activeSymbol, interval) {
       _stampNow();
     } catch (err) {
       if (reqId !== stockReqIdRef.current) return;
-      setErrorMsg(err?.message || "Failed to load live feed");
       if (silentRetry) {
         retryTimerRef.current = window.setTimeout(() => {
           if (reqId === stockReqIdRef.current) {
             loadStock(sym, intv, true, false);
           }
-        }, 1800);
+        }, 1200);
+      } else {
+        setErrorMsg(err?.message || "Failed to load live feed");
       }
     } finally {
       if (reqId === stockReqIdRef.current) setLoadingStock(false);
