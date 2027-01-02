@@ -412,18 +412,30 @@ async def fetch_quotes_for_symbols(symbols: List[str]) -> Dict[str, Dict[str, An
     return await loop.run_in_executor(None, fetch_quotes_for_symbols_sync, symbols)
 
 
-def fetch_chart_sync(symbol: str, interval: str = "5m", range_override: Optional[str] = None, force: bool = False) -> Dict[str, Any]:
+def fetch_chart_sync(
+    symbol: str,
+    interval: str = "5m",
+    range_override: Optional[str] = None,
+    force: bool = False,
+    include_prepost: bool = True,
+) -> Dict[str, Any]:
     """
-    Fetch detailed OHLCV candle series + exchange metadata for a single symbol.
-    Always returns multi-day history for intraday intervals so CPR, PDH/PDL, RVOL,
-    and ML feature training have full context.
+    Fetch real OHLCV candles from Yahoo Finance (with automatic fallback feeds).
+    When `include_prepost=True` on intraday intervals, includes real pre-market and
+    post-market bars tagged with `session` in {"PRE", "REG", "POST"}.
     """
+    t_fetch0 = time.perf_counter()
     interval = interval if interval in INTERVAL_RANGE_MAP else "5m"
     yahoo_interval = INTERVAL_YAHOO_MAP.get(interval, interval)
     range_str = range_override or INTERVAL_RANGE_MAP[interval]
-    cache_key = f"chart:{symbol}:{interval}:{range_str}"
-    market = get_nse_market_status()
-    ttl = 3.0 if market["is_open"] else 25.0
+    is_intraday = yahoo_interval in ("1m", "2m", "5m", "15m", "30m", "60m", "1h")
+    prepost_flag = bool(include_prepost and is_intraday)
+    pp_str = "true" if prepost_flag else "false"
+    cache_key = f"chart:{symbol}:{interval}:{range_str}:pp{int(prepost_flag)}"
+    nse_m = get_nse_market_status()
+    us_m = get_us_market_status()
+    any_open = bool(nse_m["is_open"] or (not symbol.upper().endswith((".NS", ".BO", "^NSEI", "^BSESN", "^NSEBANK", "^INDIAVIX")) and us_m["is_open"]))
+    ttl = 1.5 if any_open else 20.0
 
     if not force:
         cached = _cache_get(cache_key, ttl)
@@ -432,8 +444,8 @@ def fetch_chart_sync(symbol: str, interval: str = "5m", range_override: Optional
 
     encoded_sym = quote(symbol, safe="")
     urls = [
-        f"https://query1.finance.yahoo.com/v8/finance/chart/{encoded_sym}?interval={yahoo_interval}&range={range_str}&includePrePost=false",
-        f"https://query2.finance.yahoo.com/v8/finance/chart/{encoded_sym}?interval={yahoo_interval}&range={range_str}&includePrePost=false",
+        f"https://query1.finance.yahoo.com/v8/finance/chart/{encoded_sym}?interval={yahoo_interval}&range={range_str}&includePrePost={pp_str}",
+        f"https://query2.finance.yahoo.com/v8/finance/chart/{encoded_sym}?interval={yahoo_interval}&range={range_str}&includePrePost={pp_str}",
     ]
     raw = None
     last_exc: Optional[Exception] = None
@@ -451,7 +463,7 @@ def fetch_chart_sync(symbol: str, interval: str = "5m", range_override: Optional
         if raw is None and range_str == "60d" and not _is_yahoo_tripped():
             try:
                 candidate = _http_get_json(
-                    f"https://query1.finance.yahoo.com/v8/finance/chart/{encoded_sym}?interval={yahoo_interval}&range=1mo&includePrePost=false",
+                    f"https://query1.finance.yahoo.com/v8/finance/chart/{encoded_sym}?interval={yahoo_interval}&range=1mo&includePrePost={pp_str}",
                     timeout=4,
                 )
                 if (candidate.get("chart") or {}).get("result"):
@@ -508,17 +520,44 @@ def fetch_chart_sync(symbol: str, interval: str = "5m", range_override: Optional
     closes = q.get("close") or []
     volumes = q.get("volume") or []
 
+    # Classify each candle as PRE / REG / POST using Yahoo's exchange trading periods
+    ctp = meta.get("currentTradingPeriod") or {}
+    reg_p = ctp.get("regular") or {}
+    pre_p = ctp.get("pre") or {}
+    post_p = ctp.get("post") or {}
+    gmtoff = int(meta.get("gmtoffset") or 0)
+    reg_start_tod = ((int(reg_p["start"]) + gmtoff) % 86400) if reg_p.get("start") else None
+    reg_end_tod = ((int(reg_p["end"]) + gmtoff) % 86400) if reg_p.get("end") else None
+    pre_start_tod = ((int(pre_p["start"]) + gmtoff) % 86400) if pre_p.get("start") else None
+    post_end_tod = ((int(post_p["end"]) + gmtoff) % 86400) if post_p.get("end") else None
+
+    def _classify_session(ts_epoch: int) -> str:
+        if not prepost_flag or reg_start_tod is None or reg_end_tod is None:
+            return "REG"
+        tod = (ts_epoch + gmtoff) % 86400
+        if tod < reg_start_tod:
+            if pre_start_tod is None or tod >= pre_start_tod:
+                return "PRE"
+            return "REG"
+        if tod >= reg_end_tod:
+            if post_end_tod is None or tod <= post_end_tod or post_end_tod < reg_end_tod:
+                return "POST"
+            return "POST"
+        return "REG"
+
     rows = []
     for t, o, h, l, c, v in zip(timestamps, opens, highs, lows, closes, volumes):
         if None in (t, o, h, l, c):
             continue
+        ti = int(t)
         rows.append({
-            "time": int(t),
+            "time": ti,
             "open": float(o),
             "high": float(h),
             "low": float(l),
             "close": float(c),
             "volume": float(v or 0.0),
+            "session": _classify_session(ti),
         })
 
     if not rows:
@@ -528,28 +567,64 @@ def fetch_chart_sync(symbol: str, interval: str = "5m", range_override: Optional
     df["dt_ist"] = pd.to_datetime(df["time"], unit="s", utc=True).dt.tz_convert(IST)
     df["date_ist"] = df["dt_ist"].dt.date
 
-    # Extract accurate live quote snapshot from meta + latest bar
-    live_price = float(meta.get("regularMarketPrice") or df["close"].iloc[-1])
+    # Extract accurate live quote snapshot from meta + latest regular bar
+    reg_df = df[df["session"] == "REG"]
+    base_df = reg_df if not reg_df.empty else df
+    live_price = float(meta.get("regularMarketPrice") or base_df["close"].iloc[-1])
     prev_close = meta.get("chartPreviousClose") or meta.get("previousClose")
 
-    unique_dates = df["date_ist"].unique()
+    unique_dates = base_df["date_ist"].unique()
     if len(unique_dates) >= 2:
         prev_day = unique_dates[-2]
-        prev_df = df[df["date_ist"] == prev_day]
+        prev_df = base_df[base_df["date_ist"] == prev_day]
         prev_close = float(prev_df["close"].iloc[-1])
     elif prev_close is not None:
         prev_close = float(prev_close)
     else:
-        prev_close = float(df["open"].iloc[0])
+        prev_close = float(base_df["open"].iloc[0])
 
     latest_date = unique_dates[-1]
-    today_df = df[df["date_ist"] == latest_date]
+    today_df = base_df[base_df["date_ist"] == latest_date]
+
+    # Summarize latest extended-hours (pre-market & post-market) deltas
+    pre_info: Optional[Dict[str, Any]] = None
+    post_info: Optional[Dict[str, Any]] = None
+    if prepost_flag:
+        pre_all = df[df["session"] == "PRE"]
+        if not pre_all.empty:
+            pre_last_date = pre_all["date_ist"].iloc[-1]
+            pre_bars = pre_all[pre_all["date_ist"] == pre_last_date]
+            p_last = float(pre_bars["close"].iloc[-1])
+            p_ts = int(pre_bars["time"].iloc[-1])
+            ref = float(prev_close) if prev_close else p_last
+            pre_info = {
+                "price": round(p_last, 2),
+                "change": round(p_last - ref, 2),
+                "pct_change": round(((p_last - ref) / max(ref, 1e-6)) * 100.0, 2),
+                "time_ist": datetime.fromtimestamp(p_ts, tz=IST).strftime("%d %b %H:%M IST"),
+                "bars": int(len(pre_bars)),
+            }
+        post_bars = df[(df["session"] == "POST")]
+        if not post_bars.empty:
+            pt_last_date = post_bars["date_ist"].iloc[-1]
+            pt_day = post_bars[post_bars["date_ist"] == pt_last_date]
+            p_last = float(pt_day["close"].iloc[-1])
+            p_ts = int(pt_day["time"].iloc[-1])
+            ref = float(live_price) if live_price else p_last
+            post_info = {
+                "price": round(p_last, 2),
+                "change": round(p_last - ref, 2),
+                "pct_change": round(((p_last - ref) / max(ref, 1e-6)) * 100.0, 2),
+                "time_ist": datetime.fromtimestamp(p_ts, tz=IST).strftime("%d %b %H:%M IST"),
+                "bars": int(len(pt_day)),
+            }
 
     change = live_price - prev_close
     pct_change = (change / prev_close * 100.0) if prev_close else 0.0
 
     reg_time = int(meta.get("regularMarketTime") or df["time"].iloc[-1])
     lookup_meta = SYMBOL_LOOKUP.get(symbol, {})
+    fetch_ms = round((time.perf_counter() - t_fetch0) * 1000.0, 1)
 
     payload = {
         "symbol": symbol,
@@ -562,6 +637,14 @@ def fetch_chart_sync(symbol: str, interval: str = "5m", range_override: Optional
         "interval": interval,
         "bar_interval": yahoo_interval,
         "range": range_str,
+        "include_prepost": prepost_flag,
+        "extended_hours": {
+            "pre_market": pre_info,
+            "post_market": post_info,
+            "pre_bars_total": int((df["session"] == "PRE").sum()),
+            "post_bars_total": int((df["session"] == "POST").sum()),
+        },
+        "fetch_latency_ms": fetch_ms,
         "price": round(live_price, 2),
         "prev_close": round(prev_close, 2),
         "change": round(change, 2),
@@ -579,9 +662,15 @@ def fetch_chart_sync(symbol: str, interval: str = "5m", range_override: Optional
     return _cache_set(cache_key, payload)
 
 
-async def fetch_chart(symbol: str, interval: str = "5m", range_override: Optional[str] = None, force: bool = False) -> Dict[str, Any]:
+async def fetch_chart(
+    symbol: str,
+    interval: str = "5m",
+    range_override: Optional[str] = None,
+    force: bool = False,
+    include_prepost: bool = True,
+) -> Dict[str, Any]:
     loop = asyncio.get_running_loop()
-    return await loop.run_in_executor(None, fetch_chart_sync, symbol, interval, range_override, force)
+    return await loop.run_in_executor(None, fetch_chart_sync, symbol, interval, range_override, force, include_prepost)
 
 
 def search_symbols_sync(query: str) -> List[Dict[str, Any]]:

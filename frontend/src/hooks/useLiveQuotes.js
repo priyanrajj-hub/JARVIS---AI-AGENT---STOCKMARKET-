@@ -31,6 +31,7 @@ export function useLiveQuotes(activeSymbol, interval) {
   const [errorMsg, setErrorMsg] = useState("");
   const [overviewError, setOverviewError] = useState("");
   const [lastUpdatedIst, setLastUpdatedIst] = useState("");
+  const [tickLatencyMs, setTickLatencyMs] = useState(null);
   const [streamMode, setStreamMode] = useState(IS_VERCEL_HOST ? "poll" : "connecting");
 
   const wsRef = useRef(null);
@@ -268,10 +269,18 @@ export function useLiveQuotes(activeSymbol, interval) {
             const msg = JSON.parse(ev.data);
             if (msg.type === "tick") {
               setLiveCandle(msg.latest_candle);
+              if (typeof msg.tick_latency_ms === "number") setTickLatencyMs(msg.tick_latency_ms);
               _stampNow();
               setStockData((prev) =>
                 prev && prev.symbol === msg.symbol
-                  ? { ...prev, price: msg.price, change: msg.change, pct_change: msg.pct_change, last_trade_ist: msg.last_trade_ist }
+                  ? {
+                      ...prev,
+                      price: msg.price,
+                      change: msg.change,
+                      pct_change: msg.pct_change,
+                      last_trade_ist: msg.last_trade_ist,
+                      extended_hours: msg.extended_hours || prev.extended_hours,
+                    }
                   : prev
               );
               if (msg.benchmarks?.length) {
@@ -339,6 +348,7 @@ export function useLiveQuotes(activeSymbol, interval) {
     errorMsg,
     overviewError,
     lastUpdatedIst,
+    tickLatencyMs,
     streamMode,
     loadOverviewAndSectors,
     loadSectors,

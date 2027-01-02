@@ -626,13 +626,17 @@ async def websocket_live(websocket: WebSocket, symbol: str, interval: str = "5m"
     await websocket.accept()
     try:
         while True:
+            t_tick0 = asyncio.get_running_loop().time()
             market = resolve_hook("get_nse_market_status", get_nse_market_status)()
+            us_market = get_us_market_status()
+            is_indian = symbol.upper().endswith((".NS", ".BO", "^NSEI", "^BSESN", "^NSEBANK", "^INDIAVIX"))
+            sym_live = bool(market["is_open"] if is_indian else us_market["is_open"])
             try:
                 chart_fn = resolve_hook("fetch_chart", fetch_chart)
                 quotes_fn = resolve_hook("fetch_all_quotes", fetch_all_quotes)
                 chart_data, quotes = await asyncio.gather(
-                    chart_fn(symbol, interval=interval, force=market["is_open"]),
-                    quotes_fn(force=market["is_open"]),
+                    chart_fn(symbol, interval=interval, force=sym_live),
+                    quotes_fn(force=sym_live),
                 )
                 live_prices = {s: q["price"] for s, q in quotes.items()}
                 live_prices[symbol] = chart_data["price"]
@@ -640,25 +644,31 @@ async def websocket_live(websocket: WebSocket, symbol: str, interval: str = "5m"
 
                 df = chart_data["df"]
                 last_row = df.iloc[-1]
+                sess_tag = str(last_row["session"]) if "session" in df.columns else "REG"
                 benchmarks = [
                     {**quotes[b["symbol"]], "short": b["short"]}
                     for b in BENCHMARK_INDICES
                     if b["symbol"] in quotes
                 ]
+                tick_ms = round((asyncio.get_running_loop().time() - t_tick0) * 1000.0, 1)
                 await websocket.send_json({
                     "type": "tick",
                     "market": market,
+                    "us_market": us_market,
                     "symbol": symbol,
                     "price": chart_data["price"],
                     "change": chart_data["change"],
                     "pct_change": chart_data["pct_change"],
                     "last_trade_ist": chart_data["last_trade_ist"],
+                    "extended_hours": chart_data.get("extended_hours"),
+                    "tick_latency_ms": tick_ms,
                     "latest_candle": {
                         "time": int(last_row["time"]),
                         "open": round(float(last_row["open"]), 2),
                         "high": round(float(last_row["high"]), 2),
                         "low": round(float(last_row["low"]), 2),
                         "close": round(float(last_row["close"]), 2),
+                        "session": sess_tag,
                     },
                     "benchmarks": benchmarks,
                     "us_indices": resolve_hook("_build_us_indices", build_us_indices)(quotes),
@@ -674,6 +684,6 @@ async def websocket_live(websocket: WebSocket, symbol: str, interval: str = "5m"
                 except (WebSocketDisconnect, RuntimeError):
                     return
 
-            await asyncio.sleep(4.0 if market["is_open"] else 15.0)
+            await asyncio.sleep(1.0 if sym_live else 10.0)
     except WebSocketDisconnect:
         return

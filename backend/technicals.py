@@ -433,8 +433,8 @@ def compute_technicals(df_raw: pd.DataFrame, interval: str = "5m") -> Dict[str, 
         "patterns": patterns,
     }
 
-    # Format chart series for Lightweight Charts (limit intraday display to last 220 bars for crisp rendering)
-    chart_df = df.tail(250)
+    # Format chart series for Lightweight Charts (limit intraday display to last 280 bars so pre/post + reg fit cleanly)
+    chart_df = df.tail(280)
     candles = []
     volumes = []
     vwap_line = []
@@ -444,20 +444,43 @@ def compute_technicals(df_raw: pd.DataFrame, interval: str = "5m") -> Dict[str, 
     bb_lower_line = []
     rsi_line = []
 
+    has_session_col = "session" in chart_df.columns
     for _, row in chart_df.iterrows():
         t = int(row["time"])
         is_up = row["close"] >= row["open"]
-        candles.append({
+        sess_tag = str(row["session"]) if has_session_col else "REG"
+        candle_item: Dict[str, Any] = {
             "time": t,
             "open": round(float(row["open"]), 2),
             "high": round(float(row["high"]), 2),
             "low": round(float(row["low"]), 2),
             "close": round(float(row["close"]), 2),
-        })
+            "session": sess_tag,
+        }
+        # Distinct muted TradingView-style tint for extended-hours candles (PRE / POST)
+        if sess_tag == "PRE":
+            c_col = "rgba(38, 166, 154, 0.52)" if is_up else "rgba(239, 83, 80, 0.52)"
+            candle_item["color"] = c_col
+            candle_item["borderColor"] = "#f59e0b"
+            candle_item["wickColor"] = "#d97706"
+        elif sess_tag == "POST":
+            c_col = "rgba(38, 166, 154, 0.52)" if is_up else "rgba(239, 83, 80, 0.52)"
+            candle_item["color"] = c_col
+            candle_item["borderColor"] = "#818cf8"
+            candle_item["wickColor"] = "#6366f1"
+        candles.append(candle_item)
         volumes.append({
             "time": t,
             "value": int(row["volume"]),
-            "color": "rgba(16, 185, 129, 0.45)" if is_up else "rgba(239, 68, 68, 0.45)",
+            "color": (
+                "rgba(245, 158, 11, 0.30)"
+                if sess_tag == "PRE"
+                else "rgba(129, 140, 248, 0.30)"
+                if sess_tag == "POST"
+                else "rgba(38, 166, 154, 0.42)"
+                if is_up
+                else "rgba(239, 83, 80, 0.42)"
+            ),
         })
         vwap_line.append({"time": t, "value": round(float(row["vwap"]), 2)})
         ema9_line.append({"time": t, "value": round(float(row["ema9"]), 2)})

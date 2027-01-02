@@ -382,6 +382,8 @@ async def build_stock_analysis_data(symbol: str, interval: str = "5m", force: bo
         "week52_low": chart_data["week52_low"],
         "last_trade_epoch": chart_data["last_trade_epoch"],
         "last_trade_ist": chart_data["last_trade_ist"],
+        "extended_hours": chart_data.get("extended_hours"),
+        "fetch_latency_ms": chart_data.get("fetch_latency_ms"),
         "snapshot": tech["snapshot"],
         "series": tech["series"],
         "prediction": ml_pred,

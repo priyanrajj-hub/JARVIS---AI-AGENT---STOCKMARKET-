@@ -103,9 +103,9 @@ export default function App() {
 
   const [overlays, setOverlays] = useState({
     vwap: true,
-    ema: true,
-    cpr: true,
-    zones: true,
+    ema: false,
+    cpr: false,
+    zones: false,
     forecast: true,
     levels: true,
     bb: false,
@@ -140,6 +140,7 @@ export default function App() {
     errorMsg,
     overviewError,
     lastUpdatedIst,
+    tickLatencyMs,
     streamMode,
     loadOverviewAndSectors,
     loadSectors,
@@ -772,6 +773,7 @@ export default function App() {
                 pred={pred}
                 snap={snap}
                 liveCandle={liveCandle}
+                tickLatencyMs={tickLatencyMs}
                 streamMode={streamMode}
                 loadingStock={loadingStock}
                 errorMsg={errorMsg}

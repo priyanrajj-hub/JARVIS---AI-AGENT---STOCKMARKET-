@@ -6,7 +6,7 @@ import AccumulationRadarPanel from "../components/AccumulationRadarPanel";
 import EarlyWarningBanner from "../components/EarlyWarningBanner";
 import SymbolLogo from "../components/SymbolLogo";
 import SectorImage from "../components/SectorImage";
-import TradingChart from "../components/TradingChart";
+import TradingChart, { buildTradingViewUrl } from "../components/TradingChart";
 import KeyLevelsLadder from "../components/KeyLevelsLadder";
 import AiInsightsPanel from "../components/AiInsightsPanel";
 import MarketAnalyzerPanel from "../components/MarketAnalyzerPanel";
@@ -38,6 +38,7 @@ export default function TerminalPage({
   pred,
   snap,
   liveCandle,
+  tickLatencyMs,
   streamMode,
   loadingStock,
   errorMsg,
@@ -184,30 +185,43 @@ export default function TerminalPage({
       )}
 
       <div className="terminal-top-grid">
-        <div className="card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        <div className="card" style={{ display: "flex", flexDirection: "column", gap: 8, background: "#0f131a", borderColor: "#2a2e39", padding: "10px 12px" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
-            <div className="card-title">
-              <Activity size={14} className="cyan" /> Live Price Action &amp; AI Trajectory Cone
-              {stockData?.feed_source && (
-                <span className="badge badge-cyan" style={{ fontSize: 9.5, textTransform: "none" }}>
-                  {stockData.feed_source} · {streamMode === "ws" ? "WS LIVE" : "LIVE POLL"}
-                </span>
-              )}
+            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <Activity size={13} style={{ color: "#26a69a" }} />
+              <span style={{ fontSize: 12.5, fontWeight: 700, color: "#d1d4dc" }}>
+                Chart &amp; Price Projection
+              </span>
+              <span className="mono" style={{ fontSize: 10, color: streamMode === "ws" ? "#26a69a" : "#f59e0b", background: "#181c27", border: "1px solid #2a2e39", borderRadius: 4, padding: "1px 6px" }}>
+                {streamMode === "ws" ? `LIVE WS · 1s` : `POLL`}
+                {tickLatencyMs != null ? ` · ${Math.round(tickLatencyMs)}ms` : ""}
+              </span>
+              <a
+                href={buildTradingViewUrl(stockData?.symbol || activeSymbol, stockData?.exchange)}
+                target="_blank"
+                rel="noreferrer"
+                className="chip"
+                style={{ fontSize: 10, textDecoration: "none", padding: "2px 7px", borderColor: "#2a2e39", color: "#60a5fa" }}
+                title={`Open ${stockData?.symbol || activeSymbol} directly on TradingView`}
+              >
+                Open in TradingView ↗
+              </a>
             </div>
-            <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
+            <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
               {[
                 ["vwap", "VWAP"],
                 ["ema", "EMA 9/21"],
-                ["cpr", "CPR & PDH/L"],
-                ["zones", "S/R Zones"],
-                ["forecast", "AI Cone"],
-                ["levels", "SL / Targets"],
-                ["bb", "Bollinger"],
+                ["cpr", "CPR"],
+                ["zones", "S/R"],
+                ["forecast", "Projection"],
+                ["levels", "SL/Tgt"],
+                ["bb", "BB"],
               ].map(([key, label]) => (
                 <button
                   key={key}
                   type="button"
                   className={`chip ${overlays[key] ? "active" : ""}`}
+                  style={{ fontSize: 10, padding: "2px 7px" }}
                   onClick={() => setOverlays((o) => ({ ...o, [key]: !o[key] }))}
                 >
                   {label}
@@ -217,15 +231,15 @@ export default function TerminalPage({
           </div>
 
           {loadingStock && !stockData ? (
-            <div className="skeleton-box" style={{ height: 410, display: "flex", alignItems: "center", justifyContent: "center", color: "var(--cyan)" }}>
-              Fetching live market candles &amp; running ML ensemble...
+            <div className="skeleton-box" style={{ height: 455, display: "flex", alignItems: "center", justifyContent: "center", color: "#9598a1" }}>
+              Loading candles...
             </div>
           ) : !stockData ? (
-            <div style={{ height: 320, display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-muted)" }}>
+            <div style={{ height: 320, display: "flex", alignItems: "center", justifyContent: "center", color: "#787b86" }}>
               No chart series available for {activeSymbol}. Try Sync Live.
             </div>
           ) : (
-            <TradingChart stockData={effectiveStockData} overlays={overlays} liveCandle={liveCandle} />
+            <TradingChart stockData={effectiveStockData} overlays={overlays} liveCandle={liveCandle} tickLatencyMs={tickLatencyMs} />
           )}
 
           {snap && (
