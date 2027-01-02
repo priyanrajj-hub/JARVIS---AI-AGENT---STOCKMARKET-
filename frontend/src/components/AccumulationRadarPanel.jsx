@@ -140,10 +140,11 @@ function ColumnCard({ title, subtitle, icon: Icon, accent, items = [], onSelectS
   );
 }
 
-export default function AccumulationRadarPanel({ onSelectStock, onQuickAlert }) {
+export default function AccumulationRadarPanel({ onSelectStock, onQuickAlert, compact = false, onOpenFull }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState("");
+  const [expanded, setExpanded] = useState(!compact);
   const [activeBucket, setActiveBucket] = useState("BOUNCE"); // BOUNCE | IN_LOW | US_LOW | ETF_LOW
 
   const load = useCallback(async (force = false) => {
@@ -175,35 +176,80 @@ export default function AccumulationRadarPanel({ onSelectStock, onQuickAlert }) 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       {/* Header Bar */}
-      <div className="card" style={{ padding: "10px 14px", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-        <div>
-          <div className="card-title">
-            <TrendingDown size={15} className="amber" />
-            52-Week Low Accumulation &amp; Short-Term Washout Bounce Radar
+      <div className="card" style={{ padding: compact && !expanded ? "8px 12px" : "10px 14px", display: "flex", flexDirection: "column", gap: 8 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+          <div>
+            <div className="card-title">
+              <TrendingDown size={15} className="amber" />
+              52-Week Low Accumulation &amp; Short-Term Washout Bounce Radar
+            </div>
+            {!compact && (
+              <div style={{ fontSize: 10.5, color: "var(--text-muted)", marginTop: 2 }}>
+                Scans {data?.counts?.scanned_total ?? "440+"} live India NSE, US NYSE/NASDAQ stocks &amp; ETFs (including Cupid, Patanjali, Nifty/Bank/Mid150/Gold/Silver/US sector ETFs) for real washout rebounds &amp; 52W-low dips.
+              </div>
+            )}
           </div>
-          <div style={{ fontSize: 10.5, color: "var(--text-muted)", marginTop: 2 }}>
-            Scans {data?.counts?.scanned_total ?? "430+"} live India NSE, US NYSE/NASDAQ stocks &amp; ETFs (including Cupid, Patanjali, Nifty/Bank/Mid150/Gold/Silver/US sector ETFs) for real washout rebounds &amp; 52W-low dips.
+          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+            {data?.updated_ist && !compact && (
+              <span className="mono" style={{ fontSize: 10, color: "var(--text-muted)" }}>{data.updated_ist}</span>
+            )}
+            <button type="button" className="btn btn-sm" onClick={() => load(true)} disabled={loading}>
+              <RefreshCw size={12} /> {loading ? "Scanning..." : "Rescan"}
+            </button>
+            {compact && (
+              <button type="button" className="btn btn-sm" onClick={() => setExpanded((v) => !v)}>
+                {expanded ? "Hide" : "Show 4 Columns"}
+              </button>
+            )}
+            {compact && onOpenFull && (
+              <button type="button" className="btn btn-primary btn-sm" onClick={onOpenFull}>
+                Open Full Radar →
+              </button>
+            )}
           </div>
         </div>
-        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-          {data?.updated_ist && (
-            <span className="mono" style={{ fontSize: 10, color: "var(--text-muted)" }}>{data.updated_ist}</span>
-          )}
-          <button type="button" className="btn btn-sm" onClick={() => load(true)} disabled={loading}>
-            <RefreshCw size={12} /> {loading ? "Scanning..." : "Rescan Live"}
-          </button>
-        </div>
+
+        {/* Compact Terminal preview strip showing top hits across all 4 buckets */}
+        {compact && !expanded && data && (
+          <div style={{ display: "flex", gap: 6, overflowX: "auto", paddingBottom: 2, alignItems: "center" }}>
+            {[
+              ...(data.short_term_bounces || []).slice(0, 2).map((x) => ({ ...x, _tag: "BOUNCE" })),
+              ...(data.india_low_stocks || []).slice(0, 2).map((x) => ({ ...x, _tag: "IN LOW" })),
+              ...(data.us_low_stocks || []).slice(0, 2).map((x) => ({ ...x, _tag: "US LOW" })),
+              ...(data.low_etfs || []).slice(0, 2).map((x) => ({ ...x, _tag: "ETF LOW" })),
+            ].map((it) => {
+              const c = curr(it.currency);
+              return (
+                <button
+                  key={`cp-${it._tag}-${it.symbol}`}
+                  type="button"
+                  className="chip"
+                  onClick={() => onSelectStock?.(it.symbol)}
+                  style={{ display: "inline-flex", alignItems: "center", gap: 5, padding: "3px 8px", fontSize: 10.2, flexShrink: 0 }}
+                  title={`${it._tag}: ${it.name} · Low ${c}${it.washout_low_3d} -> ${c}${it.price}`}
+                >
+                  <SymbolLogo symbol={it.symbol} name={it.name} size={14} radius={3} />
+                  <span style={{ fontSize: 8.5, color: it._tag === "BOUNCE" ? "var(--green)" : "var(--amber)", fontWeight: 800 }}>{it._tag}</span>
+                  <strong style={{ color: "var(--text-primary)" }}>{it.symbol.replace(".NS", "")}</strong>
+                  <span className="mono pos">
+                    +{it._tag === "BOUNCE" ? it.rebound_3d_pct : it.pct_from_52w_low}%
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {err && (
         <div role="alert" className="card" style={{ color: "var(--red)", fontSize: 11 }}>{err}</div>
       )}
 
-      {!data && loading ? (
+      {!data && loading && !compact ? (
         <div className="skeleton-box card" style={{ height: 240, display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-muted)" }}>
           Fetching 1-month daily OHLCV across India &amp; US 52W-low stocks and ETFs…
         </div>
-      ) : (
+      ) : expanded && data ? (
         <>
           {/* 4 Dedicated Special Columns Side-by-Side */}
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(250px, 1fr))", gap: 10 }}>
@@ -396,7 +442,7 @@ export default function AccumulationRadarPanel({ onSelectStock, onQuickAlert }) 
             </div>
           </div>
         </>
-      )}
+      ) : null}
     </div>
   );
 }

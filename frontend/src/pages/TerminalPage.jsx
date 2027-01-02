@@ -2,6 +2,7 @@ import React from "react";
 import { Activity, Bell, Brain, RefreshCw, Sparkles, TrendingDown, TrendingUp, Zap } from "lucide-react";
 import LiveHomePulse from "../components/LiveHomePulse";
 import WorldIndicesPanel from "../components/WorldIndicesPanel";
+import AccumulationRadarPanel from "../components/AccumulationRadarPanel";
 import EarlyWarningBanner from "../components/EarlyWarningBanner";
 import SymbolLogo from "../components/SymbolLogo";
 import SectorImage from "../components/SectorImage";
@@ -57,6 +58,7 @@ export default function TerminalPage({
   onQuickAlert,
   onCreateAlert,
   onOpenUsScreener,
+  onOpenRadar,
 }) {
   return (
     <>
@@ -75,6 +77,13 @@ export default function TerminalPage({
       />
 
       <WorldIndicesPanel compact onSelectSymbol={onSelectSymbol} />
+
+      <AccumulationRadarPanel
+        compact
+        onSelectStock={onSelectSymbol}
+        onQuickAlert={onQuickAlert}
+        onOpenFull={onOpenRadar}
+      />
 
       <EarlyWarningBanner />
 

@@ -794,6 +794,7 @@ export default function App() {
                   setScannerRegion("US");
                   setActiveTab("scanner");
                 }}
+                onOpenRadar={() => setActiveTab("scanner")}
               />
             )}
 
