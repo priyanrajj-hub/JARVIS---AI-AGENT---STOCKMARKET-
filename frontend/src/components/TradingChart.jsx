@@ -74,6 +74,9 @@ export default function TradingChart({ stockData, overlays, liveCandle, tickLate
   const chartRef = useRef(null);
   const candleSeriesRef = useRef(null);
   const barStepRef = useRef(300);
+  const userViewportRef = useRef(null);
+  const viewportKeyRef = useRef("");
+  const restoringRef = useRef(false);
 
   const [showExtHrs, setShowExtHrs] = useState(true);
   const [tool, setTool] = useState("cursor");
@@ -149,12 +152,21 @@ export default function TradingChart({ stockData, overlays, liveCandle, tickLate
     }
   }, [visibleCandles]);
 
-  // Build TradingView-style lightweight-charts instance
+  const seriesData = stockData?.series;
+  const predData = stockData?.prediction;
+  const snapData = stockData?.snapshot;
+  const bpData = stockData?.blueprint;
+  const chartInterval = stockData?.interval || "5m";
+
+  // Build TradingView-style lightweight-charts instance (preserves user zoom/pan across ticks & toggles)
   useEffect(() => {
     if (!containerRef.current || !visibleCandles.length) return;
-    const tf = stockData?.interval || "5m";
+    const tf = chartInterval;
     const isDailyBar = tf === "1d" || tf === "3mo" || tf === "6mo" || tf === "1y";
     const isRangeView = tf === "1mo" || tf === "3mo" || tf === "6mo" || tf === "1y";
+    const viewKey = `${symbol}|${tf}`;
+    const isSameView = viewportKeyRef.current === viewKey;
+    const savedRange = isSameView ? userViewportRef.current : null;
 
     const chart = createChart(containerRef.current, {
       width: containerRef.current.clientWidth,
@@ -235,7 +247,7 @@ export default function TradingChart({ stockData, overlays, liveCandle, tickLate
         lastValueVisible: true,
         title: "VWAP",
       });
-      vwapS.setData(filterLine(stockData.series.vwap));
+      vwapS.setData(filterLine(seriesData?.vwap));
     }
 
     if (overlays.ema) {
@@ -246,7 +258,7 @@ export default function TradingChart({ stockData, overlays, liveCandle, tickLate
         priceLineVisible: false,
         title: "EMA9",
       });
-      e9.setData(filterLine(stockData.series.ema9));
+      e9.setData(filterLine(seriesData?.ema9));
 
       const e21 = chart.addLineSeries({
         color: "#ab47bc",
@@ -255,7 +267,7 @@ export default function TradingChart({ stockData, overlays, liveCandle, tickLate
         priceLineVisible: false,
         title: "EMA21",
       });
-      e21.setData(filterLine(stockData.series.ema21));
+      e21.setData(filterLine(seriesData?.ema21));
     }
 
     if (overlays.bb) {
@@ -266,7 +278,7 @@ export default function TradingChart({ stockData, overlays, liveCandle, tickLate
         lastValueVisible: false,
         priceLineVisible: false,
       });
-      bbU.setData(filterLine(stockData.series.bb_upper));
+      bbU.setData(filterLine(seriesData?.bb_upper));
       const bbL = chart.addLineSeries({
         color: "rgba(120, 123, 134, 0.5)",
         lineWidth: 1,
@@ -274,13 +286,13 @@ export default function TradingChart({ stockData, overlays, liveCandle, tickLate
         lastValueVisible: false,
         priceLineVisible: false,
       });
-      bbL.setData(filterLine(stockData.series.bb_lower));
+      bbL.setData(filterLine(seriesData?.bb_lower));
     }
 
     // AI Trajectory Cone (clean minimal axis — only median projects a single tag)
-    if (overlays.forecast && stockData.prediction?.cone?.length) {
-      const cone = stockData.prediction.cone;
-      const bias = stockData.prediction.bias || "NEUTRAL";
+    if (overlays.forecast && predData?.cone?.length) {
+      const cone = predData.cone;
+      const bias = predData.bias || "NEUTRAL";
       const projColor = bias === "BULLISH" ? "#26a69a" : bias === "BEARISH" ? "#ef5350" : "#2962ff";
 
       const upperS = chart.addLineSeries({
@@ -330,7 +342,7 @@ export default function TradingChart({ stockData, overlays, liveCandle, tickLate
     }
 
     // CPR + PDH/PDL — subtle lines without flooding right axis
-    const cpr = stockData.snapshot?.cpr;
+    const cpr = snapData?.cpr;
     if (overlays.cpr && cpr?.pivot) {
       candleSeries.createPriceLine({ price: cpr.tc, color: "rgba(41,98,255,0.45)", lineWidth: 1, lineStyle: 2, axisLabelVisible: false, title: "TC" });
       candleSeries.createPriceLine({ price: cpr.pivot, color: "rgba(41,98,255,0.75)", lineWidth: 1, lineStyle: 0, axisLabelVisible: true, title: "P" });
@@ -340,7 +352,7 @@ export default function TradingChart({ stockData, overlays, liveCandle, tickLate
     }
 
     // Support & Resistance Zones (clean quiet lines)
-    const srZones = stockData.snapshot?.sr_zones;
+    const srZones = snapData?.sr_zones;
     if (overlays.zones && srZones) {
       (srZones.support || []).forEach((z, idx) => {
         candleSeries.createPriceLine({ price: z.high, color: "rgba(38,166,154,0.6)", lineWidth: 1, lineStyle: 1, axisLabelVisible: false, title: `S${idx + 1}` });
@@ -351,7 +363,7 @@ export default function TradingChart({ stockData, overlays, liveCandle, tickLate
     }
 
     // Trade Plan SL / T1 / T2
-    const bp = stockData.blueprint;
+    const bp = bpData;
     if (overlays.levels && bp) {
       candleSeries.createPriceLine({ price: bp.stop_loss, color: "#ef5350", lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: "SL" });
       candleSeries.createPriceLine({ price: bp.target_1, color: "rgba(38,166,154,0.8)", lineWidth: 1, lineStyle: 2, axisLabelVisible: false, title: "T1" });
@@ -359,19 +371,34 @@ export default function TradingChart({ stockData, overlays, liveCandle, tickLate
     }
 
     const totalBars = visibleCandles.length;
-    const futureBars = overlays.forecast && stockData.prediction?.cone?.length ? stockData.prediction.cone.length : 0;
-    if (isRangeView && totalBars > 0) {
-      chart.timeScale().setVisibleLogicalRange({ from: 0, to: totalBars + futureBars + 3 });
+    const futureBars = overlays.forecast && predData?.cone?.length ? predData.cone.length : 0;
+    restoringRef.current = true;
+    if (savedRange && Number.isFinite(savedRange.from) && Number.isFinite(savedRange.to)) {
+      chart.timeScale().setVisibleLogicalRange(savedRange);
+    } else if (isRangeView && totalBars > 0) {
+      const r = { from: 0, to: totalBars + futureBars + 3 };
+      chart.timeScale().setVisibleLogicalRange(r);
+      userViewportRef.current = r;
     } else if (totalBars > 0) {
-      chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, totalBars - 88), to: totalBars + futureBars + 6 });
+      const r = { from: Math.max(0, totalBars - 88), to: totalBars + futureBars + 6 };
+      chart.timeScale().setVisibleLogicalRange(r);
+      userViewportRef.current = r;
     } else {
       chart.timeScale().fitContent();
     }
+    viewportKeyRef.current = viewKey;
+    restoringRef.current = false;
 
-    // Keep SVG annotation overlay locked to chart pan/zoom coordinates
+    // Keep SVG annotation overlay locked to chart pan/zoom AND remember user viewport
     const bumpRedraw = () => setRedrawTick((t) => t + 1);
+    const onLogicalRange = (rng) => {
+      if (!restoringRef.current && rng && Number.isFinite(rng.from) && Number.isFinite(rng.to)) {
+        userViewportRef.current = { from: rng.from, to: rng.to };
+      }
+      bumpRedraw();
+    };
     chart.timeScale().subscribeVisibleTimeRangeChange(bumpRedraw);
-    chart.timeScale().subscribeVisibleLogicalRangeChange(bumpRedraw);
+    chart.timeScale().subscribeVisibleLogicalRangeChange(onLogicalRange);
 
     const handleResize = () => {
       if (containerRef.current && chartRef.current) {
@@ -393,7 +420,7 @@ export default function TradingChart({ stockData, overlays, liveCandle, tickLate
       chartRef.current = null;
       candleSeriesRef.current = null;
     };
-  }, [visibleCandles, visibleVolumes, stockData, overlays]);
+  }, [visibleCandles, visibleVolumes, seriesData, predData, snapData, bpData, symbol, chartInterval, overlays]);
 
   // Smooth live tick candle update without rebuilding chart
   useEffect(() => {
@@ -486,7 +513,9 @@ export default function TradingChart({ stockData, overlays, liveCandle, tickLate
     if (!vr) return;
     const mid = (vr.from + vr.to) / 2;
     const half = Math.max(8, ((vr.to - vr.from) / 2) * factor);
-    chart.timeScale().setVisibleLogicalRange({ from: mid - half, to: mid + half });
+    const next = { from: mid - half, to: mid + half };
+    userViewportRef.current = next;
+    chart.timeScale().setVisibleLogicalRange(next);
   };
 
   const renderShape = (d, isDraft = false) => {

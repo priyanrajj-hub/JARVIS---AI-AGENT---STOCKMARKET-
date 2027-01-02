@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
   BarChart3,
@@ -480,7 +480,10 @@ export default function App() {
   const market = overview?.market;
   const feedDegraded = overview?.feed_health?.degraded || stockData?.feed_health?.degraded || Boolean(overviewError);
   const bp = stockData?.strategy_options?.strategies?.[selectedStrategy] || stockData?.blueprint;
-  const effectiveStockData = stockData && bp ? { ...stockData, blueprint: bp } : stockData;
+  const effectiveStockData = useMemo(
+    () => (stockData && bp ? { ...stockData, blueprint: bp } : stockData),
+    [stockData, bp]
+  );
   const pred = stockData?.prediction;
   const snap = stockData?.snapshot;
 
