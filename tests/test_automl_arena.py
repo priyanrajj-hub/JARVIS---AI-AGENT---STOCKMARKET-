@@ -61,6 +61,12 @@ def test_torch_tabular_resnet_fit_predict():
 
 
 def test_automl_tournament_and_champion_persistence(monkeypatch, tmp_path):
+    from backend import db as db_mod
+
+    monkeypatch.setenv("JARVIS_DB_PATH", str(tmp_path / "arena_test.db"))
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    db_mod._INITIALIZED_URLS.clear()
+    db_mod.init_all_tables(force=True)
     monkeypatch.setattr(arena, "_BASE_DIR", tmp_path)
     monkeypatch.setattr(arena, "_REGISTRY_PATH", tmp_path / "automl_registry.json")
     monkeypatch.setattr(arena, "_CHAMPION_PATH", tmp_path / "automl_champion.joblib")

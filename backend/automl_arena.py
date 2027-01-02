@@ -53,6 +53,7 @@ from sklearn.svm import SVC
 from sklearn.tree import DecisionTreeClassifier
 
 from .bounce_ai import _PRIORITY_SYMBOLS, _build_supervised_dataset, _fetch_1y_ohlcv
+from .db import get_db_health, load_automl_history, load_latest_automl_run, record_automl_run
 from .fast_kernel import FEATURE_NAMES
 from .sectors import ALL_STOCK_SYMBOLS
 
@@ -344,12 +345,23 @@ def _save_registry(reg: Dict[str, Any]) -> None:
 
 def get_automl_status() -> Dict[str, Any]:
     reg = load_registry()
+    db_health = get_db_health()
+    try:
+        db_latest = load_latest_automl_run()
+        db_hist = load_automl_history(limit=30)
+        if db_latest and (not reg.get("champion") or len(db_hist) > len(reg.get("history") or [])):
+            reg = {**reg, **db_latest, "history": db_hist}
+        elif db_hist:
+            reg = {**reg, "history": db_hist}
+    except Exception:
+        pass
     return {
         **reg,
         "torch_available": HAS_TORCH,
         "feature_count": len(FEATURE_NAMES),
         "champion_artifact_exists": _CHAMPION_PATH.is_file(),
         "scheduler": dict(_SCHEDULER_STATE),
+        "db": db_health,
     }
 
 
@@ -576,9 +588,19 @@ def run_automl_tournament_sync(
             "promotion_reason": reason,
         }
         _save_registry(reg)
+        try:
+            record_automl_run(reg)
+        except Exception:
+            pass
         _SCHEDULER_STATE["last_auto_run_date"] = today_str
         _SCHEDULER_STATE["last_status"] = f"ok ({winner['id']}, auc={winner.get('roc_auc')})"
-        return {**reg, "torch_available": HAS_TORCH, "champion_artifact_exists": _CHAMPION_PATH.is_file(), "scheduler": dict(_SCHEDULER_STATE)}
+        return {
+            **reg,
+            "torch_available": HAS_TORCH,
+            "champion_artifact_exists": _CHAMPION_PATH.is_file(),
+            "scheduler": dict(_SCHEDULER_STATE),
+            "db": get_db_health(),
+        }
 
 
 async def run_automl_tournament(max_symbols: int = 110, force: bool = False, trigger: str = "manual") -> Dict[str, Any]:

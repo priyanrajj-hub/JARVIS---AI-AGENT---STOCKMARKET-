@@ -195,10 +195,57 @@ class RagDocument(Base):
     updated_at: Mapped[str] = mapped_column(String(64), nullable=False)
 
 
+class PriceAlert(Base):
+    __tablename__ = "price_alerts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    symbol: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    currency: Mapped[str] = mapped_column(String(16), nullable=False)
+    condition: Mapped[str] = mapped_column(String(16), nullable=False)
+    target_price: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    baseline_price: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    pct_threshold: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    note: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    notify_webhook: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    notify_browser: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    repeat_mode: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="ACTIVE", index=True)
+    created_at: Mapped[str] = mapped_column(String(64), nullable=False)
+    triggered_at: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    triggered_price: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+
+
+class AutomlRun(Base):
+    __tablename__ = "automl_runs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    run_date: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
+    timestamp_ist: Mapped[str] = mapped_column(String(64), nullable=False)
+    trigger: Mapped[str] = mapped_column(String(32), nullable=False, default="manual")
+    winner_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    winner_label: Mapped[str] = mapped_column(String(160), nullable=False)
+    roc_auc: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    pr_auc: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    precision_top10_pct: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    lift_x: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    brier: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    selection_score: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    promoted: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    promotion_reason: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    symbols_trained: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    train_samples: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    test_samples: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    elapsed_ms: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    champion_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    dataset_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    leaderboard_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+
+
 def _configure_sqlite_pragmas(dbapi_conn: Any, _conn_record: Any) -> None:
     cur = dbapi_conn.cursor()
     try:
-        cur.execute("PRAGMA busy_timeout = 10000")
+        cur.execute("PRAGMA busy_timeout = 30000")
         cur.execute("PRAGMA journal_mode = WAL")
         cur.execute("PRAGMA synchronous = NORMAL")
         cur.execute("PRAGMA foreign_keys = ON")
@@ -218,7 +265,7 @@ def get_engine() -> Engine:
         if url.startswith("sqlite"):
             eng = create_engine(
                 url,
-                connect_args={"check_same_thread": False, "timeout": 15.0},
+                connect_args={"check_same_thread": False, "timeout": 30.0},
                 future=True,
             )
             event.listen(eng, "connect", _configure_sqlite_pragmas)
@@ -561,6 +608,98 @@ def load_rag_documents(symbol: Optional[str] = None, limit: int = 40) -> List[Di
         ]
 
 
+def record_automl_run(reg: Dict[str, Any]) -> None:
+    """Persist an AutoML tournament run, champion metadata, and leaderboard to SQLite/Postgres."""
+    init_all_tables()
+    winner = reg.get("challenger_winner") or reg.get("champion") or {}
+    champ = reg.get("champion") or {}
+    ds = reg.get("dataset") or {}
+    with sa_session(write=True) as sess:
+        sess.add(
+            AutomlRun(
+                run_date=str(reg.get("last_run_date") or ""),
+                timestamp_ist=str(reg.get("updated_ist") or ""),
+                trigger=str(reg.get("trigger") or "manual"),
+                winner_id=str(winner.get("id") or "unknown"),
+                winner_label=str(winner.get("label") or "unknown"),
+                roc_auc=winner.get("roc_auc"),
+                pr_auc=winner.get("pr_auc"),
+                precision_top10_pct=winner.get("precision_top10_pct"),
+                lift_x=winner.get("lift_x"),
+                brier=winner.get("brier"),
+                selection_score=winner.get("selection_score"),
+                promoted=bool(reg.get("promoted")),
+                promotion_reason=str(reg.get("promotion_reason") or ""),
+                symbols_trained=int(ds.get("symbols_trained") or 0),
+                train_samples=int(ds.get("train_samples") or 0),
+                test_samples=int(ds.get("test_samples") or 0),
+                elapsed_ms=float(reg.get("elapsed_ms") or 0.0),
+                champion_json=json.dumps(champ),
+                dataset_json=json.dumps(ds),
+                leaderboard_json=json.dumps(reg.get("leaderboard") or []),
+            )
+        )
+
+
+def load_automl_history(limit: int = 30) -> List[Dict[str, Any]]:
+    init_all_tables()
+    with sa_session(write=False) as sess:
+        rows = sess.scalars(select(AutomlRun).order_by(desc(AutomlRun.id)).limit(limit)).all()
+    out: List[Dict[str, Any]] = []
+    for r in reversed(rows):
+        out.append({
+            "id": r.id,
+            "date": r.run_date,
+            "timestamp_ist": r.timestamp_ist,
+            "trigger": r.trigger,
+            "winner_id": r.winner_id,
+            "winner_label": r.winner_label,
+            "roc_auc": r.roc_auc,
+            "pr_auc": r.pr_auc,
+            "precision_top10_pct": r.precision_top10_pct,
+            "lift_x": r.lift_x,
+            "brier": r.brier,
+            "selection_score": r.selection_score,
+            "promoted": bool(r.promoted),
+            "symbols_trained": r.symbols_trained,
+            "train_samples": r.train_samples,
+            "test_samples": r.test_samples,
+            "elapsed_ms": r.elapsed_ms,
+        })
+    return out
+
+
+def load_latest_automl_run() -> Optional[Dict[str, Any]]:
+    init_all_tables()
+    with sa_session(write=False) as sess:
+        r = sess.scalars(select(AutomlRun).order_by(desc(AutomlRun.id)).limit(1)).first()
+    if r is None:
+        return None
+    try:
+        champ = json.loads(r.champion_json or "{}")
+    except Exception:
+        champ = {}
+    try:
+        ds = json.loads(r.dataset_json or "{}")
+    except Exception:
+        ds = {}
+    try:
+        board = json.loads(r.leaderboard_json or "[]")
+    except Exception:
+        board = []
+    return {
+        "updated_ist": r.timestamp_ist,
+        "last_run_date": r.run_date,
+        "trigger": r.trigger,
+        "elapsed_ms": r.elapsed_ms,
+        "dataset": ds,
+        "champion": champ or None,
+        "leaderboard": board,
+        "promoted": bool(r.promoted),
+        "promotion_reason": r.promotion_reason,
+    }
+
+
 def get_db_health() -> Dict[str, Any]:
     """Run a real DB connectivity check (SELECT 1), report active dialect and table counts."""
     try:
@@ -578,6 +717,8 @@ def get_db_health() -> Dict[str, Any]:
                 "paper_accounts": int(sess.scalar(select(func.count()).select_from(PaperAccount)) or 0),
                 "positions": int(sess.scalar(select(func.count()).select_from(Position)) or 0),
                 "autobot_logs": int(sess.scalar(select(func.count()).select_from(AutobotLog)) or 0),
+                "price_alerts": int(sess.scalar(select(func.count()).select_from(PriceAlert)) or 0),
+                "automl_runs": int(sess.scalar(select(func.count()).select_from(AutomlRun)) or 0),
                 "session_predictions": int(sess.scalar(select(func.count()).select_from(SessionPrediction)) or 0),
                 "rag_documents": int(sess.scalar(select(func.count()).select_from(RagDocument)) or 0),
                 "connector_settings": int(sess.scalar(select(func.count()).select_from(ConnectorSetting)) or 0),

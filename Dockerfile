@@ -14,6 +14,9 @@ COPY requirements.lock ./
 RUN pip install --no-cache-dir -r requirements.lock
 
 COPY backend/ ./backend/
+COPY scripts/ ./scripts/
+COPY native/ ./native/
+COPY data/automl_registry.json ./data/automl_registry.json
 COPY alembic.ini ./
 COPY alembic/ ./alembic/
 COPY --from=frontend-builder /app/frontend/dist ./frontend/dist

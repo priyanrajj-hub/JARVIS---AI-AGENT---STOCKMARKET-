@@ -248,6 +248,15 @@ export default function CircuitBounceAiPanel({ onSelectStock, onQuickAlert, onPl
               <span className={`badge ${arenaSched.enabled ? "badge-green" : "badge-amber"}`} style={{ fontSize: 8.5 }}>
                 Auto: {arenaSched.enabled ? "Weekdays 16:15 IST" : (arenaSched.last_status || "Cron")}
               </span>
+              {automl?.db && (
+                <span
+                  className={`badge ${automl.db.ok ? "badge-cyan" : "badge-red"}`}
+                  style={{ fontSize: 8.5 }}
+                  title={`Alerts: ${automl.db.counts?.price_alerts ?? 0} · AutoML runs: ${automl.db.counts?.automl_runs ?? 0} · AutoBot logs: ${automl.db.counts?.autobot_logs ?? 0}`}
+                >
+                  DB: {automl.db.ok ? `${String(automl.db.dialect).toUpperCase()} (${automl.db.journal_mode})` : "ERROR"}
+                </span>
+              )}
             </div>
             <div style={{ fontSize: 10, color: "#94a3b8", marginTop: 2 }}>
               Composite Gate: <span className="mono">0.45·ROC-AUC + 0.35·Top10%Hit + 0.20·(1 − Brier/0.30)</span> on strict 7-day purged chronological split.
