@@ -52,9 +52,7 @@ _BSE_HEADERS = {
     "Accept-Language": "en-US,en;q=0.9",
 }
 
-_NSE_LOCK = threading.Lock()
-_NSE_SESSION: Optional[Any] = None
-_NSE_SESSION_TS: float = 0.0
+_NSE_LOCAL = threading.local()
 _CACHE: Dict[str, Tuple[float, Any]] = {}
 _CIRCUIT: Dict[str, float] = {}
 
@@ -175,21 +173,22 @@ def _trip_circuit(name: str, seconds: float = 90.0) -> None:
 
 
 def _get_nse_session(force_refresh: bool = False) -> Any:
-    global _NSE_SESSION, _NSE_SESSION_TS
-    with _NSE_LOCK:
-        if not force_refresh and _NSE_SESSION is not None and (time.time() - _NSE_SESSION_TS) < 240.0:
-            return _NSE_SESSION
-        sess: Any = cffi_requests.Session(impersonate="chrome")
-        try:
-            sess.get(f"{_NSE_BASE}/get-quotes/equity?symbol=RELIANCE", timeout=6)
-        except Exception:
-            try:
-                sess.get(f"{_NSE_BASE}/", timeout=6)
-            except Exception:
-                pass
-        _NSE_SESSION = sess
-        _NSE_SESSION_TS = time.time()
+    """Thread-local curl_cffi chrome session with 4-minute cookie TTL."""
+    sess: Any = getattr(_NSE_LOCAL, "sess", None)
+    sess_ts = float(getattr(_NSE_LOCAL, "ts", 0.0))
+    if not force_refresh and sess is not None and (time.time() - sess_ts) < 240.0:
         return sess
+    sess = cffi_requests.Session(impersonate="chrome")
+    try:
+        sess.get(f"{_NSE_BASE}/get-quotes/equity?symbol=RELIANCE", timeout=6)
+    except Exception:
+        try:
+            sess.get(f"{_NSE_BASE}/", timeout=6)
+        except Exception:
+            pass
+    _NSE_LOCAL.sess = sess
+    _NSE_LOCAL.ts = time.time()
+    return sess
 
 
 def _nse_get_json(path: str, timeout: int = 7, referer: Optional[str] = None) -> Any:
