@@ -244,7 +244,9 @@ export default function App() {
         const data = await apiJson(`/api/search?q=${encodeURIComponent(q)}`);
         if (!cancelled) {
           setSearchResults(data.results || []);
-          setShowDropdown(true);
+          if (document.activeElement === searchInputRef.current) {
+            setShowDropdown(true);
+          }
         }
       } catch {
         if (!cancelled) setSearchResults([]);
@@ -255,6 +257,10 @@ export default function App() {
       window.clearTimeout(t);
     };
   }, [searchQ]);
+
+  useEffect(() => {
+    setShowDropdown(false);
+  }, [activeTab]);
 
   const handleSelectSymbol = (sym) => {
     setActiveSymbol(sym);
