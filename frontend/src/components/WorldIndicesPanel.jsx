@@ -201,7 +201,7 @@ export default function WorldIndicesPanel({
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))",
+            gridTemplateColumns: "repeat(auto-fit, minmax(145px, 1fr))",
             gap: 6,
           }}
         >
@@ -229,7 +229,7 @@ export default function WorldIndicesPanel({
                 alt={ex.name}
                 width={26}
                 height={26}
-                style={{ borderRadius: 6, objectFit: "cover", border: "1px solid rgba(148,163,184,0.28)", flexShrink: 0 }}
+                style={{ borderRadius: 6, objectFit: "cover", flexShrink: 0, border: "1px solid rgba(148,163,184,0.22)" }}
               />
               <div style={{ minWidth: 0, flex: 1 }}>
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 4 }}>
@@ -387,7 +387,23 @@ export default function WorldIndicesPanel({
                           </div>
                         </td>
                         <td>
-                          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
+                            {item.icon_src && (
+                              <img
+                                src={item.icon_src}
+                                alt={item.name}
+                                width={20}
+                                height={20}
+                                style={{
+                                  borderRadius: 5,
+                                  objectFit: item.icon_src.endsWith("nippon.png") ? "contain" : "cover",
+                                  background: item.icon_src.endsWith("nippon.png") ? "#f8fafc" : "transparent",
+                                  padding: item.icon_src.endsWith("nippon.png") ? 1 : 0,
+                                  border: "1px solid rgba(148,163,184,0.22)",
+                                  flexShrink: 0,
+                                }}
+                              />
+                            )}
                             <div>
                               <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
                                 <span style={{ fontWeight: 700, color: "var(--text-primary)" }}>{item.name}</span>

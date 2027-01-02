@@ -370,20 +370,53 @@ export default function SymbolLogo({
   const manifestSrc = LOGO_MANIFEST[upperSym] || LOGO_MANIFEST[symbol] || "";
   const dom = domain || COMPANY_DOMAINS[upperSym] || COMPANY_DOMAINS[symbol] || "";
   const candidates = [];
+  const REAL_INDEX_LOGOS = {
+    "^NSEI": "/logos/indices/nifty50.svg",
+    "^BSESN": "/logos/indices/sensex.svg",
+    "^NSEBANK": "/logos/indices/banknifty.svg",
+    "^CNXIT": "/logos/indices/niftyit.svg",
+    "^GSPC": "/logos/indices/sp500.svg",
+    "^IXIC": "/logos/indices/nasdaq.svg",
+    "^NDX": "/logos/indices/ndx.svg",
+    "^DJI": "/logos/indices/dow30.svg",
+    "^RUT": "/logos/indices/rut.svg",
+    "^GSPTSE": "/logos/indices/tsx.svg",
+    "^BVSP": "/logos/indices/bvsp.svg",
+    "^MXX": "/logos/indices/mxx.svg",
+    "^FTSE": "/logos/indices/ftse.svg",
+    "^GDAXI": "/logos/indices/dax.svg",
+    "^FCHI": "/logos/indices/cac.svg",
+    "^STOXX50E": "/logos/indices/stoxx50.svg",
+    "^SSMI": "/logos/indices/smi.svg",
+    "^IBEX": "/logos/indices/ibex.svg",
+    "FTSEMIB.MI": "/logos/indices/mib.svg",
+    "^AEX": "/logos/indices/aex.svg",
+    "^N225": "/logos/indices/nikkei.svg",
+    "^HSI": "/logos/indices/hsi.svg",
+    "000001.SS": "/logos/indices/sse.svg",
+    "^KS11": "/logos/indices/kospi.svg",
+    "^TWII": "/logos/indices/taiex.svg",
+    "^AXJO": "/logos/indices/asx.svg",
+    "^STI": "/logos/indices/sti.svg",
+    "^JKSE": "/logos/indices/jkse.svg",
+    "^KLSE": "/logos/indices/klci.svg",
+    "^TA125.TA": "/logos/indices/ta125.svg",
+    VT: "/logos/indices/vanguard.svg",
+    VGK: "/logos/indices/vanguard.svg",
+    ACWI: "/logos/indices/ishares.svg",
+    EWJ: "/logos/indices/ishares.svg",
+    FXI: "/logos/indices/ishares.svg",
+    EEM: "/logos/indices/ishares.svg",
+    INDA: "/logos/indices/ishares.svg",
+    "NIFTYBEES.NS": "/logos/indices/nippon.png",
+    "JUNIORBEES.NS": "/logos/indices/nippon.png",
+    "MID150BEES.NS": "/logos/indices/nippon.png",
+    "BANKBEES.NS": "/logos/indices/nippon.png",
+  };
   if (localSrc) {
     candidates.push(localSrc);
-  } else if (upperSym === "^NSEI") {
-    candidates.push("/images/nifty50-emblem.webp");
-  } else if (upperSym === "^BSESN") {
-    candidates.push("/images/sensex-emblem.webp");
-  } else if (upperSym === "^NSEBANK") {
-    candidates.push("/images/banknifty-emblem.webp");
-  } else if (upperSym === "^GSPC") {
-    candidates.push("/images/sp500-emblem.webp");
-  } else if (upperSym === "^IXIC" || upperSym === "^NDX") {
-    candidates.push("/images/nasdaq-emblem.webp");
-  } else if (upperSym === "^DJI") {
-    candidates.push("/images/dow30-emblem.webp");
+  } else if (REAL_INDEX_LOGOS[upperSym]) {
+    candidates.push(REAL_INDEX_LOGOS[upperSym]);
   } else if (upperSym === "GC=F" || upperSym === "GOLDBEES.NS") {
     candidates.push("/images/gold-bullion.webp");
   } else if (upperSym === "SI=F" || upperSym === "SILVERBEES.NS") {
@@ -426,6 +459,7 @@ export default function SymbolLogo({
   }
 
   const isLocalAsset = resolvedSrc.startsWith("/logos/") || resolvedSrc.startsWith("/images/");
+  const isIndexLogo = resolvedSrc.startsWith("/logos/indices/") && !resolvedSrc.endsWith("nippon.png");
   return (
     <img
       src={resolvedSrc}
@@ -439,9 +473,15 @@ export default function SymbolLogo({
         height: size,
         minWidth: size,
         borderRadius: radius,
-        objectFit: isLocalAsset ? "contain" : "cover",
-        background: isLocalAsset ? "rgba(15, 23, 42, 0.55)" : "rgba(241, 245, 249, 0.94)",
-        padding: isLocalAsset ? 0 : 1,
+        objectFit: isIndexLogo ? "cover" : isLocalAsset ? "contain" : "cover",
+        background: resolvedSrc.endsWith("nippon.png")
+          ? "#f8fafc"
+          : isIndexLogo
+          ? "transparent"
+          : isLocalAsset
+          ? "rgba(15, 23, 42, 0.55)"
+          : "rgba(241, 245, 249, 0.94)",
+        padding: isIndexLogo ? 0 : isLocalAsset ? 0 : 1,
         border: "1px solid rgba(148, 163, 184, 0.28)",
         flexShrink: 0,
       }}
